@@ -2,8 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { adjustmentDay, adjustmentDisplayDate, loadAdjustmentDates } from "./adHocExpenseDates";
 
-const reportRows = [
-  { id: "legacy", driver_id: "a-driver", org_id: null, report_date: "2026-09-27" },
+const reportRows: Record<string, string | null>[] = [
+  // 9月27日 00:02 JST is still 9月26日 UTC. The saved civil date is authoritative.
+  { id: "legacy", driver_id: "a-driver", org_id: null, report_date: "2026-09-27", occurred_at: "2026-09-26T15:02:00.000Z" },
   { id: "other-driver", driver_id: "another-driver", org_id: "a-org", report_date: "2026-09-02" },
   { id: "other-org", driver_id: "a-driver", org_id: "b-org", report_date: "2026-09-03" },
   { id: "unrequested", driver_id: "a-driver", org_id: "a-org", report_date: "2026-09-04" },
