@@ -3,7 +3,7 @@ import { View, Text, ScrollView, Pressable, TextInput, Modal, Image } from "reac
 import { AppIcon } from "../components/AppIcon";
 import { apiFetch } from "@repo/core/api";
 import type { RewardsSummary, MyInvoice, InvoiceRow } from "@repo/core/types";
-import { nowYearMonth1, formatYearMonth, formatMonthDayJP } from "@repo/core/logic/calendar";
+import { nowYearMonth1, formatYearMonth } from "@repo/core/logic/calendar";
 import {
   mergedDetails,
   logLabel,
@@ -11,6 +11,7 @@ import {
   isUploadedDocument,
   pendingInvoices,
   invoiceLines,
+  formatRewardLogDate,
   resolveRowPrice,
   roundedRowAmount,
   computeInvoiceTotals,
@@ -448,7 +449,7 @@ function RewardsMonthContent({ ym }: { ym: YM }) {
             ) : (
               details.map((d, i) => (
                 <View key={`${d.log_date}-${i}`} className="flex-row items-baseline flex-wrap gap-x-2">
-                  <Text className="text-[13px] text-brand-600 font-medium">{formatMonthDayJP(d.log_date)}</Text>
+                  <Text className="text-[13px] text-brand-600 font-medium">{formatRewardLogDate(d)}</Text>
                   <Text className="text-[13px] text-brand-800 flex-1" numberOfLines={1}>{logLabel(d)}</Text>
                   <Text className="text-[13px] text-brand-900 font-semibold">{formatYen(d.amount)}</Text>
                 </View>
