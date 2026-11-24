@@ -272,16 +272,20 @@ export async function prepareParkingReport(
   return { row, snap, fromDevice };
 }
 
-export async function writeParkingReport(db: SupabaseClient, prepared: ParkingInsert | null): Promise<ParkingSaveResult> {
+export async function writeParkingReport(db: SupabaseClient, prepared: ParkingInsert | null, { once = false } = {}): Promise<ParkingSaveResult> {
   if (!prepared) return { saved: false, positionId: null, snap: null };
   const { row, snap, fromDevice } = prepared;
   // 同じ client_key の再送は上書き（二重登録しない）
-  const { data, error } = await db
+  const query = db
     // tenant-scope-ok: row.org_idはctx.orgId。保存前に駐車対象車両の利用権限を検証
     .from("vehicle_positions")
-    .upsert(row, { onConflict: "org_id,vehicle_id,client_key" })
-    .select("id")
-    .single();
+    .upsert(row, { onConflict: "org_id,vehicle_id,client_key", ignoreDuplicates: once })
+    .select("id");
+  const { data, error } = await (once ? query.maybeSingle() : query.single());
+  if (once && !error && !data) {
+    // 同じ本人/報告キーの2タブ同時送信でも、最初の位置を後から上書きしない。
+    return { saved: true, positionId: null, snap };
+  }
   if (error || !data) {
     console.error("[parking] upsert error", error);
     // 端末の測位だけの申告は migration 170 が要る。未適用の環境で日報の完了を止めず、

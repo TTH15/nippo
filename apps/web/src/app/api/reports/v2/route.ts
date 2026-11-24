@@ -4,7 +4,7 @@ import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 import { isDateOnly, isUuid } from "@/server/db/adminResourceScope";
 import { parseParkingReport, prepareParkingReport, saveParkingReport, writeParkingReport } from "@/server/reports/parking";
-import { reportLifecycleError } from "@/server/reports/lifecycleError";
+import { chooseParkingStage, PARKING_STAGE_FIELD, POST_SUBMIT_PARKING_POLICY } from "@/server/reports/postSubmitParking";\nimport { reportLifecycleError } from "@/server/reports/lifecycleError";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +26,11 @@ export async function POST(req: NextRequest) {
         (e.valueText != null && (typeof e.valueText !== "string" || e.valueText.length > 2000))))) {
     return NextResponse.json({ error: "日報の内容を確認し、画面を開き直してください" }, { status: 400 });
   }
-  const requireMapParking = body.parkingPolicy === "required_map";
+  const postSubmitParking = body.parkingPolicy === POST_SUBMIT_PARKING_POLICY;\n  const requireMapParking = body.parkingPolicy === "required_map";
   const vehicles = [...new Set(items.map(i => i.vehicleId).filter(Boolean))];
+  if (postSubmitParking && (vehicles.length > 1 || body.parking != null || body.clientKey.length > 64)) {
+    return NextResponse.json({ error: "日報の使用車両を確認してください" }, { status: 400 });
+  }
   const parking = body.parking != null ? parseParkingReport(body.parking, { reportDate, itemVehicleIds: items.map(i => i.vehicleId) }) : null;
   if (parking && !parking.ok) return NextResponse.json({ error: parking.error }, { status: 400 });
   if (requireMapParking && vehicles.length && (vehicles.length > 1 || !parking || parking.value.status !== "parked" ||
@@ -52,13 +55,33 @@ export async function POST(req: NextRequest) {
     try { prepared = await prepareParkingReport(supabase, parking.value, context, { requireMap: true }); }
     catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "駐車場所を確認できませんでした" }, { status: 409 }); }
   }
+  let parkingStage: Awaited<ReturnType<typeof chooseParkingStage>> | null = null;
+  // No client, including a legacy client, can create the internal receipt marker itself.
+  const submittedItems = items.map(item => {
+    const clean = { ...item };
+    delete clean[PARKING_STAGE_FIELD];
+    return clean;
+  });
+  if (postSubmitParking) {
+    try {
+      parkingStage = await chooseParkingStage(supabase, context, body.clientKey, reportDate, (vehicles[0] as string | undefined) ?? null);
+      submittedItems[0][PARKING_STAGE_FIELD] = parkingStage;
+    } catch {
+      return NextResponse.json({ error: "日報を送信できませんでした。もう一度お試しください" }, { status: 503 });
+    }
+  }
   const { data, error } = await supabase.rpc("submit_report_day", {
     p_org: orgId, p_driver: user.driverId, p_date: reportDate, p_identity: body.driverIdentityId ?? null,
-    p_items: items, p_expected: body.expectedRevision, p_key: body.clientKey,
+    p_items: submittedItems, p_expected: body.expectedRevision, p_key: body.clientKey,
   });
   if (error) return reportLifecycleError(error, "日報を保存できませんでした。入力を残して再送してください");
   const savedReportIds: string[] = data.reportIds ?? [];
   const savedRequestIds: string[] = data.requestIds ?? [];
+
+  if (postSubmitParking) return NextResponse.json({
+    ok: true, reportSaved: true, reportIds: savedReportIds, requestIds: savedRequestIds,
+    parkingStage, parkingVehicleId: vehicles[0] ?? null,
+  });
 
   // 車の置き場所。日報が保存できた後に記録する。失敗したら日報は保存済みのまま再送してもらう
   // （client_key で二重登録しない。日報側は (driver,date,course) 単位の上書きなので再送しても増えない）。
