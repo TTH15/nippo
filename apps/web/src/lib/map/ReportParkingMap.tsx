@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Map, Marker } from "mapbox-gl";
+import type { Map as MapboxMap, Marker } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import type { ParkingPlaceOption } from "@repo/core/types";
 import { validParkingPoint, type MapPoint } from "./reportParkingLocation";
 
 export type ParkingMapProps = {
-  center: MapPoint | null; pin: MapPoint | null; places: ParkingPlaceOption[];
+  center: MapPoint | null; pin: MapPoint | null; places: ParkingPlaceOption[]; selectedPlaceId: string | null;
   onPin: (point: MapPoint) => void; onPlace: (placeId: string) => void;
 };
 const DEFAULT_CENTER: MapPoint = { lat: 35.03, lng: 135.76 };
@@ -16,8 +16,9 @@ export default function ReportParkingMap(props: ParkingMapProps) {
   const callbacks = useRef(props);
   callbacks.current = props;
   const host = useRef<HTMLDivElement>(null);
-  const recordedMap = useRef<Map | null>(null);
+  const recordedMap = useRef<MapboxMap | null>(null);
   const pinMarker = useRef<Marker | null>(null);
+  const placeButtons = useRef(new Map<string, HTMLButtonElement>());
   const [sdk, setSdk] = useState<typeof import("mapbox-gl").default | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -25,7 +26,7 @@ export default function ReportParkingMap(props: ParkingMapProps) {
 
   useEffect(() => {
     let active = true;
-    let map: Map | null = null;
+    let map: MapboxMap | null = null;
     let observer: ResizeObserver | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     setReady(false); setFailed(false);
@@ -69,18 +70,29 @@ export default function ReportParkingMap(props: ParkingMapProps) {
       const button = document.createElement("button");
       button.type = "button";
       button.setAttribute("aria-label", `地図で ${place.name} を選ぶ`);
-      button.textContent = "P";
-      button.className = "grid h-11 w-11 place-items-center rounded-full border-2 border-white bg-slate-900 text-sm font-bold text-white shadow-lg";
+      button.className = "grid h-11 w-11 place-items-center rounded-full border-2 border-white text-sm font-bold text-white shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+      placeButtons.current.set(place.id, button);
       button.onclick = e => { e.stopPropagation(); callbacks.current.onPlace(place.id); };
       return new sdk.Marker({ element: button }).setLngLat(ll(place)).addTo(map);
     });
-    return () => markers.forEach(m => m.remove());
+    return () => { markers.forEach(m => m.remove()); placeButtons.current.clear(); };
   }, [ready, props.places, sdk]);
+
+  useEffect(() => {
+    for (const [id, button] of placeButtons.current) {
+      const selected = id === props.selectedPlaceId;
+      button.setAttribute("aria-pressed", String(selected));
+      button.textContent = selected ? "✓" : "P";
+      for (const cls of ["bg-teal-700", "ring-2", "ring-teal-700", "focus-visible:outline-teal-700"]) button.classList.toggle(cls, selected);
+      for (const cls of ["bg-slate-900", "focus-visible:outline-slate-900"]) button.classList.toggle(cls, !selected);
+      button.style.zIndex = selected ? "1" : "";
+    }
+  }, [ready, props.places, props.selectedPlaceId, sdk]);
 
   useEffect(() => {
     const map = recordedMap.current;
     if (!ready || !map || !sdk || !props.pin) { pinMarker.current?.remove(); pinMarker.current = null; return; }
-    if (!pinMarker.current) pinMarker.current = new sdk.Marker({ color: "#d97706" }).setLngLat(ll(props.pin)).addTo(map);
+    if (!pinMarker.current) pinMarker.current = new sdk.Marker({ color: "#0f766e" }).setLngLat(ll(props.pin)).addTo(map);
     else pinMarker.current.setLngLat(ll(props.pin));
   }, [ready, props.pin, sdk]);
 

@@ -385,7 +385,6 @@ export default function SubmitPageClientV2() {
 
   if (parkingResumeError) return <div className="mx-auto max-w-md space-y-4 p-4">
     <h1 className="text-lg font-semibold">駐車場所の記録を確認できませんでした</h1>
-    <p className="text-sm text-slate-700">前回の送信を確認してから続けてください。</p>
     <button type="button" className="min-h-12 w-full rounded-lg bg-slate-900 text-white" onClick={restoreParking}>もう一度確認</button>
   </div>;
 
@@ -408,8 +407,7 @@ export default function SubmitPageClientV2() {
 
   if (parkingStep) {
     return <main className="mx-auto max-w-md space-y-4 px-4 py-6">
-      <h1 className="text-lg font-semibold text-slate-900">車を停めた場所</h1>
-      <p className="text-sm text-slate-700">日報は保存済みです。地図で駐車場所を記録してください。</p>
+      <h1 className="text-lg font-semibold text-slate-900">駐車場所</h1>
       <ParkingLocationForm key={parkingStep.receiptKey} places={parkingPlacesData?.places} loading={parkingPlacesLoading} lookupError={!!parkingPlacesError}
         locatingAllowed={parkingStep.reportDate === todayJST()} value={parkingDraft}
         error={message?.kind === "err" ? message.text : null} onConfirm={choice => saveParking(parkingStep, choice)} />
