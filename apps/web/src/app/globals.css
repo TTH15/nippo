@@ -346,3 +346,13 @@ input[type="number"] {
     transition: none;
   }
 }
+
+/* 日報の待機中は割合を示さず、同じバーを送信と報酬確認に使う。 */
+@keyframes reportSubmitProgress {
+  from { transform: translateX(-200%); }
+  to { transform: translateX(200%); }
+}
+.report-submit-progress-bar { animation: reportSubmitProgress 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .report-submit-progress-bar { animation: none; }
+}

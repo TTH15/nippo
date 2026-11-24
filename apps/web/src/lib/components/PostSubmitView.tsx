@@ -30,13 +30,18 @@ function Card({ children, className = "" }: { children: React.ReactNode; classNa
   return <div className={`rounded-xl border border-slate-200 bg-white ${className}`}>{children}</div>;
 }
 
-function GreetingBlockView({ title, message }: { title: string; message: string }) {
+function GreetingBlockView({ title, message, confirmed = false }: { title: string; message: string; confirmed?: boolean }) {
+  const customTitle = title.trim();
+  const showCustomTitle = confirmed && customTitle && !["日報を送信しました", "日報の送信が完了しました！"].includes(customTitle);
   return (
     <div className="text-center pt-1">
       <div className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
         <FontAwesomeIcon icon={faCheck} className="h-5 w-5" />
       </div>
-      <h1 className="text-lg font-bold text-slate-900">{title.trim() || "日報を送信しました"}</h1>
+      <h1 className="text-lg font-bold text-slate-900">
+        {confirmed ? "日報の送信が完了しました！" : customTitle || "日報を送信しました"}
+      </h1>
+      {showCustomTitle && <p className="mt-2 text-sm font-medium text-slate-700">{customTitle}</p>}
       {message.trim() && (
         <p className="mx-auto mt-1.5 max-w-[18rem] text-sm leading-relaxed text-slate-500 whitespace-pre-wrap">{message}</p>
       )}
@@ -50,12 +55,9 @@ function RewardBlockView({ block }: { block: Extract<ResolvedBlock, { type: "tod
   return (
     <Card className="px-5 py-5 text-center">
       <div className="text-xs font-medium text-slate-500">今日の報酬（見込み・目安）</div>
-      <CountUp
-        value={todayReward}
-        durationMs={900}
-        prefix="¥"
-        className="mt-1 block text-[2.5rem] leading-none font-bold tabular-nums text-slate-900"
-      />
+      <p className="mt-1 text-[2.5rem] leading-none font-bold tabular-nums text-slate-900">
+        ¥{todayReward.toLocaleString("ja-JP")}
+      </p>
       {breakdown && (
         <>
           <dl className="mt-4 space-y-1.5 border-t border-slate-200 pt-3 text-sm text-slate-700">
@@ -74,7 +76,6 @@ function RewardBlockView({ block }: { block: Extract<ResolvedBlock, { type: "tod
           ) : null}
         </>
       )}
-      <div className="mt-2 text-xs text-slate-500">承認済みの日報は翌朝3時に確定</div>
     </Card>
   );
 }
@@ -230,41 +231,64 @@ export type SubmitScreen = {
   blocks: ResolvedBlock[];
 };
 
-export function PostSubmitView({ data, onClose }: { data: SubmitScreen | null; onClose: () => void }) {
-  // data 未着（送信直後の後追い取得中）はスケルトンを見せる。送信完了は既に確定しているので
-  // 画面遷移をブロックしない（POST+GET の合計時間ブロックの解消・2026-08 監査）
-  if (!data) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-6 space-y-4">
-        <div className="h-28 w-full animate-pulse rounded-xl bg-slate-100" />
-        <div className="h-44 w-full animate-pulse rounded-xl bg-slate-100" />
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full min-h-[3.25rem] rounded-xl bg-slate-900 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-slate-800 active:bg-slate-950"
-        >
-          続けて入力する
-        </button>
+/** 日報保存中／保存後の報酬照会用。結果画面と混ぜず、進捗率の分からない処理を伝える。 */
+export function ReportSubmitWaitView({ phase }: { phase: "submit" | "reward" }) {
+  const posting = phase === "submit";
+  const title = posting ? "日報を送信中" : "報酬を計算中";
+  return (
+    <section className="mx-auto flex min-h-[calc(100svh-10rem)] w-full max-w-md flex-col justify-center px-6 py-10">
+      <div className="text-center" role="status">
+        <div aria-hidden="true" className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-amber-50 text-lg text-amber-700">✦</div>
+        <h1 className="text-xl font-bold text-slate-900">{title}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+          {posting ? "画面を閉じずにお待ちください。" : "日報は保存済みです。報酬の見込みを確認しています。"}
+        </p>
       </div>
-    );
-  }
+      <div role="progressbar" aria-label={title} className="mx-auto mt-6 h-2 w-full max-w-64 overflow-hidden rounded-full bg-slate-200">
+        <div aria-hidden="true" className="mx-auto h-full w-1/3 rounded-full bg-amber-500 report-submit-progress-bar" />
+      </div>
+    </section>
+  );
+}
+
+export function PostSubmitView({ data, confirmed = false, onRetry, onClose }: {
+  data: SubmitScreen | null;
+  confirmed?: boolean;
+  onRetry?: () => void;
+  onClose: () => void;
+}) {
+  const firstGreeting = confirmed ? (data?.blocks.findIndex((b) => b.type === "greeting") ?? -1) : -1;
   return (
     <div className="mx-auto max-w-md px-4 py-6 space-y-4">
-      {data.blocks.map((b, i) => (
-        <div key={b.id} className="psv-reveal" style={{ animationDelay: `${i * 80}ms` }}>
-          <BlockView block={b} />
-        </div>
-      ))}
-
-      <div className="psv-reveal pt-1" style={{ animationDelay: `${data.blocks.length * 80}ms` }}>
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full min-h-[3.25rem] rounded-xl bg-slate-900 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-slate-800 active:bg-slate-950"
-        >
-          続けて入力する
-        </button>
-      </div>
+      {confirmed && data && firstGreeting === -1 && <GreetingBlockView title="" message="" confirmed />}
+      {data ? data.blocks.map((b, i) => {
+        if (b.type === "today_reward") return <RewardBlockView key={b.id} block={b} />;
+        if (b.type === "greeting" && i === firstGreeting) return <GreetingBlockView key={b.id} title={b.title} message={b.message} confirmed />;
+        return (
+          <div key={b.id} className="psv-reveal" style={{ animationDelay: `${i * 80}ms` }}>
+            <BlockView block={b} />
+          </div>
+        );
+      }) : (
+        <>
+          <GreetingBlockView title="" message="" confirmed />
+          <Card className="px-5 py-5 text-center">
+            <p role="alert" className="text-sm font-medium text-slate-700">日報は保存済みですが、報酬の見込みを読み込めませんでした。</p>
+            {onRetry && (
+              <button type="button" onClick={onRetry} className="mt-3 min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-700">
+                報酬を読み込み直す
+              </button>
+            )}
+          </Card>
+        </>
+      )}
+      <button
+        type="button"
+        onClick={onClose}
+        className="w-full min-h-[3.25rem] rounded-xl bg-slate-900 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-slate-800 active:bg-slate-950"
+      >
+        続けて入力する
+      </button>
     </div>
   );
 }

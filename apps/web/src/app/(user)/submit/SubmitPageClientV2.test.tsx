@@ -2,14 +2,13 @@
 //   特に「走行距離（オドメーター）が車両の登録値より小さい/同じ」という
 //   あり得ない入力で送信がブロックされるかを検証する。
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 
 vi.mock("@/lib/api", () => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/components/DatePicker", () => ({ DatePicker: () => <div data-testid="datepicker" /> }));
 vi.mock("@/lib/components/VehiclePlate", () => ({ VehiclePlate: ({ vehicle }: { vehicle: { id: string } }) => <div>plate-{vehicle.id}</div> }));
-vi.mock("@/lib/components/PostSubmitView", () => ({ PostSubmitView: () => <div>post-submit</div> }));
 vi.mock("@/lib/components/Skeleton", () => ({ Skeleton: () => <div data-testid="skeleton" /> }));
 
 import SubmitPageClientV2 from "./SubmitPageClientV2";
@@ -18,10 +17,10 @@ const mockApiFetch = vi.mocked(apiFetch);
 
 // 1台の紐付け車両 + 1シフトを返す標準モック。mileage/isEv を差し替え可能。
 const course = { courseId: "c1", cycleNo: 1, cycleLabel: "C1", courseName: "コースA", color: null, carrierId: null, carrierName: "", units: [], existing: null };
-function mockEndpoints({ mileage = 50000, isEv = false, candidates = [] }: { mileage?: number; isEv?: boolean; candidates?: typeof course[] } = {}) {
+function mockEndpoints({ mileage = 50000, isEv = false, candidates = [], postScreen, postReport }: { mileage?: number; isEv?: boolean; candidates?: typeof course[]; postScreen?: () => Promise<unknown>; postReport?: () => Promise<unknown> } = {}) {
   mockApiFetch.mockImplementation((url: string, opts?: { method?: string }) => {
     const u = String(url);
-    if (opts?.method === "POST" && u.includes("/api/reports/v2")) return Promise.resolve({});
+    if (opts?.method === "POST" && u.includes("/api/reports/v2")) return postReport?.() ?? Promise.resolve({});
     if (u.includes("/api/me/login-setup")) return Promise.resolve({ phoneVerified: false, phoneMasked: "下4桁 0001", hasPasskey: false });
     if (u.includes("/api/reports/profile")) return Promise.resolve({ identities: [{ id: "id1", slot: 1, driverCode: "D1", officeCode: "O1" }] });
     if (u.includes("/api/reports/vehicles-unlinked")) return Promise.resolve({ vehicles: [] });
@@ -40,7 +39,7 @@ function mockEndpoints({ mileage = 50000, isEv = false, candidates = [] }: { mil
         shiftVehicleId: null,
       });
     }
-    if (u.includes("/api/me/submit-screen")) return Promise.resolve({});
+    if (u.includes("/api/me/submit-screen")) return postScreen?.() ?? Promise.resolve({ blocks: [] });
     return Promise.resolve({});
   });
 }
@@ -172,5 +171,112 @@ describe("SubmitPageClientV2 — コースを追加", () => {
     expect(await screen.findByText("コースA")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "コースを追加" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "送信" })).toBeEnabled();
+  });
+});
+
+describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
+  beforeEach(() => mockApiFetch.mockReset());
+
+  function pendingFetch() {
+    let resolve!: (value: unknown) => void;
+    const promise = new Promise<unknown>((r) => { resolve = r; });
+    return { promise, resolve };
+  }
+  const amount = (todayReward: number) => ({ blocks: [
+    { id: "greeting", type: "greeting", title: "日報を送信しました", message: "" },
+    { id: "reward", type: "today_reward", todayReward },
+  ] });
+  const postCount = () => mockApiFetch.mock.calls.filter(([url, init]) => url === "/api/reports/v2" && init?.method === "POST").length;
+  const rewardReads = () => mockApiFetch.mock.calls.filter(([url]) => url.startsWith("/api/me/submit-screen?"));
+
+  async function submitFixture(mileage = "50001") {
+    await selectVehicleAndType(mileage);
+    await userEvent.click(screen.getByRole("button", { name: "あとで記録" }));
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+  }
+
+  it("入力確認後に専用バーで送信→計算を示し、取得後だけ実額と完了を表示する", async () => {
+    const post = pendingFetch();
+    const get = pendingFetch();
+    mockEndpoints({ postReport: () => post.promise, postScreen: () => get.promise });
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    await submitFixture();
+    const bar = screen.getByRole("progressbar", { name: "日報を送信中" });
+    expect(bar).toBeVisible();
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(screen.getByText("画面を閉じずにお待ちください。")).toBeVisible();
+    expect(rewardReads()).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "送信" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/¥0/)).not.toBeInTheDocument();
+
+    await act(async () => post.resolve({}));
+    expect(screen.getByRole("progressbar", { name: "報酬を計算中" })).toBe(bar);
+    expect(screen.getByRole("status")).toHaveTextContent("日報は保存済みです。");
+    expect(screen.queryByText(/画面を閉じず/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "日報の送信が完了しました！" })).not.toBeInTheDocument();
+
+    await act(async () => get.resolve(amount(12_000)));
+    expect(screen.getByText("¥12,000")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "日報の送信が完了しました！" })).toBeVisible();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText(/¥0/)).not.toBeInTheDocument();
+    expect(postCount()).toBe(1);
+  });
+
+  it("日報の保存に失敗した場合は入力へ戻り、値と送信キーを保持する", async () => {
+    const send = vi.fn().mockRejectedValueOnce(new Error("日報の保存に失敗しました")).mockResolvedValueOnce({});
+    mockEndpoints({ postReport: send, postScreen: () => Promise.resolve(amount(12_000)) });
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    await submitFixture();
+    expect(await screen.findByText("日報の保存に失敗しました")).toBeVisible();
+    expect(screen.getByPlaceholderText(/現在:/)).toHaveValue(50001);
+    expect(rewardReads()).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    expect(await screen.findByText("¥12,000")).toBeVisible();
+    const bodies = mockApiFetch.mock.calls.filter(([url, init]) => url === "/api/reports/v2" && init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toEqual(bodies[1]);
+  });
+
+  it("報酬の取得が失敗しても日報は保存済みと明示し、再取得だけで実際の0円を表示する", async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(amount(0));
+    mockEndpoints({ postScreen: load });
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    await submitFixture();
+    expect(screen.getByRole("alert")).toHaveTextContent("日報は保存済みですが、報酬の見込みを読み込めませんでした。");
+    expect(screen.getByRole("heading", { name: "日報の送信が完了しました！" })).toBeVisible();
+    expect(screen.queryByText("¥0")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "報酬を読み込み直す" }));
+    expect(await screen.findByText("¥0")).toBeVisible();
+    expect(postCount()).toBe(1);
+    expect(rewardReads()).toHaveLength(2);
+    expect(rewardReads()[0][0]).toBe(rewardReads()[1][0]);
+  });
+
+  it("タイムアウト後の遅延応答が再試行で表示した金額を上書きしない", async () => {
+    const first = pendingFetch();
+    const second = pendingFetch();
+    const load = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    mockEndpoints({ postScreen: load });
+    const timers = vi.spyOn(window, "setTimeout");
+    try {
+      render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+      await submitFixture();
+      const timeout = timers.mock.calls.find(([, delay]) => delay === 20_000)?.[0];
+      expect(timeout).toBeTypeOf("function");
+      act(() => { (timeout as () => void)(); });
+      expect(screen.getByRole("alert")).toHaveTextContent("日報は保存済み");
+      expect(rewardReads()[0][1]?.signal?.aborted).toBe(true);
+      await userEvent.click(screen.getByRole("button", { name: "報酬を読み込み直す" }));
+      await act(async () => second.resolve(amount(8_000)));
+      expect(screen.getByText("¥8,000")).toBeVisible();
+      await act(async () => first.resolve(amount(12_000)));
+      expect(screen.queryByText("¥12,000")).not.toBeInTheDocument();
+      expect(screen.getByText("¥8,000")).toBeVisible();
+      expect(postCount()).toBe(1);
+    } finally {
+      timers.mockRestore();
+    }
   });
 });

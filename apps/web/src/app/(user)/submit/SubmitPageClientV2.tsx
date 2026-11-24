@@ -15,7 +15,7 @@ import { Skeleton } from "@/lib/components/Skeleton";
 import { DatePicker } from "@/lib/components/DatePicker";
 import { CustomSelect } from "@/lib/components/CustomSelect";
 import { VehiclePlate } from "@/lib/components/VehiclePlate";
-import { PostSubmitView, type SubmitScreen } from "@/lib/components/PostSubmitView";
+import { PostSubmitView, ReportSubmitWaitView, type SubmitScreen } from "@/lib/components/PostSubmitView";
 import { LoginSetupPrompt } from "@/lib/components/LoginSetupPrompt";
 import { apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -77,15 +77,40 @@ export default function SubmitPageClientV2() {
   const [oilReminderModal, setOilReminderModal] = useState<OilReminder | null>(null);
   const [oilAcknowledged, setOilAcknowledged] = useState(false);
 
-  const [postSubmit, setPostSubmit] = useState<SubmitScreen | null>(null);
-  // 送信成功＝即・送信後画面へ（データは後追い。POST+GET の合計時間ブロックを解消）
-  const [showPostSubmit, setShowPostSubmit] = useState(false);
+  // 成功画面をすぐ表示。報酬の取得は日報本体の保存と分け、再試行でも日報を再送しない。
+  const [postSubmit, setPostSubmit] = useState<{
+    date: string;
+    state: { status: "loading" | "error" } | { status: "ready"; data: SubmitScreen };
+  } | null>(null);
+  const postSubmitRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => postSubmitRequest.current?.abort(), []);
+
+  const loadPostSubmit = (date: string) => {
+    postSubmitRequest.current?.abort();
+    const request = new AbortController();
+    postSubmitRequest.current = request;
+    setPostSubmit({ date, state: { status: "loading" } });
+    const timeout = window.setTimeout(() => {
+      if (request.signal.aborted) return;
+      request.abort();
+      setPostSubmit({ date, state: { status: "error" } });
+    }, 20_000);
+    request.signal.addEventListener("abort", () => window.clearTimeout(timeout), { once: true });
+    void apiFetch<SubmitScreen>(`/api/me/submit-screen?date=${encodeURIComponent(date)}`, {
+      signal: request.signal, cache: "no-store",
+    }, { skipAuthRedirect: true }).then((data) => {
+      if (!request.signal.aborted) setPostSubmit({ date, state: { status: "ready", data } });
+    }).catch(() => {
+      if (!request.signal.aborted) setPostSubmit({ date, state: { status: "error" } });
+    }).finally(() => window.clearTimeout(timeout));
+  };
 
   const [shifts, setShifts] = useState<ShiftForm[]>([]);
   const [formRevision, setFormRevision] = useState("");
   const [requestedKeys, setRequestedKeys] = useState<string[]>([]);
   const [values, setValues] = useState<ValueMap>({});
   const [submitting, setSubmitting] = useState(false);
+  const submitInFlight = useRef(false);
   const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   // 車の置き場所（駐車申告）。使用車両を選んだときだけ回答を求める。
@@ -238,6 +263,7 @@ export default function SubmitPageClientV2() {
   }
 
   async function submit() {
+    if (submitInFlight.current) return;
     if (shifts.some(s => s.existing?.requiresReview)) {
       setMessage({ kind: "err", text: "提出済みの内容に便の設定と異なる項目があります。運営に確認してください。" });
       return;
@@ -275,6 +301,7 @@ export default function SubmitPageClientV2() {
         }
       : null;
 
+    submitInFlight.current = true;
     setSubmitting(true);
     setMessage(null);
     try {
@@ -282,10 +309,11 @@ export default function SubmitPageClientV2() {
         request: requestedKeys.includes(reportFormKey(item.courseId, item.cycleNo)),
       }));
 
+      const submittedDate = dateToReportDateStr(reportDate);
       await apiFetch("/api/reports/v2", {
         method: "POST",
         body: JSON.stringify({
-          reportDate: dateToReportDateStr(reportDate),
+          reportDate: submittedDate,
           driverIdentityId: selectedIdentityId,
           items,
           expectedRevision: formRevision,
@@ -296,28 +324,28 @@ export default function SubmitPageClientV2() {
       // 次の送信は別の申告として扱う（同じフォームでの再送だけ同じキー）
       parkingKeyRef.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now());
       setMessage({ kind: "ok", text: "日報を送信しました。" });
-      // 送信後画面（今日の報酬見込み＋ランキング）は即表示し、データは後追いで流し込む
-      setShowPostSubmit(true);
-      void apiFetch<SubmitScreen>(
-        `/api/me/submit-screen?date=${encodeURIComponent(dateToReportDateStr(reportDate))}`,
-      )
-        .then((ps) => setPostSubmit(ps))
-        .catch(() => {
-          /* 送信後画面の取得失敗は致命的でない（スケルトンのまま閉じられる） */
-        });
+      loadPostSubmit(submittedDate);
     } catch (e) {
       setMessage({ kind: "err", text: e instanceof Error ? e.message : "送信に失敗しました" });
     } finally {
+      submitInFlight.current = false;
       setSubmitting(false);
     }
   }
 
-  if (showPostSubmit) {
+  if (submitting || postSubmit?.state.status === "loading") {
+    return <ReportSubmitWaitView phase={submitting ? "submit" : "reward"} />;
+  }
+
+  if (postSubmit) {
     return (
       <PostSubmitView
-        data={postSubmit}
+        confirmed
+        data={postSubmit.state.status === "ready" ? postSubmit.state.data : null}
+        onRetry={() => loadPostSubmit(postSubmit.date)}
         onClose={() => {
-          setShowPostSubmit(false);
+          postSubmitRequest.current?.abort();
+          postSubmitRequest.current = null;
           setPostSubmit(null);
           initializedDateRef.current = null;
           void mutateForm();

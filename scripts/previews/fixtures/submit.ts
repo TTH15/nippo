@@ -36,14 +36,17 @@ type SourceImage = { id: string; report_date: string; status: string; received_a
 
 type State = { places: typeof PLACES; submissions: unknown[]; phoneVerified: boolean; hasPasskey: boolean;
   recent: boolean; smsSent: boolean; challenge: string | null; attempts: number; statusFailures: number;
-  sourceImages: SourceImage[]; readings: unknown[]; imageTemplates: boolean };
+  sourceImages: SourceImage[]; readings: unknown[]; imageTemplates: boolean; rewardFetchFailures: number };
 
 export const submitFixture: PreviewFixture<State> = {
   id: "submit",
   title: "日報入力・ログイン設定",
   pathname: "/submit",
   scenarios: {
-    "post-loading": { label: "送信後の読み込み中" },
+    "post-loading": { label: "送信後・報酬の計算中" },
+    "post-slow": { label: "報酬の読み込み→表示", description: "架空の日報送信→報酬計算→完了の各画面を確認" },
+    "post-error": { label: "報酬の読み込み失敗→再試行", description: "初回は失敗し、日報を再送せず金額を読み直す" },
+    "post-zero": { label: "報酬が0円", description: "取得済みの0円は金額として表示" },
     "reward-breakdown": { label: "日報送信後・報酬内訳", description: "税込報酬・日額リースと承認待ちのコース追加を確認" },
     "image-multi": { label: "画像・同じ項目の複数コース",description: "反映先を選ぶまで数量を変更しない" },
     "image-reupload": { label: "画像・入力済み",description: "既存値と読み取り値を見比べて選んだ項目だけ変更する" },
@@ -61,9 +64,9 @@ export const submitFixture: PreviewFixture<State> = {
     "no-image-template": { label: "様式なし", description: "画像の様式が未登録。画像は残せるが件数は手入力" },
   },
   createState: ({ scenario }) => ({ places: scenario === "no-places" ? [] : PLACES, submissions: [],
-    phoneVerified: ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown"].includes(scenario), hasPasskey: ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown"].includes(scenario),
+    phoneVerified: ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario), hasPasskey: ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario),
     recent: false, smsSent: false, challenge: null, attempts: 0, statusFailures: scenario === "setup-error" ? 1 : 0,
-    sourceImages: [], readings: [], imageTemplates: scenario !== "no-image-template" }),
+    sourceImages: [], readings: [], imageTemplates: scenario !== "no-image-template", rewardFetchFailures: scenario === "post-error" ? 1 : 0 }),
   onReset: () => resetReportFlow(),
   isPending: (_state, { path }, { scenario }) => scenario === "post-loading" && path === "/api/me/submit-screen",
   read: (state, request, { scenario }) => {
@@ -85,7 +88,18 @@ export const submitFixture: PreviewFixture<State> = {
     if (path === "/api/reports/source-images") return { images: state.sourceImages, unavailable: false };
     if (path === "/api/me/form-notice") return { notice: null };
     if (path === "/api/me/shift-deadline-reminder") return { reminder: null };
-    if (path === "/api/me/submit-screen") return { todayReward: 12000, blocks: [{ id: "greeting", type: "greeting", title: "お疲れさまでした", message: "" }, { id: "reward", type: "today_reward", todayReward: 12000, breakdown: { beforeLease: 14000, dailyLease: 2000, monthlyLease: false, pendingCourseCount: scenario === "reward-breakdown" ? 1 : 0 } }] };
+    if (path === "/api/me/submit-screen") {
+      if (state.rewardFetchFailures > 0) {
+        state.rewardFetchFailures -= 1;
+        throw new Error("報酬の取得に失敗しました");
+      }
+      const zero = scenario === "post-zero";
+      const todayReward = zero ? 0 : 12000;
+      return { todayReward, blocks: [
+        { id: "greeting", type: "greeting", title: "お疲れさまでした", message: "" },
+        { id: "reward", type: "today_reward", todayReward, breakdown: { beforeLease: zero ? 0 : 14000, dailyLease: zero ? 0 : 2000, monthlyLease: false, pendingCourseCount: scenario === "reward-breakdown" ? 1 : 0 } },
+      ] };
+    }
     if (path.startsWith("/api/")) return {};
     return undefined;
   },
