@@ -3,6 +3,7 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faTrophy, faChartColumn } from "@fortawesome/free-solid-svg-icons";
 import { CountUp, easeWave } from "@/lib/components/CountUp";
+import { useReducedMotion } from "motion/react";
 import type { ResolvedBlock } from "@/lib/submitScreenBlocks";
 
 // ============================================================
@@ -52,12 +53,18 @@ function GreetingBlockView({ title, message, confirmed = false }: { title: strin
 function RewardBlockView({ block }: { block: Extract<ResolvedBlock, { type: "today_reward" }> }) {
   const { todayReward, breakdown } = block;
   const pending = breakdown?.pendingCourseCount;
+  const reduceMotion = useReducedMotion();
+  const amount = todayReward.toLocaleString("ja-JP");
+  const amountClass = "mt-1 block text-[2.5rem] leading-none font-bold tabular-nums text-slate-900";
   return (
     <Card className="px-5 py-5 text-center">
       <div className="text-xs font-medium text-slate-500">今日の報酬（見込み・目安）</div>
-      <p className="mt-1 text-[2.5rem] leading-none font-bold tabular-nums text-slate-900">
-        ¥{todayReward.toLocaleString("ja-JP")}
-      </p>
+      <span className="sr-only">{amount}円</span>
+      <div aria-hidden="true">
+        {reduceMotion ? <span className={amountClass}>¥{amount}</span> : (
+          <CountUp value={todayReward} durationMs={900} prefix="¥" className={amountClass} />
+        )}
+      </div>
       {breakdown && (
         <>
           <dl className="mt-4 space-y-1.5 border-t border-slate-200 pt-3 text-sm text-slate-700">
@@ -231,21 +238,36 @@ export type SubmitScreen = {
   blocks: ResolvedBlock[];
 };
 
-/** 日報保存中／保存後の報酬照会用。結果画面と混ぜず、進捗率の分からない処理を伝える。 */
+/** 送信・報酬確認は同じ待機画面。時間ではなく実際の処理段階だけ示す。 */
 export function ReportSubmitWaitView({ phase }: { phase: "submit" | "reward" }) {
   const posting = phase === "submit";
-  const title = posting ? "日報を送信中" : "報酬を計算中";
+  const status = posting ? "日報を送信しています" : "日報は保存済みです。報酬を確認しています";
+  const stages = [
+    { label: "日報送信", state: posting ? "active" : "complete" },
+    { label: "報酬確認", state: posting ? "pending" : "active" },
+  ] as const;
   return (
     <section className="mx-auto flex min-h-[calc(100svh-10rem)] w-full max-w-md flex-col justify-center px-6 py-10">
-      <div className="text-center" role="status">
-        <div aria-hidden="true" className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-amber-50 text-lg text-amber-700">✦</div>
-        <h1 className="text-xl font-bold text-slate-900">{title}</h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          {posting ? "画面を閉じずにお待ちください。" : "日報は保存済みです。報酬の見込みを確認しています。"}
+      <div className="rounded-2xl border border-slate-200 bg-white px-5 py-7 text-center shadow-sm sm:px-7">
+        <h1 className="text-xl font-bold text-slate-900">日報の処理中</h1>
+        <p role="status" className="mt-3 min-h-11 text-sm leading-relaxed text-slate-600">
+          {status}。
+          {posting && <><br />画面を閉じずにお待ちください。</>}
         </p>
-      </div>
-      <div role="progressbar" aria-label={title} className="mx-auto mt-6 h-2 w-full max-w-64 overflow-hidden rounded-full bg-slate-200">
-        <div aria-hidden="true" className="mx-auto h-full w-1/3 rounded-full bg-amber-500 report-submit-progress-bar" />
+        <div role="progressbar" aria-label="日報の処理状況" aria-valuetext={status}
+          className="mx-auto mt-4 grid max-w-64 grid-cols-2 gap-1.5">
+          {stages.map(({ label, state }) => (
+            <div key={label} data-report-stage={state} className={`h-2 rounded-full ${state === "pending" ? "bg-slate-200" : "bg-amber-500"} ${state === "active" ? "report-submit-progress-bar" : ""}`} />
+          ))}
+        </div>
+        <div aria-hidden="true" className="mx-auto mt-2 grid max-w-64 grid-cols-2 gap-1.5 text-xs text-slate-500">
+          {stages.map(({ label, state }) => (
+            <span key={label} className={state === "pending" ? "" : "font-medium text-slate-700"}>
+              {state === "complete" && <FontAwesomeIcon icon={faCheck} className="mr-1 text-emerald-600" />}
+              {label}
+            </span>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -262,7 +284,6 @@ export function PostSubmitView({ data, confirmed = false, onRetry, onClose }: {
     <div className="mx-auto max-w-md px-4 py-6 space-y-4">
       {confirmed && data && firstGreeting === -1 && <GreetingBlockView title="" message="" confirmed />}
       {data ? data.blocks.map((b, i) => {
-        if (b.type === "today_reward") return <RewardBlockView key={b.id} block={b} />;
         if (b.type === "greeting" && i === firstGreeting) return <GreetingBlockView key={b.id} title={b.title} message={b.message} confirmed />;
         return (
           <div key={b.id} className="psv-reveal" style={{ animationDelay: `${i * 80}ms` }}>

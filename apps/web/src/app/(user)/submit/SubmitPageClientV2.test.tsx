@@ -201,25 +201,27 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
     mockEndpoints({ postReport: () => post.promise, postScreen: () => get.promise });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await submitFixture();
-    const bar = screen.getByRole("progressbar", { name: "日報を送信中" });
+    const bar = screen.getByRole("progressbar", { name: "日報の処理状況" });
     expect(bar).toBeVisible();
     expect(bar).not.toHaveAttribute("aria-valuenow");
-    expect(screen.getByText("画面を閉じずにお待ちください。")).toBeVisible();
+    expect(bar).toHaveAttribute("aria-valuetext", "日報を送信しています");
+    expect(screen.getByRole("status")).toHaveTextContent("画面を閉じずにお待ちください。");
     expect(rewardReads()).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "送信" })).not.toBeInTheDocument();
     expect(screen.queryByText(/¥0/)).not.toBeInTheDocument();
 
     await act(async () => post.resolve({}));
-    expect(screen.getByRole("progressbar", { name: "報酬を計算中" })).toBe(bar);
+    expect(screen.getByRole("progressbar", { name: "日報の処理状況" })).toBe(bar);
+    expect(bar).toHaveAttribute("aria-valuetext", "日報は保存済みです。報酬を確認しています");
     expect(screen.getByRole("status")).toHaveTextContent("日報は保存済みです。");
     expect(screen.queryByText(/画面を閉じず/)).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "日報の送信が完了しました！" })).not.toBeInTheDocument();
 
     await act(async () => get.resolve(amount(12_000)));
-    expect(screen.getByText("¥12,000")).toBeVisible();
+    expect(screen.getByText("12,000円")).toBeVisible();
     expect(screen.getByRole("heading", { name: "日報の送信が完了しました！" })).toBeVisible();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
-    expect(screen.queryByText(/¥0/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^0円$/)).not.toBeInTheDocument();
     expect(postCount()).toBe(1);
   });
 
@@ -232,7 +234,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
     expect(screen.getByPlaceholderText(/現在:/)).toHaveValue(50001);
     expect(rewardReads()).toHaveLength(0);
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
-    expect(await screen.findByText("¥12,000")).toBeVisible();
+    expect(await screen.findByText("12,000円")).toBeVisible();
     const bodies = mockApiFetch.mock.calls.filter(([url, init]) => url === "/api/reports/v2" && init?.method === "POST")
       .map(([, init]) => JSON.parse(String(init?.body)));
     expect(bodies).toHaveLength(2);
@@ -270,10 +272,10 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
       expect(rewardReads()[0][1]?.signal?.aborted).toBe(true);
       await userEvent.click(screen.getByRole("button", { name: "報酬を読み込み直す" }));
       await act(async () => second.resolve(amount(8_000)));
-      expect(screen.getByText("¥8,000")).toBeVisible();
+      expect(screen.getByText("8,000円")).toBeVisible();
       await act(async () => first.resolve(amount(12_000)));
-      expect(screen.queryByText("¥12,000")).not.toBeInTheDocument();
-      expect(screen.getByText("¥8,000")).toBeVisible();
+      expect(screen.queryByText("12,000円")).not.toBeInTheDocument();
+      expect(screen.getByText("8,000円")).toBeVisible();
       expect(postCount()).toBe(1);
     } finally {
       timers.mockRestore();

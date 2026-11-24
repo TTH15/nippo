@@ -34,12 +34,19 @@ it("従来の応答に内訳がない場合も金額を表示する", () => {
 
 it("待機は専用の割合不明バーで、保存完了後は文言のみ切り替える", () => {
   const { rerender } = render(<ReportSubmitWaitView phase="submit" />);
-  const bar = screen.getByRole("progressbar", { name: "日報を送信中" });
+  const bar = screen.getByRole("progressbar", { name: "日報の処理状況" });
+  const heading = screen.getByRole("heading", { name: "日報の処理中" });
+  const segments = () => [...bar.querySelectorAll("[data-report-stage]")].map(segment => segment.getAttribute("data-report-stage"));
   expect(bar).not.toHaveAttribute("aria-valuenow");
-  expect(screen.getByText("画面を閉じずにお待ちください。")).toBeVisible();
+  expect(bar).toHaveAttribute("aria-valuetext", "日報を送信しています");
+  expect(segments()).toEqual(["active", "pending"]);
+  expect(screen.getByRole("status")).toHaveTextContent("画面を閉じずにお待ちください。");
   expect(screen.queryByText(/日報は保存済み/)).not.toBeInTheDocument();
   rerender(<ReportSubmitWaitView phase="reward" />);
-  expect(screen.getByRole("progressbar", { name: "報酬を計算中" })).toBe(bar);
+  expect(screen.getByRole("progressbar", { name: "日報の処理状況" })).toBe(bar);
+  expect(screen.getByRole("heading", { name: "日報の処理中" })).toBe(heading);
+  expect(bar).toHaveAttribute("aria-valuetext", "日報は保存済みです。報酬を確認しています");
+  expect(segments()).toEqual(["complete", "active"]);
   expect(screen.getByText(/日報は保存済みです/)).toBeVisible();
   expect(screen.queryByText(/画面を閉じず/)).not.toBeInTheDocument();
 });
@@ -54,4 +61,12 @@ it("送信済みの結果に完了を明示しつつ、運営文言・報酬非�
   expect(screen.getByText("運営からのメッセージ")).toBeVisible();
   expect(screen.queryByText("¥25,000")).not.toBeInTheDocument();
   expect(screen.getAllByRole("heading").map((heading) => heading.textContent?.trim())).toEqual(["日報の送信が完了しました！", "次の案内"]);
+});
+
+
+it("取得済み実額を読み上げ可能にし、アニメーション中の表示額は読み上げない", () => {
+  render(<PostSubmitView onClose={vi.fn()} data={{ blocks: [{ id: "reward", type: "today_reward", todayReward: 12_000 }] }} />);
+  expect(screen.getByText("12,000円").closest("[aria-hidden]")).toBeNull();
+  expect(screen.getByText("¥12,000").closest("[aria-hidden=true]")).not.toBeNull();
+  expect(screen.getByText("¥12,000").closest(".psv-reveal")).not.toBeNull();
 });
