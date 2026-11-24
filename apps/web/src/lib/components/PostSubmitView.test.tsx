@@ -32,23 +32,22 @@ it("従来の応答に内訳がない場合も金額を表示する", () => {
   expect(screen.queryByText(/リース控除前/)).not.toBeInTheDocument();
 });
 
-it("待機は専用の割合不明バーで、保存完了後は文言のみ切り替える", () => {
+it("待機は送信中の1行と連続した1本のバーだけで、保存後は同じバーの長さだけ変わる", () => {
   const { rerender } = render(<ReportSubmitWaitView phase="submit" />);
   const bar = screen.getByRole("progressbar", { name: "日報の処理状況" });
-  const heading = screen.getByRole("heading", { name: "日報の処理中" });
-  const segments = () => [...bar.querySelectorAll("[data-report-stage]")].map(segment => segment.getAttribute("data-report-stage"));
+  const text = screen.getByRole("status");
+  const fill = bar.firstElementChild;
+  expect(bar.children).toHaveLength(1);
   expect(bar).not.toHaveAttribute("aria-valuenow");
-  expect(bar).toHaveAttribute("aria-valuetext", "日報を送信しています");
-  expect(segments()).toEqual(["active", "pending"]);
-  expect(screen.getByRole("status")).toHaveTextContent("画面を閉じずにお待ちください。");
-  expect(screen.queryByText(/日報は保存済み/)).not.toBeInTheDocument();
+  expect(text).toHaveTextContent(/^送信しています$/);
+  expect(fill).toHaveStyle("transform: scaleX(0.25)");
+  expect(bar.parentElement?.textContent).toBe("送信しています");
   rerender(<ReportSubmitWaitView phase="reward" />);
   expect(screen.getByRole("progressbar", { name: "日報の処理状況" })).toBe(bar);
-  expect(screen.getByRole("heading", { name: "日報の処理中" })).toBe(heading);
-  expect(bar).toHaveAttribute("aria-valuetext", "日報は保存済みです。報酬を確認しています");
-  expect(segments()).toEqual(["complete", "active"]);
-  expect(screen.getByText(/日報は保存済みです/)).toBeVisible();
-  expect(screen.queryByText(/画面を閉じず/)).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toBe(text);
+  expect(bar.firstElementChild).toBe(fill);
+  expect(fill).toHaveStyle("transform: scaleX(0.75)");
+  expect(bar.parentElement?.textContent).toBe("送信しています");
 });
 
 it("送信済みの結果に完了を明示しつつ、運営文言・報酬非表示とブロック順を保つ", () => {

@@ -361,7 +361,7 @@ export default function SubmitPageClientV2() {
     }
   }
 
-  if ((submitting && !parkingRetry) || postSubmit?.state.status === "loading") {
+  if (submitting || postSubmit?.state.status === "loading") {
     return <ReportSubmitWaitView phase={submitting ? "submit" : "reward"} />;
   }
 

@@ -44,7 +44,7 @@ export const submitFixture: PreviewFixture<State> = {
   pathname: "/submit",
   scenarios: {
     "post-loading": { label: "送信後・報酬の計算中" },
-    "post-slow": { label: "報酬の読み込み→表示", description: "架空の日報送信→報酬計算→完了の各画面を確認" },
+    "post-slow": { label: "日報送信の連続バー", description: "架空の日報で、同じ「送信しています」画面のバーが進行し、完了へ切り替わる" },
     "post-error": { label: "報酬の読み込み失敗→再試行", description: "初回は失敗し、日報を再送せず金額を読み直す" },
     "post-zero": { label: "報酬が0円", description: "取得済みの0円は金額として表示" },
     "reward-breakdown": { label: "日報送信後・報酬内訳", description: "税込報酬・日額リースと承認待ちのコース追加を確認" },

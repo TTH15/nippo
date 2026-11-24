@@ -238,35 +238,18 @@ export type SubmitScreen = {
   blocks: ResolvedBlock[];
 };
 
-/** 送信・報酬確認は同じ待機画面。時間ではなく実際の処理段階だけ示す。 */
+/** 同じ表示のまま、確認できた処理境界でのみバーを進める。 */
 export function ReportSubmitWaitView({ phase }: { phase: "submit" | "reward" }) {
-  const posting = phase === "submit";
-  const status = posting ? "日報を送信しています" : "日報は保存済みです。報酬を確認しています";
-  const stages = [
-    { label: "日報送信", state: posting ? "active" : "complete" },
-    { label: "報酬確認", state: posting ? "pending" : "active" },
-  ] as const;
+  // 見た目の位置であって、処理時間や実測パーセントではない。
+  const fillScale = phase === "submit" ? 0.25 : 0.75;
   return (
     <section className="mx-auto flex min-h-[calc(100svh-10rem)] w-full max-w-md flex-col justify-center px-6 py-10">
       <div className="rounded-2xl border border-slate-200 bg-white px-5 py-7 text-center shadow-sm sm:px-7">
-        <h1 className="text-xl font-bold text-slate-900">日報の処理中</h1>
-        <p role="status" className="mt-3 min-h-11 text-sm leading-relaxed text-slate-600">
-          {status}。
-          {posting && <><br />画面を閉じずにお待ちください。</>}
-        </p>
-        <div role="progressbar" aria-label="日報の処理状況" aria-valuetext={status}
-          className="mx-auto mt-4 grid max-w-64 grid-cols-2 gap-1.5">
-          {stages.map(({ label, state }) => (
-            <div key={label} data-report-stage={state} className={`h-2 rounded-full ${state === "pending" ? "bg-slate-200" : "bg-amber-500"} ${state === "active" ? "report-submit-progress-bar" : ""}`} />
-          ))}
-        </div>
-        <div aria-hidden="true" className="mx-auto mt-2 grid max-w-64 grid-cols-2 gap-1.5 text-xs text-slate-500">
-          {stages.map(({ label, state }) => (
-            <span key={label} className={state === "pending" ? "" : "font-medium text-slate-700"}>
-              {state === "complete" && <FontAwesomeIcon icon={faCheck} className="mr-1 text-emerald-600" />}
-              {label}
-            </span>
-          ))}
+        <h1 role="status" className="text-xl font-bold text-slate-900">送信しています</h1>
+        <div role="progressbar" aria-label="日報の処理状況"
+          className="mx-auto mt-5 h-2 max-w-64 overflow-hidden rounded-full bg-slate-200">
+          <div aria-hidden="true" className="h-full origin-left rounded-full bg-amber-500 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out"
+            style={{ transform: `scaleX(${fillScale})` }} />
         </div>
       </div>
     </section>

@@ -260,7 +260,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
   }
 
-  it("入力確認後に専用バーで送信→計算を示し、取得後だけ実額と完了を表示する", async () => {
+  it("送信開始から同じ文言とバーで進み、取得後だけ実額と完了を表示する", async () => {
     const post = pendingFetch();
     const get = pendingFetch();
     mockEndpoints({ postReport: () => post.promise, postScreen: () => get.promise });
@@ -269,17 +269,19 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
     const bar = screen.getByRole("progressbar", { name: "日報の処理状況" });
     expect(bar).toBeVisible();
     expect(bar).not.toHaveAttribute("aria-valuenow");
-    expect(bar).toHaveAttribute("aria-valuetext", "日報を送信しています");
-    expect(screen.getByRole("status")).toHaveTextContent("画面を閉じずにお待ちください。");
+    const waitingText = screen.getByRole("status");
+    expect(waitingText).toHaveTextContent(/^送信しています$/);
+    expect(bar.firstElementChild).toHaveStyle("transform: scaleX(0.25)");
     expect(rewardReads()).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "送信" })).not.toBeInTheDocument();
     expect(screen.queryByText(/¥0/)).not.toBeInTheDocument();
 
     await act(async () => post.resolve({ parkingSaved: true }));
     expect(screen.getByRole("progressbar", { name: "日報の処理状況" })).toBe(bar);
-    expect(bar).toHaveAttribute("aria-valuetext", "日報は保存済みです。報酬を確認しています");
-    expect(screen.getByRole("status")).toHaveTextContent("日報は保存済みです。");
-    expect(screen.queryByText(/画面を閉じず/)).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBe(waitingText);
+    expect(waitingText).toHaveTextContent(/^送信しています$/);
+    expect(bar.firstElementChild).toHaveStyle("transform: scaleX(0.75)");
+    expect(screen.queryByText(/画面を閉じず|日報は保存済み|報酬を確認しています/)).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "日報の送信が完了しました！" })).not.toBeInTheDocument();
 
     await act(async () => get.resolve(amount(12_000)));
@@ -296,6 +298,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await submitFixture();
     expect(await screen.findByText("日報の保存に失敗しました")).toBeVisible();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText(/現在:/)).toHaveValue(50001);
     expect(rewardReads()).toHaveLength(0);
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
@@ -312,6 +315,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await submitFixture();
     expect(screen.getByRole("alert")).toHaveTextContent("日報は保存済みですが、報酬の見込みを読み込めませんでした。");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "日報の送信が完了しました！" })).toBeVisible();
     expect(screen.queryByText("¥0")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "報酬を読み込み直す" }));
