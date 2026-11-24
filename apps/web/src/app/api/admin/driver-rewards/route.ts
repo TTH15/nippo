@@ -6,14 +6,10 @@ import { supabase } from "@/server/db/client";
 import { computeDriverAutoPayout } from "@/server/billing/driverPayout";
 import { loadDriverLease, loadCourseDailyLease, computeLeaseDeduction, leaseDailyRateForCourse } from "@/server/billing/driverLease";
 
-export const dynamic = "force-dynamic";
+import type { RewardLogDetail } from "@repo/core/types";
+import { adjustmentDay, adjustmentDisplayDate, loadAdjustmentDates } from "@/server/billing/adHocExpenseDates";
 
-type RewardLogDetail = {
-  log_date: string;
-  type_name: string;
-  content: string;
-  amount: number;
-};
+export const dynamic = "force-dynamic";
 
 type FixedExpenseDetail = {
   id: string;
@@ -93,7 +89,7 @@ export async function GET(req: NextRequest) {
     supabase
       // tenant-scope-ok: 直上の belongsToOrg で自社のドライバーと確認済みの driverId に固定
       .from("driver_ad_hoc_expenses")
-      .select("month, name, amount, created_at, sales_log_entry_id, sales_log_entries(log_date)")
+      .select("name, amount, sales_log_entry_id, misc_report_id")
       .eq("driver_id", driverId)
       .eq("month", month)
       .order("created_at", { ascending: true }),
@@ -142,17 +138,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "DB error" }, { status: 500 });
   }
 
+  const adjustmentDates = await loadAdjustmentDates(supabase, orgId, driverId, adHocRows ?? []);
   let rewardAdjustments = 0;
   let variableDeductions = 0;
-  const logDetails: RewardLogDetail[] = (adHocRows ?? []).map((row: any) => {
+  const logDetails: RewardLogDetail[] = (adHocRows ?? []).map((row) => {
     const rawAmount = Number(row.amount) || 0;
     const amount = -rawAmount;
     rewardAdjustments += amount;
     if (amount < 0) variableDeductions += Math.abs(amount);
-    const salesLogDate = String(row?.sales_log_entries?.log_date ?? "").slice(0, 10);
-    const fallbackMonthDate = `${String(row.month ?? month)}-01`;
     return {
-      log_date: /^\d{4}-\d{2}-\d{2}$/.test(salesLogDate) ? salesLogDate : fallbackMonthDate,
+      ...adjustmentDisplayDate(adjustmentDay(row, adjustmentDates), month),
       type_name: "報酬調整",
       content: String(row.name ?? ""),
       amount,

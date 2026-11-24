@@ -16,3 +16,37 @@ it.each([
  expect(query.eq).toHaveBeenCalledWith("org_id","org-a");
  expect(query.select).toHaveBeenCalledWith(expect.stringContaining("bank_account_type_other"));
 });
+
+it("puts the expense occurrence date on new invoice lines without changing signed amounts", async () => {
+  const driver = { id: "a-driver", name: "見本" };
+  const byTable: Record<string, unknown[]> = {
+    driver_ad_hoc_expenses: [
+      { name: "経費報告: 駐車代", amount: -800, misc_report_id: "exp-1" },
+      { name: "臨時控除", amount: 300, misc_report_id: null },
+    ],
+    oil_change_reports: [{ id: "exp-1", report_date: "2026-09-27" }],
+  };
+  const db = {
+    from(table: string) {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        lte: () => query,
+        or: () => query,
+        like: () => query,
+        order: () => query,
+        limit: () => query,
+        in: () => Promise.resolve({ data: byTable[table], error: null }),
+        maybeSingle: async () => ({ data: table === "drivers" ? driver : null, error: null }),
+        then: (resolve: (value: unknown) => unknown) =>
+          Promise.resolve({ data: byTable[table] ?? [], error: null }).then(resolve),
+      };
+      return query;
+    },
+  };
+  const result = await buildDriverDraft(db as never, "a-org", "a-driver", getMonthRange("2026-09"), "Amazon");
+  expect(result?.tableData).toEqual({
+    main: [{ title: "9月27日 経費報告: 駐車代（手当）", qty: 1, price: 800, unit: "" }],
+    deduct: [{ title: "臨時控除", qty: 1, price: 300, unit: "" }],
+  });
+});

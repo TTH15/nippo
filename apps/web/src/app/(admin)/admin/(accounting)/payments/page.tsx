@@ -12,6 +12,8 @@ import { apiFetch, getStoredDriver } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { getDisplayName } from "@/lib/displayName";
 import { hasCapability } from "@/lib/capabilities";
+import type { RewardLogDetail } from "@repo/core/types";
+import { formatRewardLogDate, mergedDetails } from "@repo/core/logic/reward";
 
 type DriverPaymentRow = {
   driverId: string;
@@ -55,13 +57,6 @@ type DraftExpense = {
 
 
 
-type RewardLogDetail = {
-  log_date: string;
-  type_name: string;
-  content: string;
-  amount: number;
-};
-
 type FixedExpenseDetail = {
   id: string;
   name: string;
@@ -89,12 +84,6 @@ type DriverRewardsSummary = {
   fixedDetails: FixedExpenseDetail[];
   optionalDetails?: OptionalExpenseDetail[];
 };
-
-function mergedDetails(rewards: DriverRewardsSummary): RewardLogDetail[] {
-  const daily = rewards.dailyIncomeDetails ?? [];
-  const manual = rewards.logDetails ?? [];
-  return [...daily, ...manual].sort((a, b) => a.log_date.localeCompare(b.log_date));
-}
 
 function currentYearMonth(): { year: number; month: number } {
   const d = new Date();
@@ -510,10 +499,7 @@ export default function PaymentsPage() {
                   className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums py-0.5"
                 >
                   <span className="text-slate-500">
-                    {(() => {
-                      const [y, m, d] = l.log_date.split("-").map(Number);
-                      return `${m}月${d}日`;
-                    })()}
+                    {formatRewardLogDate(l)}
                   </span>
                   <span className="text-slate-800">{l.content || l.type_name || "—"}</span>
                   <span className="ml-auto font-semibold">
@@ -893,10 +879,7 @@ export default function PaymentsPage() {
                             className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums py-0.5"
                           >
                             <span className="text-slate-500">
-                              {(() => {
-                                const [y, m, d] = l.log_date.split("-").map(Number);
-                                return `${m}月${d}日`;
-                              })()}
+                              {formatRewardLogDate(l)}
                             </span>
                             <span className="text-slate-800">
                               {l.content || l.type_name || "—"}

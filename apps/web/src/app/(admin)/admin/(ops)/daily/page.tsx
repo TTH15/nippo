@@ -2,7 +2,7 @@
 
 import { CourseRequests } from "./CourseRequests";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AdminLayout } from "@/lib/components/AdminLayout";
 import { CustomSelect } from "@/lib/components/CustomSelect";
@@ -139,6 +139,8 @@ export default function AdminDailyPage() {
   const [editingEntry, setEditingEntry] = useState<{ entry: Entry; groupDate: string } | null>(null);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [savingEdit, setSavingEdit] = useState(false);
+  const editBusy = useRef(false);
+  const [editContentSaved, setEditContentSaved] = useState(false);
   const [editSaveError, setEditSaveError] = useState<string | null>(null);
   const [allDateRange, setAllDateRange] = useState<DateRangeValue | undefined>(undefined);
   const [daySummaries, setDaySummaries] = useState<DaySummary[]>([]);
@@ -304,6 +306,7 @@ export default function AdminDailyPage() {
   const openEdit = (entry: Entry) => {
     const r = entry.report;
     setEditSaveError(null);
+    setEditContentSaved(false);
     setEditingEntry({ entry, groupDate: r.report_date });
     setEditForm({
       report_date: r.report_date ?? "",
@@ -320,73 +323,66 @@ export default function AdminDailyPage() {
   };
 
   const saveEdit = async (entries: EditEntryValue[] | undefined) => {
+    if (editBusy.current) return;
     if (!editingEntry?.entry.report.id) {
       setEditSaveError("日報IDが取得できません。画面を再読み込みしてください。");
       return;
     }
+    editBusy.current = true;
     setSavingEdit(true);
     setEditSaveError(null);
+    let contentSaved = editContentSaved;
+    const originalReport = editingEntry.entry.report;
+    const originalStatus = originalReport.approved_at ? "approved" : originalReport.rejected_at ? "rejected" : "";
+    const desiredStatus = editForm.status || originalStatus;
     try {
-      const originalReport = editingEntry.entry.report;
-      const originalStatus = originalReport.approved_at
-        ? "approved"
-        : originalReport.rejected_at
-          ? "rejected"
-          : "";
-      const desiredStatusRaw = editForm.status as string | undefined;
-      // 未選択(変更しない)なら元のステータスを維持。PUTで承認はリセットされるため後で再適用する。
-      const desiredStatus =
-        desiredStatusRaw === "approved" || desiredStatusRaw === "rejected"
-          ? desiredStatusRaw
-          : originalStatus;
-
       const reportDate = (editForm.report_date ?? "").trim();
-      await apiFetch(`/api/admin/daily/reports/${editingEntry.entry.report.id}`, {
-        method: "PUT",
-        body: JSON.stringify({
-          report_date: /^\d{4}-\d{2}-\d{2}$/.test(reportDate) ? reportDate : undefined,
-          expectedSubmittedAt: originalReport.submitted_at,
-          // 動的フォームの値（report_entries 縦持ち）。undefined のときは項目を変更しない。
-          entries,
-        }),
-      });
+      if (!contentSaved) {
+        await apiFetch(`/api/admin/daily/reports/${editingEntry.entry.report.id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            report_date: /^\d{4}-\d{2}-\d{2}$/.test(reportDate) ? reportDate : undefined,
+            expectedSubmittedAt: originalReport.submitted_at,
+            // 動的フォームの値（report_entries 縦持ち）。undefined のときは項目を変更しない。
+            entries,
+          }),
+        });
+        contentSaved = true;
+        setEditContentSaved(true);
+      }
 
       const effectiveDate =
         /^\d{4}-\d{2}-\d{2}$/.test(reportDate) && reportDate
           ? reportDate
           : originalReport.report_date;
 
-      // 本体の保存(PUT)が済んだら先にモーダルを閉じる（ステータス再適用と再取得まで
-      // 直列で待たせない。全履歴 refetch を待つ間モーダルがブロックしていた・2026-08 監査）。
-      const driverIdForStatus = editingEntry.entry.driver.id;
+      // 保存と承認/却下の両方が完了してから閉じる。途中失敗はこの画面で再試行する。
+      if (desiredStatus === "approved") {
+        const result = await apiFetch<{ warnings?: string[] }>("/api/admin/daily/approve", {
+          method: "POST",
+          body: JSON.stringify({ driverId: editingEntry.entry.driver.id, date: effectiveDate }),
+        });
+        setApproveWarnings(result?.warnings ?? []);
+      } else if (desiredStatus === "rejected") {
+        await apiFetch("/api/admin/daily/reject", {
+          method: "POST",
+          body: JSON.stringify({ driverId: editingEntry.entry.driver.id, date: effectiveDate }),
+        });
+      }
       setEditingEntry(null);
-      void (async () => {
-        try {
-          // 編集でヘッダの承認状態はリセットされるため、選択ステータスを必ず再適用する。
-          if (desiredStatus === "approved") {
-            await apiFetch("/api/admin/daily/approve", {
-              method: "POST",
-              body: JSON.stringify({ driverId: driverIdForStatus, date: effectiveDate }),
-            });
-          } else if (desiredStatus === "rejected") {
-            await apiFetch("/api/admin/daily/reject", {
-              method: "POST",
-              body: JSON.stringify({ driverId: driverIdForStatus, date: effectiveDate }),
-            });
-          }
-        } catch (err) {
-          console.error(err);
-          setFetchError(
-            err instanceof Error ? err.message : "承認状態の再適用に失敗しました。一覧を確認してください。",
-          );
-        } finally {
-          void load(tab, tab === "all" ? allDateRange : undefined);
-        }
-      })();
+      void load(tab, tab === "all" ? allDateRange : undefined);
     } catch (err) {
-      console.error(err);
-      setEditSaveError(err instanceof Error ? err.message : "保存に失敗しました");
+      const detail = err instanceof Error ? err.message : "もう一度お試しください。";
+      if (contentSaved) {
+        const action = desiredStatus === "approved" ? "承認" : "却下";
+        setEditSaveError(`変更は保存済みですが、${action}できませんでした。 ${detail}`);
+        // PUTでsubmitted_atと承認状態が変わる。閉じて再編集する場合も最新値を使う。
+        void load(tab, tab === "all" ? allDateRange : undefined);
+      } else {
+        setEditSaveError(`保存できませんでした。入力は残っています。 ${detail}`);
+      }
     } finally {
+      editBusy.current = false;
       setSavingEdit(false);
     }
   };
@@ -773,12 +769,15 @@ export default function AdminDailyPage() {
       {/* 編集モーダル（遅延読み込み） */}
       {editingEntry && (
         <EditReportModal
+          key={editingEntry.entry.report.id}
           editingEntry={editingEntry}
           editForm={editForm}
           setEditForm={(updater) => setEditForm((prev) => updater(prev))}
           savingEdit={savingEdit}
           saveError={editSaveError}
+          contentSaved={editContentSaved}
           onClose={() => {
+            if (editBusy.current) return;
             setEditSaveError(null);
             setEditingEntry(null);
           }}

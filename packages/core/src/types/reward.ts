@@ -3,6 +3,8 @@
 /** 報酬ログ明細（日次収入・手当・控除など） */
 export type RewardLogDetail = {
   log_date: string;
+  /** 月単位の調整。旧版互換用の log_date の日部分を表示・集計に使わない。 */
+  date_precision?: "month";
   type_name: string;
   content: string;
   amount: number;

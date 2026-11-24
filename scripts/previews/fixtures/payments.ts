@@ -75,6 +75,8 @@ const rewardsFor = (state: State, driverId: string, month: string) => {
     logDetails: [
       { log_date: `${month}-01`, content: "完了個数 143個 持戻個数 9個", amount: 20960 },
       { log_date: `${month}-02`, content: "完了個数 158個 持戻個数 6個", amount: 22865 },
+      { log_date: `${month}-27`, type_name: "報酬調整", content: "経費報告: 駐車代", amount: 800 },
+      { log_date: `${month}-01`, date_precision: "month", type_name: "報酬調整", content: "月次調整", amount: -300 },
     ],
     dailyIncomeDetails: [],
     fixedDetails: fixed.map((f) => ({ name: f.name, amount: f.amount })),

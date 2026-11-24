@@ -18,7 +18,7 @@ import type {
   RewardsSummary,
   MyInvoice,
 } from "@repo/core/types";
-import { nowYearMonth1, formatYearMonth, formatMonthDayJP } from "@repo/core/logic/calendar";
+import { nowYearMonth1, formatYearMonth } from "@repo/core/logic/calendar";
 import {
   isUploadedDocument,
   mergedDetails,
@@ -27,6 +27,7 @@ import {
   logLabel,
   parseRow,
   invoiceLines,
+  formatRewardLogDate,
   resolveRowPrice,
   roundedRowAmount,
   computeInvoiceTotals,
@@ -225,7 +226,7 @@ export default function MeRewardsPage() {
                 ) : (
                   details.map((l, idx) => (
                     <div key={`${l.log_date}-${l.type_name}-${idx}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
-                      <span className="text-slate-600 font-medium">{formatMonthDayJP(l.log_date)}</span>
+                      <span className="text-slate-600 font-medium">{formatRewardLogDate(l)}</span>
                       <span className="text-slate-800">{logLabel(l)}</span>
                       <span className="text-slate-900 font-semibold">{formatYen(l.amount)}</span>
                     </div>

@@ -1,5 +1,7 @@
 import { bankAccountLegacyDisplay } from "@/lib/bankAccount";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { formatMonthDayJP } from "@repo/core/logic/calendar";
+import { adjustmentDay, loadAdjustmentDates } from "./adHocExpenseDates";
 import { buildCounterpartyBillingSnapshot } from "./counterpartyBillingSnapshot";
 import { computeDriverAutoPayout } from "./driverPayout";
 import { loadDriverLease, loadCourseDailyLease, computeLeaseDeduction } from "./driverLease";
@@ -264,15 +266,18 @@ export async function buildDriverDraft(
   const { data: adHocRows } = await supabase
     // tenant-scope-ok: driverId はこの関数の冒頭で .eq("org_id", orgId) 付きで存在確認済み
     .from("driver_ad_hoc_expenses")
-    .select("name, amount")
+    .select("name, amount, misc_report_id")
     .eq("driver_id", driverId)
     .eq("month", range.month);
-  (adHocRows ?? []).forEach((r: { name: string; amount: number }) => {
+  const adjustmentDates = await loadAdjustmentDates(supabase, orgId, driverId, adHocRows ?? []);
+  (adHocRows ?? []).forEach((r) => {
+    const date = adjustmentDay(r, adjustmentDates);
+    const prefix = date ? `${formatMonthDayJP(date)} ` : "";
     const amount = Number(r.amount) || 0;
     if (amount > 0) {
-      deduct.push({ title: r.name || "当月控除", qty: 1, price: amount, unit: "" });
+      deduct.push({ title: `${prefix}${r.name || "当月控除"}`, qty: 1, price: amount, unit: "" });
     } else if (amount < 0) {
-      main.push({ title: `${r.name || "当月手当"}（手当）`, qty: 1, price: -amount, unit: "" });
+      main.push({ title: `${prefix}${r.name || "当月手当"}（手当）`, qty: 1, price: -amount, unit: "" });
     }
   });
 

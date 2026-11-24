@@ -25,18 +25,24 @@ export function logLabel(log: RewardLogDetail): string {
   return log.content || log.type_name || "—";
 }
 
+/** 月単位の調整は日別実績と区別する。 */
+export function formatRewardLogDate(log: RewardLogDetail): string {
+  if (log.date_precision === "month") return `${Number(log.log_date.slice(5, 7))}月分`;
+  return formatMonthDayJP(log.log_date);
+}
+
 /** 報酬ログ1行を「M月D日 ラベル N円」に整形。 */
 export function formatLogLine(log: RewardLogDetail): string {
-  return `${formatMonthDayJP(log.log_date)} ${logLabel(log)} ${formatYen(log.amount)}`;
+  return `${formatRewardLogDate(log)} ${logLabel(log)} ${formatYen(log.amount)}`;
 }
 
 /** 日報ベースの日別報酬と手動ログを日付順にまとめた一覧。 */
-export function mergedDetails(rewards: RewardsSummary): RewardLogDetail[] {
+export function mergedDetails(rewards: Pick<RewardsSummary, "dailyIncomeDetails" | "logDetails">): RewardLogDetail[] {
   const daily = rewards.dailyIncomeDetails ?? [];
   const manual = rewards.logDetails ?? [];
-  return [...daily, ...manual].sort((a, b) =>
-    a.log_date.localeCompare(b.log_date),
-  );
+  const sortKey = (log: RewardLogDetail) =>
+    log.date_precision === "month" ? `${log.log_date.slice(0, 7)}-32` : log.log_date;
+  return [...daily, ...manual].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
 }
 
 /** uploaded_document 由来の請求書か。 */

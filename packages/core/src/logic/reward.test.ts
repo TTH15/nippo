@@ -3,6 +3,7 @@ import {
   formatYen,
   logLabel,
   formatLogLine,
+  formatRewardLogDate,
   mergedDetails,
   isUploadedDocument,
   pendingInvoices,
@@ -244,4 +245,14 @@ describe("computeInvoiceTotals", () => {
     // 二重課税していないことの確認（billSubtotal + billTax は加算ではなく一致するだけ）
     expect(t.billSubtotal + t.billTax).toBe(t.billGross);
   });
+});
+
+
+it("keeps monthly adjustments separate from real days and preserves amounts", () => {
+  const monthly: RewardLogDetail = { ...log("2026-09-01", -100), date_precision: "month" };
+  const actual = log("2026-09-27", 500);
+  const first = log("2026-09-01", 200);
+  const result = mergedDetails({ dailyIncomeDetails: [first], logDetails: [monthly, actual] });
+  expect(result.map(formatRewardLogDate)).toEqual(["9月1日", "9月27日", "9月分"]);
+  expect(result.reduce((sum, item) => sum + item.amount, 0)).toBe(600);
 });
