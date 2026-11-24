@@ -1,11 +1,10 @@
-import type { DeviceFix, ParkingLocationMode } from "../../../apps/web/src/lib/map/reportParkingLocation";
+import type { DeviceFix } from "../../../apps/web/src/lib/map/reportParkingLocation";
 import { getParkingPermission as browserPermission } from "../../../apps/web/src/lib/map/reportParkingLocation";
 export { usableParkingFix, validParkingPoint } from "../../../apps/web/src/lib/map/reportParkingLocation";
 
 const scenario = () => new URL(location.href).searchParams.get("scenario");
 const permissionDemo = () => scenario() === "parking-permission" &&
   (location.hostname === "127.0.0.1" || location.hostname === "localhost" || location.hostname === "[::1]");
-export const parkingLocationMode = (): ParkingLocationMode => permissionDemo() ? "permission_demo" : "automatic";
 export const getParkingPermission = async (): Promise<PermissionState | null> =>
   permissionDemo() ? browserPermission() : scenario() === "parking-denied" ? "denied" : null;
 

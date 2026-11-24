@@ -10,7 +10,7 @@ export default function ReportParkingMap({ center, pin, onPin, places, onPlace, 
         onClick={() => onPin({ lat: point.lat + 0.002, lng: point.lng + 0.001 })} />
       <span className="pointer-events-none z-10 rounded-full bg-white px-3 py-1 text-xs text-slate-700">{pin ? "📍 選んだ場所" : "サンプル地図"}</span>
       <div className="absolute bottom-3 z-10 flex gap-2">
-        {places.slice(0,2).map(place => <button key={place.id} className={`min-h-11 rounded-lg px-2 text-xs shadow ${selectedPlaceId === place.id ? "bg-teal-700 text-white" : "bg-white"}`} aria-pressed={selectedPlaceId === place.id}
+        {places.slice(0,2).map(place => <button key={place.id} className={`min-h-11 rounded-lg px-2 text-xs shadow ${selectedPlaceId === place.id ? "bg-slate-900 text-white" : "bg-white"}`} aria-pressed={selectedPlaceId === place.id}
           type="button" aria-label={`地図で ${place.name} を選ぶ`} onClick={() => onPlace(place.id)}>{selectedPlaceId === place.id ? "✓" : "P"} {place.name}</button>)}
       </div>
     </div>

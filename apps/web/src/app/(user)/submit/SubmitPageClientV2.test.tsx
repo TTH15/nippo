@@ -55,8 +55,8 @@ function mockEndpoints({ mileage = 50000, isEv = false, candidates = [], parking
     if (u.includes("/api/reports/vehicles")) return Promise.resolve({ vehicles: [{ id: "v1", current_mileage: mileage, is_ev: isEv, number_numeric: "1234" }] });
     if (u.includes("/api/reports/parking-places")) {
       return Promise.resolve({ places: [
-        { id: "p1", name: "豊中センター", lat: 34.78, lng: 135.47, icon: "warehouse", slots: [{ id: "s1", label: "A-1", vehicleId: "v1" }, { id: "s2", label: "A-2", vehicleId: null }] },
         { id: "p2", name: "京都車庫", lat: 35.01, lng: 135.76, icon: "warehouse", slots: [{ id: "s3", label: "B-1", vehicleId: null }] },
+        { id: "p1", name: "豊中センター", lat: 34.78, lng: 135.47, icon: "warehouse", slots: [{ id: "s1", label: "A-1", vehicleId: "v1" }, { id: "s2", label: "A-2", vehicleId: null }] },
       ] });
     }
     if (u.includes("/api/me/report-form")) {
@@ -142,26 +142,29 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     for (const name of ["まだ使用中", "次の人に渡した", "あとで記録", "現在地を使う"]) expect(screen.queryByText(name)).not.toBeInTheDocument();
     expect(screen.queryByText(/日報は保存済みです。地図で/)).not.toBeInTheDocument();
     expect(screen.queryByText(/近くの登録場所が見つかりました/)).not.toBeInTheDocument();
-    expect(screen.getByText("未選択")).toBeVisible();
-    const suggestion = await screen.findByRole("button", { name: /近くの候補 豊中センター/ });
+    for (const label of ["位置情報：許可済み", "未選択", "近くの候補"]) expect(screen.queryByText(label)).not.toBeInTheDocument();
+    const options = await screen.findByRole("group", { name: "駐車場所の候補" });
+    await waitFor(() => expect(within(options).getAllByRole("button")[0]).toHaveAccessibleName("豊中センター"));
+    const suggestion = within(options).getByRole("button", { name: "豊中センター" });
+    const otherChoice = within(options).getByRole("button", { name: "京都車庫" });
+    expect(suggestion.className).toBe(otherChoice.className);
+    expect(screen.queryByRole("group", { name: "豊中センターの区画" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ここに返却" })).toBeDisabled();
     expect(suggestion).toHaveAttribute("aria-pressed", "false");
-    expect(suggestion).toHaveTextContent("選ぶ");
-    expect(suggestion).not.toHaveTextContent("›");
+    expect(suggestion).not.toHaveTextContent("選ぶ");
     expect(screen.getByRole("textbox", { name: "メモ（任意）" })).toBeVisible();
     await userEvent.click(suggestion);
     expect(suggestion).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("✓ 選択中：豊中センター")).toBeVisible();
     expect(screen.getByRole("button", { name: "ここに返却" })).toBeEnabled();
     const toyonaka = screen.getByRole("group", { name: "豊中センターの区画" });
-    expect(toyonaka.parentElement).toContainElement(suggestion);
+    expect(toyonaka.previousElementSibling).toBe(options);
     expect(within(toyonaka).getByRole("button", { name: "A-1" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: "B-1" })).not.toBeInTheDocument();
-    const kyoto = screen.getByRole("button", { name: "京都車庫" });
+    const kyoto = within(options).getByRole("button", { name: "京都車庫" });
     await userEvent.click(kyoto);
     expect(screen.queryByRole("group", { name: "豊中センターの区画" })).not.toBeInTheDocument();
     const kyotoSlots = screen.getByRole("group", { name: "京都車庫の区画" });
-    expect(kyotoSlots.parentElement).toContainElement(kyoto);
+    expect(kyotoSlots.previousElementSibling).toBe(options);
     await userEvent.click(within(kyotoSlots).getByRole("button", { name: "B-1" }));
     await userEvent.click(suggestion);
     expect(screen.queryByRole("group", { name: "京都車庫の区画" })).not.toBeInTheDocument();
@@ -180,7 +183,7 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     render(<StrictMode><SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig></StrictMode>);
     expect(locationMock.locate).not.toHaveBeenCalled();
     await submitVehicle();
-    expect(await screen.findByRole("button", { name: /近くの候補 豊中センター/ })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "豊中センター" })).toBeVisible();
     expect(locationMock.locate).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "位置情報を許可" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ここに返却" })).toBeDisabled();
@@ -204,7 +207,7 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     await userEvent.click(screen.getByRole("button", { name: "地図にピンを置く" }));
     await userEvent.click(screen.getByRole("button", { name: "ここに返却" }));
     expect(await screen.findByText("駐車場所を記録できませんでした")).toBeInTheDocument();
-    expect(screen.getByText("✓ 選択中：地図のピン")).toBeInTheDocument();
+    expect(screen.getByText("地図のピンを選択中")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "ここに返却" }));
     expect(await screen.findByRole("heading", { name: "日報の送信が完了しました！" })).toBeInTheDocument();
     expect(parkBodies()).toHaveLength(2);
