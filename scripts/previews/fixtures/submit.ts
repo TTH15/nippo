@@ -44,6 +44,7 @@ export const submitFixture: PreviewFixture<State> = {
   pathname: "/submit",
   scenarios: {
     "post-loading": { label: "送信後の読み込み中" },
+    "reward-breakdown": { label: "日報送信後・報酬内訳", description: "税込報酬・日額リースと承認待ちのコース追加を確認" },
     "image-multi": { label: "画像・同じ項目の複数コース",description: "反映先を選ぶまで数量を変更しない" },
     "image-reupload": { label: "画像・入力済み",description: "既存値と読み取り値を見比べて選んだ項目だけ変更する" },
     cycles: { label: "C1午前・C2午後", description: "実際の入力欄と便の色を確認し、別々の値を送信する" },
@@ -60,7 +61,7 @@ export const submitFixture: PreviewFixture<State> = {
     "no-image-template": { label: "様式なし", description: "画像の様式が未登録。画像は残せるが件数は手入力" },
   },
   createState: ({ scenario }) => ({ places: scenario === "no-places" ? [] : PLACES, submissions: [],
-    phoneVerified: ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload"].includes(scenario), hasPasskey: ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload"].includes(scenario),
+    phoneVerified: ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown"].includes(scenario), hasPasskey: ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown"].includes(scenario),
     recent: false, smsSent: false, challenge: null, attempts: 0, statusFailures: scenario === "setup-error" ? 1 : 0,
     sourceImages: [], readings: [], imageTemplates: scenario !== "no-image-template" }),
   onReset: () => resetReportFlow(),
@@ -84,7 +85,7 @@ export const submitFixture: PreviewFixture<State> = {
     if (path === "/api/reports/source-images") return { images: state.sourceImages, unavailable: false };
     if (path === "/api/me/form-notice") return { notice: null };
     if (path === "/api/me/shift-deadline-reminder") return { reminder: null };
-    if (path === "/api/me/submit-screen") return { todayReward: 12000, blocks: [{ id: "greeting", type: "greeting", title: "お疲れさまでした", message: "" }, { id: "reward", type: "today_reward", todayReward: 12000 }] };
+    if (path === "/api/me/submit-screen") return { todayReward: 12000, blocks: [{ id: "greeting", type: "greeting", title: "お疲れさまでした", message: "" }, { id: "reward", type: "today_reward", todayReward: 12000, breakdown: { beforeLease: 14000, dailyLease: 2000, monthlyLease: false, pendingCourseCount: scenario === "reward-breakdown" ? 1 : 0 } }] };
     if (path.startsWith("/api/")) return {};
     return undefined;
   },

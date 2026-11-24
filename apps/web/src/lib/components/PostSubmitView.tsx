@@ -44,7 +44,9 @@ function GreetingBlockView({ title, message }: { title: string; message: string 
   );
 }
 
-function RewardBlockView({ todayReward }: { todayReward: number }) {
+function RewardBlockView({ block }: { block: Extract<ResolvedBlock, { type: "today_reward" }> }) {
+  const { todayReward, breakdown } = block;
+  const pending = breakdown?.pendingCourseCount;
   return (
     <Card className="px-5 py-5 text-center">
       <div className="text-xs font-medium text-slate-500">今日の報酬（見込み・目安）</div>
@@ -54,7 +56,25 @@ function RewardBlockView({ todayReward }: { todayReward: number }) {
         prefix="¥"
         className="mt-1 block text-[2.5rem] leading-none font-bold tabular-nums text-slate-900"
       />
-      <div className="mt-2 text-[11px] text-slate-400">承認済みの日報は翌朝3時に確定</div>
+      {breakdown && (
+        <>
+          <dl className="mt-4 space-y-1.5 border-t border-slate-200 pt-3 text-sm text-slate-700">
+            <div className="flex items-baseline justify-between gap-2 text-left">
+              <dt>リース控除前（税込）</dt><dd className="shrink-0 tabular-nums">{breakdown.beforeLease.toLocaleString("ja-JP")}円</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 text-left">
+              <dt>{breakdown.dailyLease > 0 ? "日額リース（1日分）" : "日額リース"}</dt><dd className="shrink-0 tabular-nums">{breakdown.dailyLease > 0 ? "−" : ""}{breakdown.dailyLease.toLocaleString("ja-JP")}円</dd>
+            </div>
+          </dl>
+          {breakdown.monthlyLease && <p className="mt-2 text-xs text-slate-500">月額リースは月の報酬から差し引きます。</p>}
+          {pending != null && pending > 0 ? (
+            <p className="mt-2 text-xs font-medium text-amber-800">承認待ちのコース追加 {pending}件は含みません。</p>
+          ) : pending === null ? (
+            <p className="mt-2 text-xs text-slate-500">承認待ちのコース追加は含みません。</p>
+          ) : null}
+        </>
+      )}
+      <div className="mt-2 text-xs text-slate-500">承認済みの日報は翌朝3時に確定</div>
     </Card>
   );
 }
@@ -192,7 +212,7 @@ function BlockView({ block }: { block: ResolvedBlock }) {
     case "greeting":
       return <GreetingBlockView title={block.title} message={block.message} />;
     case "today_reward":
-      return <RewardBlockView todayReward={block.todayReward} />;
+      return <RewardBlockView block={block} />;
     case "event_points":
       return <EventPointsBlockView block={block} />;
     case "personal_count":
