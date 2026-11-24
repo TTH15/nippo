@@ -32,7 +32,8 @@
 - 画面上部のバーでシナリオ・役割の切替、「次の保存を失敗させる」、「初期化」ができる。サイドバー・クイックリンクは pushState で遷移し、scenario/role を引き継ぐ。未登録ページへのリンクは一覧へ戻して案内を出す
 - 地図（`/preview/admin/map`）は Mapbox の公開キーが要るので `npm run preview:admin -- admin --port 3199 --mapbox` で起動する（`.env.local` の `NEXT_PUBLIC_MAPBOX_TOKEN` だけを読む）。シナリオは通常／位置なし／大量（40台密集）。共有ビューは Supabase Realtime を使うため常にオフのスタブ
 - 車両地図を統合したダッシュボードは `npm run preview:admin -- admin --port 3198 --mapbox` → `/preview/admin/dashboard?scenario=normal&role=admin`。`empty` は位置なし、`large` は40台、共通の `loading` / `error` も使える。本番の3D地図と地図fixtureを直接再利用し、地図の移動・車両選択・履歴・配置と要対応を試せる。地図タイルだけMapboxから取得し、本番の位置送信・DB・認証は呼ばない。モバイルのバックグラウンド測位はプレビュー対象外で、署名済み開発ビルドの実機で確認する。
-- 日報送信（`/preview/admin/submit`）はドライバー画面を同じ runner で開く。「車の置き場所」の候補・区画・別の場所・状況回答・未回答ブロック・保存失敗（上部バーの「次の保存を失敗させる」）を試せる。送信内容は console の `preview submit`
+- PWA 日報の駐車場所: `npm run preview:admin -- admin --port 3254` → `/preview/admin/submit?scenario=parking-near`。走行距離に 50001 km を入れ、「地図で駐車場所を確認」から候補またはピンを選ぶ。`parking-far`（近くに登録場所なし）、`parking-denied`（位置取得不可）、`parking-map-error`（地図エラー）、`parking-retry`（日報は保存済み、初回だけ駐車失敗）で確認できる。本番のフォーム・モーダルを再利用し、地図・測位・API境界は架空。実位置・Mapbox・本番DBには接続しない。
+- PWA 日報の送信待機と駐車を統合確認するには同じ3254の `/preview/admin/submit?scenario=post-slow&role=admin`。確認した駐車場所を付けて送信し、同じ待機画面の2区間から完了・報酬額まで進む。
 - 日報のコース・便追加の入力画面試作: `npm run preview:admin -- admin --port 3197` → `/preview/admin/submit?scenario=course-add&role=admin`。本番の `SubmitPageClientV2` を再利用し、架空のC2と別コースを追加・取消できる。候補と送信はプレビューだけで、承認・DB・シフト・権限には未接続。
 - 単発案件: 同 runner の `/preview/admin/spot-jobs?scenario=normal&role=admin`。本番ページと架空データを使い、`no-pricing` と `sales-only` で金額権限の違いを確認できる。保存・削除はプレビュー内だけで、本番API・DB・通知には接続しない。
 - 日報の「画像から入力」: 同じ runner の `/preview/admin/submit`。架空の様式を1件返すので、画像を選ぶと端末内OCR→読み取り結果の確認画面→日報への反映まで試せる。`no-image-template` は様式が未登録で、画像は残せるが件数は手入力のままになる。様式に合わない画像を選ぶと「未対応」として手入力へ戻る経路を確認できる。原本の送信・読み取りの記録は fixture 止まりで、本番API・DB・通知には接続しない
