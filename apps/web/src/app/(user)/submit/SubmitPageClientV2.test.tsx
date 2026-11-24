@@ -18,9 +18,10 @@ vi.mock("@/lib/map/reportParkingLocation", async importOriginal => ({
 }));
 const mapMock = vi.hoisted(() => ({ status: "ready" as "ready" | "unavailable" }));
 vi.mock("@/lib/map/ReportParkingMap", () => ({
-  default: function MockParkingMap({ onPin, onPlace, onStatus, places, selectedPlaceId, currentFix }: import("@/lib/map/ReportParkingMap").ParkingMapProps) {
+  default: function MockParkingMap({ onPin, onPlace, onStatus, places, selectedPlaceId, currentFix, center }: import("@/lib/map/ReportParkingMap").ParkingMapProps) {
     useEffect(() => onStatus(mapMock.status), [onStatus]);
     return <>
+      <span hidden data-testid="parking-camera-target">{center ? `${center.lat},${center.lng}` : ""}</span>
       {currentFix && <span role="img" aria-label="現在地" />}
       <button type="button" onClick={() => onPin({ lat: 34.69, lng: 135.5 })}>地図にピンを置く</button>
       {mapMock.status === "ready" && places.map(place => <button type="button" key={place.id} aria-pressed={selectedPlaceId === place.id} aria-label={`地図で ${place.name} を選ぶ`} onClick={() => onPlace(place.id)}>{place.name}</button>)}
@@ -150,6 +151,7 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     expect(screen.queryByText(/近くの登録場所が見つかりました/)).not.toBeInTheDocument();
     for (const label of ["位置情報：許可済み", "未選択", "近くの候補"]) expect(screen.queryByText(label)).not.toBeInTheDocument();
     expect(await screen.findByRole("img", { name: "現在地" })).toBeVisible();
+    expect(screen.getByTestId("parking-camera-target")).toHaveTextContent("34.78,135.47");
     expect(screen.queryByRole("group", { name: "駐車場所の候補" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "地図の中央にピンを置く" })).not.toBeInTheDocument();
     const suggestion = await screen.findByRole("button", { name: "地図で 豊中センター を選ぶ" });
@@ -179,6 +181,27 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     await waitFor(() => expect(parkBodies()).toHaveLength(1));
     expect(parkBodies()[0]).toMatchObject({ receiptKey: postedBody().clientKey, parking: { vehicleId: "v1", status: "parked", placeId: "p1", slotId: "s1", coords: null } });
     expect(await screen.findByRole("heading", { name: "日報の送信が完了しました！" })).toBeInTheDocument();
+  });
+
+  it("手動で置いた返却ピンは、後から現在地を取得しても上書きせず、その座標を保存する", async () => {
+    mockEndpoints();
+    const fix = Promise.withResolvers<{ lat: number; lng: number; accuracyM: number; timestamp: number }>();
+    locationMock.locate.mockReturnValue(fix.promise);
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    await submitVehicle();
+    const pinButton = await screen.findByRole("button", { name: "地図にピンを置く" });
+    await waitFor(() => expect(screen.getByTestId("parking-camera-target")).toHaveTextContent("35.01,135.76"));
+    await userEvent.click(pinButton);
+    expect(screen.getByText("地図のピン", { exact: true })).toBeVisible();
+
+    await act(async () => fix.resolve({ lat: 34.78, lng: 135.47, accuracyM: 8, timestamp: Date.now() }));
+    expect(screen.getByTestId("parking-camera-target")).toHaveTextContent("35.01,135.76");
+    expect(screen.getByText("地図のピン", { exact: true })).toBeVisible();
+    expect(parkBodies()).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "ここに返却" }));
+    await waitFor(() => expect(parkBodies()).toHaveLength(1));
+    expect(parkBodies()[0].parking).toMatchObject({ placeId: null, slotId: null, coords: { lat: 34.69, lng: 135.5 } });
   });
 
   it("StrictModeでも駐車画面への遷移で自動取得は一回だけ。許可ボタンを挟まない", async () => {
