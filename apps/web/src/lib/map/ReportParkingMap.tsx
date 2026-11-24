@@ -4,6 +4,7 @@ import type { Map as MapboxMap, Marker } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import type { ParkingPlaceOption } from "@repo/core/types";
 import { validParkingPoint, type MapPoint } from "./reportParkingLocation";
+import ReportParkingImageMap from "./ReportParkingImageMap";
 
 export type ParkingMapProps = {
   center: MapPoint | null; pin: MapPoint | null; places: ParkingPlaceOption[]; selectedPlaceId: string | null;
@@ -23,6 +24,10 @@ export default function ReportParkingMap(props: ParkingMapProps) {
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<"data" | "access" | "webgl" | null>(null);
   const [retry, setRetry] = useState(0);
+  const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
+  const previewImage = process.env.NEXT_PUBLIC_PREVIEW_MAPBOX_ENABLED === "true" && typeof window !== "undefined" &&
+    new URLSearchParams(location.search).get("map") === "image";
+  const imageFallback = !!token && (!!failure || previewImage);
 
   useEffect(() => {
     let active = true;
@@ -34,7 +39,7 @@ export default function ReportParkingMap(props: ParkingMapProps) {
       // Local preview diagnostics contain a category only, never the token, URL or coordinates.
       if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) console.info("[parking-map]", reason);
     };
-    const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
+    if (previewImage) return;
     if (!token) { diagnose("public-map-config-missing"); setFailure("access"); return; }
     // Include SDK load time; don't fail an already drawn map because an optional tile is still loading.
     const deadline = setTimeout(() => {
@@ -42,7 +47,7 @@ export default function ReportParkingMap(props: ParkingMapProps) {
         diagnose("initial-draw-timeout");
         setFailure(current => current ?? "data");
       }
-    }, 15_000);
+    }, 7000);
     const markReady = () => {
       if (!active || painted) return;
       painted = true;
@@ -92,7 +97,7 @@ export default function ReportParkingMap(props: ParkingMapProps) {
       }
     }).catch(() => { if (active) { clearTimeout(deadline); diagnose("sdk-or-map-initialization-failed"); setFailure("data"); } });
     return () => { active = false; clearTimeout(deadline); observer?.disconnect(); pinMarker.current = null; recordedMap.current = null; map?.remove(); };
-  }, [retry]);
+  }, [previewImage, retry, token]);
 
   useEffect(() => {
     const map = recordedMap.current;
@@ -132,17 +137,19 @@ export default function ReportParkingMap(props: ParkingMapProps) {
     else pinMarker.current.setLngLat(ll(props.pin));
   }, [ready, props.pin, sdk]);
 
+  // Retain the same map host while the fallback runs; a late vector load can still recover.
   return <div className="space-y-2">
+    {imageFallback && token && <ReportParkingImageMap key={retry} {...props} token={token} defaultCenter={DEFAULT_CENTER} onRetry={() => setRetry(x => x + 1)} />}
     <div className="relative isolate overflow-hidden rounded-xl">
       <div ref={host} data-testid="parking-map"
-        className={`h-56 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-72 ${failure ? "pointer-events-none absolute inset-x-0 top-0 opacity-0" : "relative"}`}
-        aria-hidden={!!failure} inert={!!failure} />
-      {failure && <div className="relative rounded-xl bg-slate-100 p-3 text-sm text-slate-700" role="status">
+        className={`h-56 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-72 ${failure || previewImage ? "pointer-events-none absolute inset-x-0 top-0 opacity-0" : "relative"}`}
+        aria-hidden={!!failure || previewImage} inert={!!failure || previewImage} />
+      {failure && !imageFallback && <div className="relative rounded-xl bg-slate-100 p-3 text-sm text-slate-700" role="status">
         <p>{failure === "webgl" ? "このブラウザでは地図を表示できません。" : "地図を読み込めません。"}</p>
         <button type="button" className="min-h-11 font-semibold underline" onClick={() => setRetry(x => x + 1)}>地図を再読み込み</button>
       </div>}
     </div>
-    {failure ? null : ready ? <button type="button" className="min-h-11 rounded px-1 text-sm text-slate-700 underline decoration-slate-400 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-900" onClick={() => {
+    {failure || previewImage ? null : ready ? <button type="button" className="min-h-11 rounded px-1 text-sm text-slate-700 underline decoration-slate-400 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-900" onClick={() => {
       const point = recordedMap.current?.getCenter().wrap();
       if (point) { const p = { lat: point.lat, lng: point.lng }; if (validParkingPoint(p)) props.onPin(p); }
     }}>地図の中央にピンを置く</button> : <span role="status" className="sr-only">地図を読み込み中</span>}
