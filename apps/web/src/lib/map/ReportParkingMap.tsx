@@ -79,10 +79,17 @@ export default function ReportParkingMap(props: ParkingMapProps) {
         container: host.current, accessToken: token, style: "mapbox://styles/mapbox/streets-v12",
         center: ll(start ?? DEFAULT_CENTER), zoom: start ? 16 : 10, language: "ja",
         dragRotate: false, pitchWithRotate: false, scrollZoom: false, attributionControl: false,
+        // The bottom return sheet can otherwise cover the SDK's default bottom-left logo.
+        logoPosition: "top-right",
       });
       recordedMap.current = map; setSdk(lib);
       map.addControl(new lib.AttributionControl({ compact: true }), "top-right");
       map.addControl(new lib.NavigationControl({ showCompass: false }), "top-right");
+      const topRightControls = host.current.querySelector<HTMLElement>(".mapboxgl-ctrl-top-right");
+      if (topRightControls) {
+        topRightControls.style.top = "env(safe-area-inset-top, 0px)";
+        topRightControls.style.right = "env(safe-area-inset-right, 0px)";
+      }
       map.getCanvas().setAttribute("aria-label", "駐車場所の地図");
       map.getCanvas().style.cursor = "crosshair";
       map.on("load", markReady);
