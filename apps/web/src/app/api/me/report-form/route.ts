@@ -41,11 +41,19 @@ export async function GET(req: NextRequest) {
 
   const rawShiftVehicleId: string | null =
     (shiftRows ?? []).map((s: any) => s.vehicle_id).find((v: string | null) => !!v) ?? null;
-  const { data: candidateCourses, error: candidateError } = includeCandidates
-    ? await supabase.from("courses").select("id").eq("org_id", orgId).is("archived_at", null)
+  const { data: memberships, error: candidateError } = includeCandidates
+    // tenant-scope-ok: 本人の勤務区分に限定し、下の courses 取得で組織を確認する。
+    ? await supabase.from("driver_courses").select("course_id,cycle_no,driver_identities!inner(driver_id)")
+        .eq("driver_identities.driver_id", user.driverId)
     : { data: [], error: null };
   if (candidateError) return NextResponse.json({ error: "コースを読み込めませんでした" }, { status: 500 });
-  const courseIds = Array.from(new Set([...(shiftRows ?? []).map((s: any) => s.course_id).filter(Boolean), ...(candidateCourses ?? []).map(c => c.id), ...pending.map(q => q.course_id)]));
+  const memberCyclesByCourse = new Map<string, Set<number>>();
+  for (const row of memberships ?? []) {
+    const cycles = memberCyclesByCourse.get(row.course_id) ?? new Set<number>();
+    cycles.add(row.cycle_no);
+    memberCyclesByCourse.set(row.course_id, cycles);
+  }
+  const courseIds = Array.from(new Set([...(shiftRows ?? []).map((s: any) => s.course_id).filter(Boolean), ...memberCyclesByCourse.keys(), ...pending.map(q => q.course_id)]));
   const rawShiftChoices = Array.from(
     new Map(
       (shiftRows ?? [])
@@ -185,16 +193,14 @@ export async function GET(req: NextRequest) {
   const shiftKeys = new Set(rawShiftChoices.map((choice: any) => `${choice.courseId}:${choice.cycleNo}`));
   const legacyCourses = new Set((existingReports ?? []).filter((report: any) => !report.rejected_at && (Number(report.cycle_no) || 0) === 0).map((report: any) => report.course_id));
   const candidates = includeCandidates ? (courses ?? []).flatMap((c: any) => {
-    if (c.archived_at || (c.uses_cycles && legacyCourses.has(c.id))) return [];
+    const memberCycles = memberCyclesByCourse.get(c.id);
+    if (!memberCycles || c.archived_at || (c.uses_cycles && legacyCourses.has(c.id))) return [];
     const cycles: { cycle_no: number; label: string | null }[] = c.uses_cycles
       ? (c.course_cycles ?? []).filter((cycle: any) => cycle.active !== false)
       : [{ cycle_no: 0, label: null }];
-    return cycles.filter(cycle => !shiftKeys.has(`${c.id}:${cycle.cycle_no}`)).map(cycle => ({
-      courseId: c.id, cycleNo: Number(cycle.cycle_no), cycleLabel: cycle.label,
-      courseName: c.summary_title?.trim() || c.name || "", color: c.color ?? null,
-      carrierId: c.carrier_id ?? null, carrierName: c.carrier_id ? carrierName.get(c.carrier_id) ?? "" : "",
-      units: c.carrier_id ? unitsFor(c.carrier_id, c.id, Number(cycle.cycle_no)) : [], existing: null,
-    }));
+    return cycles.filter(cycle => (memberCycles.has(0) || memberCycles.has(cycle.cycle_no)) &&
+      !shiftKeys.has(`${c.id}:${cycle.cycle_no}`)).map(cycle =>
+      ({ ...makeShift({ courseId: c.id, cycleNo: cycle.cycle_no }), existing: null }));
   }) : [];
   const requestedShifts = pending.map(q => {
     const form = makeShift({ courseId: q.course_id, cycleNo: q.cycle_no });

@@ -25,3 +25,13 @@ it("駐車申告の失敗後も同じ再送キーを使用でき、保存済み�
  m.parking.mockResolvedValue({saved:true});expect((await POST(request(b))).status).toBe(200);
  expect(m.rpc.mock.calls.map(c=>c[1].p_key)).toEqual(["same-retry-key","same-retry-key"]);
 });
+
+it("以前開いた画面から担当解除済みの追加を送っても、駐車保存を行わず案内する", async () => {
+  const message = "担当コースの設定を確認してください。必要な場合は運営に連絡してください";
+  m.rpc.mockResolvedValue({ error: { code: "23514", message } });
+  m.parseParking.mockReturnValue({ ok: true, value: {} });
+  const response = await POST(request({ ...body(), parking: {} }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: message });
+  expect(m.parking).not.toHaveBeenCalled();
+});

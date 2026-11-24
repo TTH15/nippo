@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { SWRConfig } from "swr";
 
 vi.mock("@/lib/api", () => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/components/DatePicker", () => ({ DatePicker: () => <div data-testid="datepicker" /> }));
@@ -16,7 +17,8 @@ import { apiFetch } from "@/lib/api";
 const mockApiFetch = vi.mocked(apiFetch);
 
 // 1台の紐付け車両 + 1シフトを返す標準モック。mileage/isEv を差し替え可能。
-function mockEndpoints({ mileage = 50000, isEv = false }: { mileage?: number; isEv?: boolean } = {}) {
+const course = { courseId: "c1", cycleNo: 1, cycleLabel: "C1", courseName: "コースA", color: null, carrierId: null, carrierName: "", units: [], existing: null };
+function mockEndpoints({ mileage = 50000, isEv = false, candidates = [] }: { mileage?: number; isEv?: boolean; candidates?: typeof course[] } = {}) {
   mockApiFetch.mockImplementation((url: string, opts?: { method?: string }) => {
     const u = String(url);
     if (opts?.method === "POST" && u.includes("/api/reports/v2")) return Promise.resolve({});
@@ -32,7 +34,9 @@ function mockEndpoints({ mileage = 50000, isEv = false }: { mileage?: number; is
     }
     if (u.includes("/api/me/report-form")) {
       return Promise.resolve({
-        shifts: [{ courseId: "c1", cycleNo: 1, cycleLabel: "C1", courseName: "コースA", color: null, carrierId: null, carrierName: "", units: [], existing: null }],
+        shifts: [course],
+        candidates,
+        revision: "form-revision",
         shiftVehicleId: null,
       });
     }
@@ -65,7 +69,7 @@ describe("SubmitPageClientV2 — 走行距離の妥当性（探索的）", () =>
 
   it("車両の登録値より小さい走行距離では送信がブロックされる", async () => {
     mockEndpoints({ mileage: 50000 });
-    render(<SubmitPageClientV2 />);
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("49000"); // 登録値 50000 より小さい
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
     expect(wasPosted()).toBe(false);
@@ -73,7 +77,7 @@ describe("SubmitPageClientV2 — 走行距離の妥当性（探索的）", () =>
 
   it("車両の登録値と同じ走行距離でも送信がブロックされる", async () => {
     mockEndpoints({ mileage: 50000 });
-    render(<SubmitPageClientV2 />);
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("50000"); // 同値（登録値より大きくない）
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
     expect(wasPosted()).toBe(false);
@@ -81,7 +85,7 @@ describe("SubmitPageClientV2 — 走行距離の妥当性（探索的）", () =>
 
   it("車両の登録値より大きい走行距離なら送信できる（置き場所は回答が必要）", async () => {
     mockEndpoints({ mileage: 50000 });
-    render(<SubmitPageClientV2 />);
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("50001");
     expect(await screen.findByRole("button", { name: "設定する" })).toBeEnabled(); // 認証の移行が未完了でも日報は提出可
     await userEvent.click(screen.getByRole("button", { name: "あとで記録" }));
@@ -97,7 +101,7 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
 
   it("車両を選んだのに置き場所が未回答なら送信をブロックする", async () => {
     mockEndpoints({ mileage: 50000 });
-    render(<SubmitPageClientV2 />);
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("50001");
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
     expect(await screen.findAllByText(/車の置き場所を選んでください/)).not.toHaveLength(0);
@@ -106,7 +110,7 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
 
   it("いつもの区画がある車庫を選ぶと区画が自動で選ばれ、送信内容に車庫・区画・メモが入る", async () => {
     mockEndpoints({ mileage: 50000 });
-    render(<SubmitPageClientV2 />);
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("50001");
     const toyonaka = await screen.findByRole("button", { name: /豊中センター/ });
     expect(toyonaka).toHaveTextContent("いつもの");
@@ -122,7 +126,7 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
 
   it("別の場所は名前が必要で、名前を入れると placeName で送る", async () => {
     mockEndpoints({ mileage: 50000 });
-    render(<SubmitPageClientV2 />);
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("50001");
     await userEvent.click(await screen.findByRole("button", { name: "別の場所" }));
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
@@ -132,5 +136,41 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
     await waitFor(() => expect(wasPosted()).toBe(true));
     expect(postedBody().parking).toMatchObject({ status: "parked", placeId: null, placeName: "駅前コインパーキング" });
+  });
+});
+
+
+describe("SubmitPageClientV2 — コースを追加", () => {
+  beforeEach(() => mockApiFetch.mockReset());
+
+  it("担当の追加候補だけをキーボードで選び、通常シフトと申請を区別して送信する", async () => {
+    mockEndpoints({ candidates: [course, { ...course, cycleNo: 2, cycleLabel: "C2" }] });
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    const add = await screen.findByRole("button", { name: "コースを追加" });
+    add.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText("コースA C2")).toBeInTheDocument();
+    expect(screen.queryByText("コースA C1")).not.toBeInTheDocument();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(await screen.findByText("承認待ちの追加")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "コースを追加" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "追加を取り消す" }));
+    await userEvent.click(screen.getByRole("button", { name: "コースを追加" }));
+    await userEvent.click(await screen.findByText("コースA C2"));
+    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await waitFor(() => expect(wasPosted()).toBe(true));
+    expect(postedBody().items).toMatchObject([
+      { courseId: "c1", cycleNo: 1, request: false },
+      { courseId: "c1", cycleNo: 2, request: true },
+    ]);
+  });
+
+  it("追加候補がゼロでも現在のシフト・送信は残す", async () => {
+    mockEndpoints({ candidates: [course] });
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    expect(await screen.findByText("コースA")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "コースを追加" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "送信" })).toBeEnabled();
   });
 });

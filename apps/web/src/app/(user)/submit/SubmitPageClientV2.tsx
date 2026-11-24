@@ -82,7 +82,6 @@ export default function SubmitPageClientV2() {
   const [showPostSubmit, setShowPostSubmit] = useState(false);
 
   const [shifts, setShifts] = useState<ShiftForm[]>([]);
-  const [additionalKey, setAdditionalKey] = useState("");
   const [formRevision, setFormRevision] = useState("");
   const [requestedKeys, setRequestedKeys] = useState<string[]>([]);
   const [values, setValues] = useState<ValueMap>({});
@@ -152,7 +151,6 @@ export default function SubmitPageClientV2() {
     if (initializedDateRef.current === reportFormDateStr) return;
     initializedDateRef.current = reportFormDateStr;
     setFormRevision(formData.revision);
-    setAdditionalKey("");
     setRequestedKeys((formData.shifts ?? []).filter(s => s.requestId).map(s => reportFormKey(s.courseId, s.cycleNo)));
     const list = formData.shifts ?? [];
     setShifts(orderCourseCycles(list, s => s.courseId, s => s.cycleNo ?? 0));
@@ -565,21 +563,28 @@ export default function SubmitPageClientV2() {
         </div>
       )}
 
-      {(formData?.candidates?.length ?? 0) > 0 && !formLoading && !formError && (() => {
-        const choices = (formData?.candidates ?? []).filter(candidate => !shifts.some(shift => reportFormKey(shift.courseId, shift.cycleNo) === reportFormKey(candidate.courseId, candidate.cycleNo)));
-        return <div className="space-y-2">
-          <CustomSelect ariaLabel="追加するコース・便" size="md" value={additionalKey} placeholder="コース・便を選択" clearable={false} options={choices.map(candidate => ({ value: reportFormKey(candidate.courseId, candidate.cycleNo), label: `${candidate.courseName}${candidate.cycleLabel ? ` ${candidate.cycleLabel}` : ""}` }))} onChange={setAdditionalKey} />
-          <button type="button" disabled={!choices.some(candidate => reportFormKey(candidate.courseId, candidate.cycleNo) === additionalKey)} className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 disabled:opacity-40" onClick={() => {
-            const candidate = choices.find(item => reportFormKey(item.courseId, item.cycleNo) === additionalKey);
+      {!formLoading && !formError && (() => {
+        const activeKeys = new Set(shifts.map(shift => reportFormKey(shift.courseId, shift.cycleNo)));
+        const choices = (formData?.candidates ?? []).filter(candidate => !activeKeys.has(reportFormKey(candidate.courseId, candidate.cycleNo)));
+        if (!choices.length) return null;
+        return <CustomSelect
+          ariaLabel="コースを追加"
+          size="md"
+          placeholder="＋ コースを追加"
+          clearable={false}
+          disabled={submitting}
+          triggerClassName="min-h-12 !border-amber-400 !bg-amber-50 [&_.text-slate-400]:!font-semibold [&_.text-slate-400]:!text-slate-900 hover:!bg-amber-100 focus-visible:!ring-amber-300"
+          options={choices.map(candidate => ({ value: reportFormKey(candidate.courseId, candidate.cycleNo), label: `${candidate.courseName}${candidate.cycleLabel ? ` ${candidate.cycleLabel}` : ""}` }))}
+          onChange={key => {
+            const candidate = choices.find(item => reportFormKey(item.courseId, item.cycleNo) === key);
             if (!candidate) return;
-            setShifts(current => orderCourseCycles([...current, candidate], item => item.courseId, item => item.cycleNo ?? 0));
-            setRequestedKeys(current => [...current, additionalKey]);
-            setAdditionalKey("");
-          }}>コース・便を追加</button>
-        </div>;
+            setShifts(current => current.some(item => reportFormKey(item.courseId, item.cycleNo) === key) ? current : orderCourseCycles([...current, candidate], item => item.courseId, item => item.cycleNo ?? 0));
+            setRequestedKeys(current => current.includes(key) ? current : [...current, key]);
+          }}
+        />;
       })()}
 
-      {(formData?.rejectedRequests?.length ?? 0) > 0 && <p className="text-sm text-amber-800">追加申請が却下されました。必要なコース・便を選び直して送信してください。</p>}
+      {(formData?.rejectedRequests?.length ?? 0) > 0 && <p className="text-sm text-amber-800">追加申請が却下されました。必要なコースを選び直して送信してください。</p>}
 
       {/* 配完表などの原本画像。読み取れた件数は本人の確認後にフォームへ入る（RIMG-2 / RIMG-3） */}
       {shifts.length > 0 && (
