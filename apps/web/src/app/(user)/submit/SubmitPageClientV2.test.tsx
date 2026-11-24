@@ -27,21 +27,26 @@ vi.mock("@/lib/date", async importOriginal => ({ ...await importOriginal<typeof 
 import SubmitPageClientV2 from "./SubmitPageClientV2";
 import { apiFetch } from "@/lib/api";
 const mockApiFetch = vi.mocked(apiFetch);
+beforeEach(() => sessionStorage.clear());
 
 // 1台の紐付け車両 + 1シフトを返す標準モック。mileage/isEv を差し替え可能。
 const course = { courseId: "c1", cycleNo: 1, cycleLabel: "C1", courseName: "コースA", color: null, carrierId: null, carrierName: "", units: [], existing: null };
-function mockEndpoints({ mileage = 50000, isEv = false, candidates = [], parkingFails = false, postScreen, postReport }: {
-  mileage?: number; isEv?: boolean; candidates?: typeof course[]; parkingFails?: boolean;
+function mockEndpoints({ mileage = 50000, isEv = false, candidates = [], parkingFails = false, monthly = false, resume, postScreen, postReport }: {
+  mileage?: number; isEv?: boolean; candidates?: typeof course[]; parkingFails?: boolean; monthly?: boolean; resume?: object;
   postScreen?: () => Promise<unknown>; postReport?: () => Promise<unknown>;
 } = {}) {
   let tries = 0;
   locationMock.locate.mockReset().mockResolvedValue(null);
   mockApiFetch.mockImplementation((url: string, opts?: { method?: string }) => {
     const u = String(url);
-    if (opts?.method === "POST" && u.includes("/api/reports/v2")) {
-      return postReport?.() ?? Promise.resolve(parkingFails && ++tries === 1
-        ? { reportSaved: true, parkingSaved: false }
-        : { parkingSaved: true });
+    if (u === "/api/reports/v2/parking" && opts?.method === "POST") {
+      if (parkingFails && ++tries === 1) return Promise.reject(new Error("駐車場所を記録できませんでした"));
+      return Promise.resolve({ parkingSaved: true });
+    }
+    if (u.startsWith("/api/reports/v2/parking?")) return Promise.resolve(resume ?? { stage: "not_found" });
+    if (opts?.method === "POST" && u === "/api/reports/v2") {
+      const vehicleId = JSON.parse(String((opts as RequestInit).body)).items[0]?.vehicleId;
+      return postReport?.() ?? Promise.resolve({ reportSaved: true, parkingStage: monthly || !vehicleId ? "not_required" : "required", parkingVehicleId: vehicleId });
     }
     if (u.includes("/api/me/login-setup")) return Promise.resolve({ phoneVerified: false, phoneMasked: "下4桁 0001", hasPasskey: false });
     if (u.includes("/api/reports/profile")) return Promise.resolve({ identities: [{ id: "id1", slot: 1, driverCode: "D1", officeCode: "O1" }] });
@@ -68,12 +73,12 @@ function mockEndpoints({ mileage = 50000, isEv = false, candidates = [], parking
 
 const wasPosted = () =>
   mockApiFetch.mock.calls.some(
-    ([u, o]) => String(u).includes("/api/reports/v2") && (o as { method?: string } | undefined)?.method === "POST",
+    ([u, o]) => u === "/api/reports/v2" && (o as { method?: string } | undefined)?.method === "POST",
   );
 
 const postedBody = () => {
   const call = mockApiFetch.mock.calls.find(
-    ([u, o]) => String(u).includes("/api/reports/v2") && (o as RequestInit | undefined)?.method === "POST",
+    ([u, o]) => u === "/api/reports/v2" && (o as RequestInit | undefined)?.method === "POST",
   );
   return call ? JSON.parse(String((call[1] as RequestInit).body)) : null;
 };
@@ -104,101 +109,99 @@ describe("SubmitPageClientV2 — 走行距離の妥当性（探索的）", () =>
     expect(wasPosted()).toBe(false);
   });
 
-  it("車両の登録値より大きい走行距離なら送信できる（置き場所は回答が必要）", async () => {
-    mockEndpoints({ mileage: 50000 });
+  it("車両の登録値より大きい走行距離なら、そのまま日報を送って駐車画面に進む", async () => {
+    mockEndpoints();
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("50001");
-    expect(await screen.findByRole("button", { name: "設定する" })).toBeEnabled(); // 認証の移行が未完了でも日報は提出可
-    await userEvent.click(screen.getByRole("button", { name: "地図で駐車場所を確認" }));
-    await userEvent.click(screen.getByRole("button", { name: "地図にピンを置く" }));
-    await userEvent.click(screen.getByRole("button", { name: "この場所で確定" }));
+    expect(await screen.findByRole("button", { name: "設定する" })).toBeEnabled();
+    expect(screen.queryByRole("heading", { name: "車を停めた場所" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
-    await waitFor(() => expect(wasPosted()).toBe(true));
-    expect(postedBody().items[0]).toMatchObject({ courseId: "c1", cycleNo: 1 });
-    expect(postedBody().parking).toMatchObject({ vehicleId: "v1", status: "parked", placeId: null, slotId: null });
+    expect(await screen.findByRole("heading", { name: "車を停めた場所" })).toBeInTheDocument();
+    expect(postedBody()).toMatchObject({ parkingPolicy: "post_submit_map", items: [{ courseId: "c1", cycleNo: 1 }] });
+    expect(postedBody()).not.toHaveProperty("parking");
   });
 });
 
 describe("SubmitPageClientV2 — 車の置き場所", () => {
   beforeEach(() => mockApiFetch.mockReset());
-
-  it("車両ありの未回答は送信せず、旧スキップ選択肢を表示しない", async () => {
-    mockEndpoints();
-    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+  const parkBodies = () => mockApiFetch.mock.calls.filter(([url, init]) => url === "/api/reports/v2/parking" && init?.method === "POST")
+    .map(([, init]) => JSON.parse(String(init?.body)));
+  async function submitVehicle() {
     await selectVehicleAndType("50001");
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
-    expect(await screen.findAllByText(/車を停めた場所を地図で確認してください/)).not.toHaveLength(0);
-    expect(wasPosted()).toBe(false);
-    expect(locationMock.locate).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "地図で駐車場所を確認" }));
-    for (const name of ["まだ使用中", "次の人に渡した", "あとで記録", "現在地を使う"]) {
-      expect(screen.queryByText(name)).not.toBeInTheDocument();
-    }
-    expect(screen.getByRole("button", { name: "この場所で確定" })).toBeDisabled();
-  });
+  }
 
-  it("現在地から候補を出すが、自動送信せず車庫と区画を運転手が確定する", async () => {
+  it("日報を保存してから現在地で候補を出す。選択を確認するまで記録も報酬表示もしない", async () => {
     mockEndpoints();
     locationMock.locate.mockResolvedValue({ lat: 34.78, lng: 135.47, accuracyM: 8, timestamp: Date.now() });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
-    await selectVehicleAndType("50001");
-    await userEvent.click(screen.getByRole("button", { name: "地図で駐車場所を確認" }));
+    expect(locationMock.locate).not.toHaveBeenCalled();
+    await submitVehicle();
+    expect(await screen.findByText(/日報は保存済みです/)).toBeInTheDocument();
+    for (const name of ["まだ使用中", "次の人に渡した", "あとで記録", "現在地を使う"]) expect(screen.queryByText(name)).not.toBeInTheDocument();
     const suggestion = await screen.findByRole("button", { name: /現在地からの候補 豊中センター/ });
-    expect(screen.getByRole("button", { name: "この場所で確定" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "この場所を記録" })).toBeDisabled();
     await userEvent.click(suggestion);
     expect(screen.getByRole("button", { name: "A-1" })).toHaveAttribute("aria-pressed", "false");
+    expect(parkBodies()).toHaveLength(0);
+    expect(mockApiFetch.mock.calls.some(([url]) => String(url).includes("/api/me/submit-screen"))).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "A-1" }));
-    await userEvent.type(screen.getByRole("textbox", { name: /鍵の場所/ }), "鍵は事務所");
-    await userEvent.click(screen.getByRole("button", { name: "この場所で確定" }));
-    expect(wasPosted()).toBe(false);
-    await userEvent.click(screen.getByRole("button", { name: "送信" }));
-    await waitFor(() => expect(wasPosted()).toBe(true));
-    expect(postedBody()).toMatchObject({ parkingPolicy: "required_map", parking: {
-      vehicleId: "v1", status: "parked", placeId: "p1", slotId: "s1", coords: null, note: "鍵は事務所",
-    } });
+    await userEvent.click(screen.getByRole("button", { name: "この場所を記録" }));
+    await waitFor(() => expect(parkBodies()).toHaveLength(1));
+    expect(parkBodies()[0]).toMatchObject({ receiptKey: postedBody().clientKey, parking: { vehicleId: "v1", status: "parked", placeId: "p1", slotId: "s1", coords: null } });
+    expect(await screen.findByRole("heading", { name: "日報の送信が完了しました！" })).toBeInTheDocument();
   });
 
-  it("位置が取れず日報だけ保存された場合、ピンで駐車を確認して元の送信キーで再試行する", async () => {
-    const reward = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
-      blocks: [{ id: "reward", type: "today_reward", todayReward: 12_000 }],
-    });
-    mockEndpoints({ parkingFails: true, postScreen: reward });
+  it("月リースの場合は車両があっても地図やGPSを開かず、報酬へ進む", async () => {
+    mockEndpoints({ monthly: true });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
-    await selectVehicleAndType("50001");
-    await userEvent.click(screen.getByRole("button", { name: "地図で駐車場所を確認" }));
+    await submitVehicle();
+    expect(await screen.findByRole("heading", { name: "日報の送信が完了しました！" })).toBeInTheDocument();
+    expect(locationMock.locate).not.toHaveBeenCalled();
+    expect(parkBodies()).toHaveLength(0);
+    expect(mockApiFetch.mock.calls.some(([url]) => String(url).includes("/api/reports/parking-places"))).toBe(false);
+  });
+
+  it("位置取得不可と駐車保存失敗では地図に記録を残し、日報を再送せず同じ値で再試行", async () => {
+    mockEndpoints({ parkingFails: true });
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    await submitVehicle();
     expect(await screen.findByText(/現在地を確認できません/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "地図にピンを置く" }));
-    await userEvent.click(screen.getByRole("button", { name: "この場所で確定" }));
-    await userEvent.click(screen.getByRole("button", { name: "送信" }));
-    expect(await screen.findByText("駐車場所の記録が残っています")).toBeInTheDocument();
-    expect(reward).not.toHaveBeenCalled();
-    expect(screen.queryByRole("heading", { name: "日報の送信が完了しました！" })).not.toBeInTheDocument();
-    expect(postedBody().parking).toMatchObject({ status: "parked", placeId: null, coords: { lat: 34.69, lng: 135.5 } });
-    await userEvent.click(screen.getByRole("button", { name: "駐車場所を再試行" }));
-    expect(await screen.findByText("日報は保存済みですが、報酬の見込みを読み込めませんでした。")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "報酬を読み込み直す" }));
-    expect(await screen.findByText("12,000円")).toBeVisible();
-    expect(reward).toHaveBeenCalledTimes(2);
-    const sent = mockApiFetch.mock.calls.filter(([url, opts]) => String(url).includes("/api/reports/v2") && opts?.method === "POST")
-      .map(([, opts]) => JSON.parse(String(opts?.body)));
-    expect(sent).toHaveLength(2);
-    expect(sent[1]).toEqual(sent[0]);
+    await userEvent.click(screen.getByRole("button", { name: "この場所を記録" }));
+    expect(await screen.findByText("駐車場所を記録できませんでした")).toBeInTheDocument();
+    expect(screen.getByText("選択中：地図のピン")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "この場所を記録" }));
+    expect(await screen.findByRole("heading", { name: "日報の送信が完了しました！" })).toBeInTheDocument();
+    expect(parkBodies()).toHaveLength(2);
+    expect(parkBodies()[1]).toEqual(parkBodies()[0]);
+    expect(mockApiFetch.mock.calls.filter(([url, init]) => url === "/api/reports/v2" && init?.method === "POST")).toHaveLength(1);
   });
 
-  it("前日には現在地を読まず、駐車した時刻とピン選択を求める", async () => {
+  it("前日の日報保存後は現在地を読まず、駐車時刻を求める", async () => {
     mockEndpoints();
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await userEvent.click(await screen.findByRole("button", { name: "前日を選ぶ" }));
-    await selectVehicleAndType("50001");
-    await userEvent.click(screen.getByRole("button", { name: "地図で駐車場所を確認" }));
-    await userEvent.click(screen.getByRole("button", { name: "地図にピンを置く" }));
+    await submitVehicle();
+    await userEvent.click(await screen.findByRole("button", { name: "地図にピンを置く" }));
     expect(locationMock.locate).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "この場所で確定" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "この場所を記録" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("実際に停めた時刻（必須）"), { target: { value: "20:41" } });
-    await userEvent.click(screen.getByRole("button", { name: "この場所で確定" }));
-    await userEvent.click(screen.getByRole("button", { name: "送信" }));
-    await waitFor(() => expect(wasPosted()).toBe(true));
-    expect(postedBody()).toMatchObject({ reportDate: "2026-11-23", parking: { at: "2026-11-23T20:41:00+09:00" } });
+    await userEvent.click(screen.getByRole("button", { name: "この場所を記録" }));
+    await waitFor(() => expect(parkBodies()).toHaveLength(1));
+    expect(parkBodies()[0].parking.at).toBe("2026-11-23T20:41:00+09:00");
+  });
+
+  it("同じタブを再読み込みしたら保存済みの日報を再送せずに駐車記録へ戻る", async () => {
+    mockEndpoints({ resume: { stage: "required", reportDate: "2026-11-24", vehicleId: "v-resumed" } });
+    sessionStorage.setItem("hakotora-pwa-parking-receipt", "restored");
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    expect(await screen.findByText(/日報は保存済みです/)).toBeInTheDocument();
+    expect(wasPosted()).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "地図にピンを置く" }));
+    await userEvent.click(screen.getByRole("button", { name: "この場所を記録" }));
+    await waitFor(() => expect(parkBodies()).toHaveLength(1));
+    expect(parkBodies()[0]).toMatchObject({ receiptKey: "restored", parking: { vehicleId: "v-resumed" } });
   });
 });
 
@@ -254,9 +257,6 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
 
   async function submitFixture(mileage = "50001") {
     await selectVehicleAndType(mileage);
-    await userEvent.click(screen.getByRole("button", { name: "地図で駐車場所を確認" }));
-    await userEvent.click(screen.getByRole("button", { name: "地図にピンを置く" }));
-    await userEvent.click(screen.getByRole("button", { name: "この場所で確定" }));
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
   }
 
@@ -276,7 +276,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
     expect(screen.queryByRole("button", { name: "送信" })).not.toBeInTheDocument();
     expect(screen.queryByText(/¥0/)).not.toBeInTheDocument();
 
-    await act(async () => post.resolve({ parkingSaved: true }));
+    await act(async () => post.resolve({ reportSaved: true, parkingStage: "not_required" }));
     expect(screen.getByRole("progressbar", { name: "日報の処理状況" })).toBe(bar);
     expect(screen.getByRole("status")).toBe(waitingText);
     expect(waitingText).toHaveTextContent(/^送信しています$/);
@@ -293,7 +293,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
   });
 
   it("日報の保存に失敗した場合は入力へ戻り、値と送信キーを保持する", async () => {
-    const send = vi.fn().mockRejectedValueOnce(new Error("日報の保存に失敗しました")).mockResolvedValueOnce({ parkingSaved: true });
+    const send = vi.fn().mockRejectedValueOnce(new Error("日報の保存に失敗しました")).mockResolvedValueOnce({ reportSaved: true, parkingStage: "not_required" });
     mockEndpoints({ postReport: send, postScreen: () => Promise.resolve(amount(12_000)) });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await submitFixture();
@@ -311,7 +311,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
 
   it("報酬の取得が失敗しても日報は保存済みと明示し、再取得だけで実際の0円を表示する", async () => {
     const load = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(amount(0));
-    mockEndpoints({ postScreen: load });
+    mockEndpoints({ monthly: true, postScreen: load });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await submitFixture();
     expect(screen.getByRole("alert")).toHaveTextContent("日報は保存済みですが、報酬の見込みを読み込めませんでした。");
@@ -329,7 +329,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
     const first = pendingFetch();
     const second = pendingFetch();
     const load = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    mockEndpoints({ postScreen: load });
+    mockEndpoints({ monthly: true, postScreen: load });
     const timers = vi.spyOn(window, "setTimeout");
     try {
       render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);

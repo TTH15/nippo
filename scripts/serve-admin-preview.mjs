@@ -59,7 +59,7 @@ const adminReplacements = new Map([
   ["next/dynamic", "kernel/next-dynamic.tsx"],
   ["@/lib/components/AdminLayout", "kernel/AdminLayout.tsx"],
   ["@/lib/map/sharedView", "kernel/sharedView.tsx"],
-  ["@/lib/map/ReportParkingMap", "kernel/ReportParkingMap.tsx"],
+  ...(!mapboxEnabled ? [["@/lib/map/ReportParkingMap", "kernel/ReportParkingMap.tsx"]] : []),
   ["@/lib/map/reportParkingLocation", "kernel/reportParkingLocation.ts"],
   ["@/lib/realtime/cellCursors", "kernel/shifts.ts"],
   ["@/server/shiftRequests/diff", "kernel/shifts.ts"],

@@ -1,11 +1,14 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-const m=vi.hoisted(() => ({ rpc:vi.fn(), parking:vi.fn(), parseParking:vi.fn(), prepareParking:vi.fn(), writeParking:vi.fn(), denied:false }));
+const m=vi.hoisted(() => ({ rpc:vi.fn(), parking:vi.fn(), parseParking:vi.fn(), stage:vi.fn(), prepareParking:vi.fn(), writeParking:vi.fn(), denied:false }));
 vi.mock("@/server/auth", () => ({ requireAuth:async () => m.denied ? NextResponse.json({}, {status:401}) : ({driverId:"self"}), isAuthError:(x:unknown)=>x instanceof NextResponse }));
 vi.mock("@/server/db/tenant", () => ({resolveOrgId:async()=>"own-org"}));
 vi.mock("@/server/db/client", () => ({supabase:{rpc:m.rpc}}));
 vi.mock("@/server/reports/parking", () => ({parseParkingReport:m.parseParking,saveParkingReport:m.parking,prepareParkingReport:m.prepareParking,writeParkingReport:m.writeParking}));
+vi.mock("@/server/reports/postSubmitParking", async importOriginal => ({
+  ...await importOriginal<typeof import("@/server/reports/postSubmitParking")>(), chooseParkingStage: m.stage,
+}));
 import {POST} from "./route";
 const course="00000000-0000-4000-8000-000000000001";
 const body=()=>({reportDate:"2026-11-16",expectedRevision:"revision",clientKey:"same-retry-key",items:[{courseId:course,cycleNo:1,entries:[]},{courseId:course,cycleNo:2,request:true,entries:[]}]});
@@ -86,4 +89,24 @@ it("過去の日報には駐車時刻を省略できず、実際の日時を照�
   const response = await POST(request({ ...b, parking: { ...b.parking, at: null } }));
   expect(response.status).toBe(400);
   expect(m.rpc).not.toHaveBeenCalled();
+});
+
+
+it("駐車要否をサーバーで決め日報を先に保存し、駐車の照合・書き込みを行わない", async () => {
+  const b = { ...strictBody(), parkingPolicy: "post_submit_map", parking: null };
+  m.stage.mockResolvedValue("required");
+  const response = await POST(request(b));
+  expect(await response.json()).toMatchObject({ reportSaved: true, parkingStage: "required", parkingVehicleId: vehicle });
+  expect(m.stage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ driverId: "self", orgId: "own-org" }), b.clientKey, b.reportDate, vehicle);
+  expect(m.rpc).toHaveBeenCalledWith("submit_report_day", expect.objectContaining({ p_items: [{ ...b.items[0], _pwaParkingStage: "required" }] }));
+  expect(m.parking).not.toHaveBeenCalled();
+  expect(m.writeParking).not.toHaveBeenCalled();
+});
+
+it("PWA以外が送信控えの駐車要否を偽装しても、印を保存しない", async () => {
+  const b = body();
+  const response = await POST(request({ ...b, items: [{ ...b.items[0], _pwaParkingStage: "required" }] }));
+  expect(response.status).toBe(200);
+  expect(m.rpc).toHaveBeenCalledWith("submit_report_day", expect.objectContaining({ p_items: [b.items[0]] }));
+  expect(m.stage).not.toHaveBeenCalled();
 });

@@ -38,6 +38,22 @@ type State = { places: typeof PLACES; submissions: unknown[]; phoneVerified: boo
   recent: boolean; smsSent: boolean; challenge: string | null; attempts: number; statusFailures: number;
   sourceImages: SourceImage[]; readings: unknown[]; imageTemplates: boolean; rewardFetchFailures: number };
 
+type FixtureReceipt = { receiptKey: string; vehicleId: string | null; reportDate: string; stage: "required" | "not_required" | "complete"; attempts: number };
+const PARKING_FIXTURE_PREFIX = "hakotora-preview-pwa-parking:";
+function readParkingFixture(scenario: string): FixtureReceipt | null {
+  try { return JSON.parse(sessionStorage.getItem(PARKING_FIXTURE_PREFIX + scenario) ?? "null") as FixtureReceipt | null; } catch { return null; }
+}
+function writeParkingFixture(scenario: string, value: FixtureReceipt | null) {
+  if (value) sessionStorage.setItem(PARKING_FIXTURE_PREFIX + scenario, JSON.stringify(value));
+  else sessionStorage.removeItem(PARKING_FIXTURE_PREFIX + scenario);
+}
+const fixtureParkingStage = (scenario: string, body: Record<string, unknown>) => {
+  const vehicleId = (body.items as { vehicleId?: string | null }[] | undefined)?.find(item => item.vehicleId)?.vehicleId ?? null;
+  const stage = scenario === "parking-monthly" || scenario.startsWith("post-") || scenario === "reward-breakdown" || !vehicleId ? "not_required" : "required";
+  writeParkingFixture(scenario, { vehicleId, stage, reportDate: String(body.reportDate), receiptKey: String(body.clientKey), attempts: 0 });
+  return { reportSaved: true, parkingStage: stage, parkingVehicleId: vehicleId };
+};
+
 export const submitFixture: PreviewFixture<State> = {
   id: "submit",
   title: "日報入力・ログイン設定",
@@ -54,6 +70,7 @@ export const submitFixture: PreviewFixture<State> = {
     "course-add": { label: "担当コースを追加", description: "担当しているC2と別コースだけ選択できる" },
     "no-course-options": { label: "追加候補なし", description: "当日シフトは残り、追加ボタンは出ない" },
     normal: { label: "通常", description: "車庫3件（豊中は区画あり・veh-1 は A-1 がいつもの）" },
+    "parking-monthly": { label: "月額リース・駐車画面なし", description: "日報保存後は待機バーから完了へ" },
     "parking-near": { label: "駐車・近くに登録場所", description: "架空の測位から登録車庫を提案" },
     "parking-far": { label: "駐車・近くに登録場所なし", description: "架空の地図からピンを選ぶ" },
     "parking-denied": { label: "駐車・位置を取得できない", description: "許可なしでも候補またはピンを選ぶ" },
@@ -72,10 +89,19 @@ export const submitFixture: PreviewFixture<State> = {
     phoneVerified: scenario.startsWith("parking-") || ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario), hasPasskey: scenario.startsWith("parking-") || ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario),
     recent: false, smsSent: false, challenge: null, attempts: 0, statusFailures: scenario === "setup-error" ? 1 : 0,
     sourceImages: [], readings: [], imageTemplates: scenario !== "no-image-template", rewardFetchFailures: scenario === "post-error" ? 1 : 0 }),
-  onReset: () => resetReportFlow(),
+  onReset: ({ scenario }) => {
+    resetReportFlow();
+    writeParkingFixture(scenario, null);
+    sessionStorage.removeItem("hakotora-pwa-parking-receipt");
+  },
   isPending: (_state, { path }, { scenario }) => scenario === "post-loading" && path === "/api/me/submit-screen",
   read: (state, request, { scenario }) => {
     const { path } = request;
+    if (path === "/api/reports/v2/parking") {
+      const saved = readParkingFixture(scenario);
+      if (!saved || saved.receiptKey !== request.params.get("key")) return { stage: "not_found" };
+      return { stage: saved.stage, reportDate: saved.reportDate, vehicleId: saved.vehicleId };
+    }
     const flow = readReportFlow(request, scenario); if (flow !== undefined) return flow;
     if (path === "/api/me/login-setup") {
       if (state.statusFailures-- > 0) throw new Error("設定を読み込めませんでした");
@@ -110,7 +136,27 @@ export const submitFixture: PreviewFixture<State> = {
   },
   write: (state, request, { scenario, role }) => {
     const { path, method, body } = request;
-    const flow = writeReportFlow(request, scenario, role); if (flow !== undefined) return flow;
+    const flow = writeReportFlow(request, scenario, role); if (flow !== undefined) {
+      return path === "/api/reports/v2" && body.parkingPolicy === "post_submit_map"
+        ? { ...flow as object, ...fixtureParkingStage(scenario, body) } : flow;
+    }
+    if (path === "/api/reports/v2/parking" && method === "POST") {
+      const receipt = readParkingFixture(scenario);
+      if (!receipt || receipt.receiptKey !== body.receiptKey) throw new Error("保存済みの日報が見つかりません");
+      if (receipt.stage === "complete") return { parkingSaved: true };
+      const parking = body.parking as { vehicleId?: string; placeId?: string; coords?: { lat: number; lng: number } } | undefined;
+      if (receipt.stage !== "required" || !parking || parking.vehicleId !== receipt.vehicleId || (!parking.placeId && !parking.coords)) {
+        throw new Error("車を停めた場所を地図で確認してください");
+      }
+      ++receipt.attempts;
+      if (scenario === "parking-retry" && receipt.attempts === 1) {
+        writeParkingFixture(scenario, receipt);
+        throw new Error("駐車場所を記録できませんでした");
+      }
+      receipt.stage = "complete";
+      writeParkingFixture(scenario, receipt);
+      return { parkingSaved: true };
+    }
     if (path === "/api/me/phone/send" || path === "/api/auth/reauth/options") {
       if (scenario === "no-phone") throw new Error("電話番号を運営にご確認ください");
       state.smsSent = true; return { ok: true };
@@ -155,9 +201,7 @@ export const submitFixture: PreviewFixture<State> = {
     }
     if (path === "/api/reports/v2" && method === "POST") {
       state.submissions.push(body);
-      if (scenario === "parking-retry" && state.submissions.length === 1 && body.parking) {
-        return { ok: false, reportSaved: true, parkingSaved: false, parkingError: "駐車場所を記録できませんでした" };
-      }
+      if (body.parkingPolicy === "post_submit_map") return { ok: true, ...fixtureParkingStage(scenario, body) };
       console.info("preview submit", JSON.stringify(body));
       return { ok: true, reportIds: ["report-1"], parkingSaved: (body.parking as { status?: string } | null)?.status === "parked" };
     }

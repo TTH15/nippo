@@ -1,10 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faLocationDot } from "@fortawesome/free-solid-svg-icons";
 import type { ParkingPlaceOption } from "@repo/core/types";
-import { EditorModal } from "@/lib/components/EditorModal";
 import ReportParkingMap from "@/lib/map/ReportParkingMap";
 import { getParkingFix, usableParkingFix, validParkingPoint, type DeviceFix, type MapPoint } from "@/lib/map/reportParkingLocation";
 import { snapParkingCoords } from "@/lib/map/parkingSnap";
@@ -16,20 +13,21 @@ const buttonClass = "min-h-11 rounded-lg border border-slate-300 bg-white px-3 t
 export const parkingChoiceError = (choice: ParkingChoice | null) =>
   choice && (choice.placeId || (choice.pin && validParkingPoint(choice.pin))) ? null : "車を停めた場所を地図で確認してください";
 
-function ParkingSheet({ places, loading, lookupError, locatingAllowed, value, onConfirm, onClose }: {
-  places: ParkingPlaceOption[]; loading: boolean; lookupError: boolean; locatingAllowed: boolean; value: ParkingChoice;
-  onConfirm: (choice: ParkingChoice) => void; onClose: () => void;
+export function ParkingLocationForm({ places = EMPTY_PLACES, loading, lookupError = false, locatingAllowed, value, error, onConfirm }: {
+  places?: ParkingPlaceOption[]; loading: boolean; lookupError?: boolean; locatingAllowed: boolean; value: ParkingChoice;
+  error: string | null; onConfirm: (choice: ParkingChoice) => void;
 }) {
   const [draft, setDraft] = useState(value);
   const [fix, setFix] = useState<DeviceFix | null>(null);
-  const [locating, setLocating] = useState(locatingAllowed);
+  const shouldLocate = locatingAllowed && !value.placeId && !value.pin;
+  const [locating, setLocating] = useState(shouldLocate);
   const interacted = useRef(false);
   useEffect(() => {
-    if (!locatingAllowed) return;
+    if (!shouldLocate) return;
     let active = true;
     void getParkingFix().then(f => { if (active && !interacted.current && usableParkingFix(f)) setFix(f); }).catch(() => {}).finally(() => { if (active) setLocating(false); });
     return () => { active = false; };
-  }, [locatingAllowed]);
+  }, [shouldLocate]);
   const recommendation = fix ? snapParkingCoords(fix, places.filter(validParkingPoint)) : null;
   const suggested = places.find(p => p.id === recommendation?.placeId);
   const chosen = places.find(p => p.id === draft.placeId);
@@ -39,15 +37,11 @@ function ParkingSheet({ places, loading, lookupError, locatingAllowed, value, on
   }, [fix, places, value.pin, value.placeId]);
   const confirmable = (!!chosen || !!(draft.pin && validParkingPoint(draft.pin))) && (locatingAllowed || /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time));
   const choosePlace = (id: string) => { interacted.current = true; setDraft(x => ({ ...x, placeId: id, slotId: x.placeId === id ? x.slotId : null, pin: null })); };
-  return <EditorModal title="車を停めた場所" variant="driver" trapFocus onClose={onClose}
-    footer={<button type="button" disabled={!confirmable}
-      className="min-h-12 w-full rounded-lg bg-slate-900 px-3 font-semibold text-white disabled:opacity-40"
-      onClick={() => { if (confirmable) onConfirm(draft); }}>この場所で確定</button>}>
-    <div className="space-y-3">
+  return <div className="space-y-3">
       <ReportParkingMap center={center} pin={draft.pin} places={places} onPlace={choosePlace}
         onPin={pin => { interacted.current = true; if (validParkingPoint(pin)) setDraft(x => ({ ...x, placeId: null, slotId: null, pin })); }} />
       <p className="text-sm text-slate-600" role="status">{!locatingAllowed ? "過去の日報です。実際に停めた場所を選んでください。" :
-        locating ? "近くの駐車場所を確認中…" : !fix ? "現在地を確認できません。地図か下の一覧で停めた場所を選んでください。" :
+        locating ? "近くの駐車場所を確認中…" : !shouldLocate ? "選んだ場所を確認または変更できます。" : !fix ? "現在地を確認できません。地図か下の一覧で停めた場所を選んでください。" :
         !suggested ? "近くの登録場所を特定できません。地図で停めた場所にピンを置けます。" : "近くの登録場所が見つかりました。"}</p>
       {suggested && <button type="button" className={`w-full rounded-xl border border-amber-300 bg-amber-50 px-3 py-3 text-left text-sm font-semibold text-slate-900 ${chosen?.id === suggested.id ? "ring-2 ring-amber-600" : ""}`}
         aria-pressed={chosen?.id === suggested.id} onClick={() => choosePlace(suggested.id)}>
@@ -83,24 +77,9 @@ function ParkingSheet({ places, loading, lookupError, locatingAllowed, value, on
       </div>}
       <input type="text" className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm" aria-label="鍵の場所・目印（任意）"
         placeholder="鍵の場所・目印（任意）" value={draft.note} maxLength={200} onChange={e => setDraft(x => ({ ...x, note: e.target.value }))} />
-    </div>
-  </EditorModal>;
-}
-
-export function ParkingReportField({ places = EMPTY_PLACES, loading, lookupError = false, locatingAllowed, choice, onChange, error, disabled }: {
-  places?: ParkingPlaceOption[]; loading: boolean; lookupError?: boolean; locatingAllowed: boolean;
-  choice: ParkingChoice | null; onChange: (next: ParkingChoice) => void; error: string | null; disabled?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const place = places.find(p => p.id === choice?.placeId);
-  const slot = place?.slots.find(s => s.id === choice?.slotId);
-  const label = place ? place.name + (slot ? `（${slot.label}）` : "") : choice?.pin ? "地図で選んだ場所" : choice?.placeId ? "登録済みの場所" : null;
-  return <section className="space-y-2" aria-label="車の置き場所">
-    <h2 className="text-sm font-medium text-slate-700">車の置き場所 <span className="text-red-600">*</span></h2>
-    <button type="button" disabled={disabled} className="flex min-h-12 w-full items-center gap-2 rounded-xl border border-amber-400 bg-amber-50 px-3 text-left text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-50"
-      onClick={() => setOpen(true)}><FontAwesomeIcon icon={faLocationDot} className="h-4 w-4" />{label ? `${label} · 地図で変更` : "地図で駐車場所を確認"}</button>
-    {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-    {open && <ParkingSheet places={places} loading={loading} lookupError={lookupError} locatingAllowed={locatingAllowed}
-      value={choice ?? EMPTY_PARKING_CHOICE} onClose={() => setOpen(false)} onConfirm={value => { onChange(value); setOpen(false); }} />}
-  </section>;
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <button type="button" disabled={!confirmable}
+        className="min-h-12 w-full rounded-lg bg-slate-900 px-3 font-semibold text-white disabled:opacity-40"
+        onClick={() => { if (confirmable) onConfirm(draft); }}>この場所を記録</button>
+  </div>;
 }

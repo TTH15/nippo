@@ -4,7 +4,8 @@ import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 import { isDateOnly, isUuid } from "@/server/db/adminResourceScope";
 import { parseParkingReport, prepareParkingReport, saveParkingReport, writeParkingReport } from "@/server/reports/parking";
-import { chooseParkingStage, PARKING_STAGE_FIELD, POST_SUBMIT_PARKING_POLICY } from "@/server/reports/postSubmitParking";\nimport { reportLifecycleError } from "@/server/reports/lifecycleError";
+import { chooseParkingStage, PARKING_STAGE_FIELD, POST_SUBMIT_PARKING_POLICY } from "@/server/reports/postSubmitParking";
+import { reportLifecycleError } from "@/server/reports/lifecycleError";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,8 @@ export async function POST(req: NextRequest) {
         (e.valueText != null && (typeof e.valueText !== "string" || e.valueText.length > 2000))))) {
     return NextResponse.json({ error: "日報の内容を確認し、画面を開き直してください" }, { status: 400 });
   }
-  const postSubmitParking = body.parkingPolicy === POST_SUBMIT_PARKING_POLICY;\n  const requireMapParking = body.parkingPolicy === "required_map";
+  const postSubmitParking = body.parkingPolicy === POST_SUBMIT_PARKING_POLICY;
+  const requireMapParking = body.parkingPolicy === "required_map";
   const vehicles = [...new Set(items.map(i => i.vehicleId).filter(Boolean))];
   if (postSubmitParking && (vehicles.length > 1 || body.parking != null || body.clientKey.length > 64)) {
     return NextResponse.json({ error: "日報の使用車両を確認してください" }, { status: 400 });
