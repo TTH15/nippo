@@ -3,7 +3,7 @@ import { requireAuth, isAuthError } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 import { isDateOnly, isUuid } from "@/server/db/adminResourceScope";
-import { parseParkingReport, saveParkingReport } from "@/server/reports/parking";
+import { parseParkingReport, prepareParkingReport, saveParkingReport, writeParkingReport } from "@/server/reports/parking";
 import { reportLifecycleError } from "@/server/reports/lifecycleError";
 
 export const dynamic = "force-dynamic";
@@ -26,9 +26,32 @@ export async function POST(req: NextRequest) {
         (e.valueText != null && (typeof e.valueText !== "string" || e.valueText.length > 2000))))) {
     return NextResponse.json({ error: "日報の内容を確認し、画面を開き直してください" }, { status: 400 });
   }
+  const requireMapParking = body.parkingPolicy === "required_map";
+  const vehicles = [...new Set(items.map(i => i.vehicleId).filter(Boolean))];
   const parking = body.parking != null ? parseParkingReport(body.parking, { reportDate, itemVehicleIds: items.map(i => i.vehicleId) }) : null;
   if (parking && !parking.ok) return NextResponse.json({ error: parking.error }, { status: 400 });
+  if (requireMapParking && vehicles.length && (vehicles.length > 1 || !parking || parking.value.status !== "parked" ||
+    (!parking.value.placeId && !parking.value.coords) || (parking.value.placeId && parking.value.coords) ||
+    parking.value.detectedBy || parking.value.coords?.fixAt || parking.value.coords?.accuracyM != null || parking.value.clientKey !== body.clientKey)) {
+    return NextResponse.json({ error: "車を停めた場所を地図で確認してください" }, { status: 400 });
+  }
   const orgId = await resolveOrgId(user.driverId);
+  const context = { orgId, driverId: user.driverId, reportDate };
+  let prepared: Awaited<ReturnType<typeof prepareParkingReport>> = null;
+  if (requireMapParking && parking?.ok) {
+    // PWA uses a confirmed site or a manually placed map pin. Do not turn pins into automatic detections.
+    const japanDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" });
+    const parkingDay = japanDate.format(new Date(parking.value.at));
+    const nextReportDay = new Date(new Date(reportDate + "T00:00:00Z").getTime() + 86_400_000).toISOString().slice(0, 10);
+    if (!body.parking?.at && reportDate !== japanDate.format(new Date())) {
+      return NextResponse.json({ error: "実際に停めた時刻を確認してください" }, { status: 400 });
+    }
+    if (parkingDay !== reportDate && parkingDay !== nextReportDay) {
+      return NextResponse.json({ error: "駐車の時刻は日報の日か翌日にしてください" }, { status: 400 });
+    }
+    try { prepared = await prepareParkingReport(supabase, parking.value, context, { requireMap: true }); }
+    catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "駐車場所を確認できませんでした" }, { status: 409 }); }
+  }
   const { data, error } = await supabase.rpc("submit_report_day", {
     p_org: orgId, p_driver: user.driverId, p_date: reportDate, p_identity: body.driverIdentityId ?? null,
     p_items: items, p_expected: body.expectedRevision, p_key: body.clientKey,
@@ -46,12 +69,19 @@ export async function POST(req: NextRequest) {
   let parkingUnavailable = false;
   if (parking && parking.ok) {
     try {
-      const result = await saveParkingReport(supabase, parking.value, { orgId, driverId: user.driverId, reportDate });
+      const result = requireMapParking
+        ? await writeParkingReport(supabase, prepared)
+        : await saveParkingReport(supabase, parking.value, context);
       parkingSaved = result.saved;
       parkingPlaceName = result.snap?.placeName ?? null;
       parkingUnavailable = result.unavailable === true;
+      if (requireMapParking && !parkingSaved) throw new Error("駐車場所を記録できませんでした");
     } catch (e) {
       const message = e instanceof Error ? e.message : "駐車場所の保存に失敗しました";
+      if (requireMapParking) return NextResponse.json({
+        ok: false, reportSaved: true, parkingSaved: false, parkingError: message,
+        reportIds: savedReportIds, requestIds: savedRequestIds,
+      });
       return NextResponse.json(
         { error: `${message}。日報は保存されています。もう一度送信してください`, reportIds: savedReportIds, reportSaved: true },
         { status: 500 },

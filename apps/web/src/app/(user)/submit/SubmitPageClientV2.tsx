@@ -19,10 +19,10 @@ import { PostSubmitView, ReportSubmitWaitView, type SubmitScreen } from "@/lib/c
 import { LoginSetupPrompt } from "@/lib/components/LoginSetupPrompt";
 import { apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
-import { reportDateDefaultJST, reportDateStrToDate, dateToReportDateStr } from "@/lib/date";
+import { todayJST, reportDateDefaultJST, reportDateStrToDate, dateToReportDateStr } from "@/lib/date";
 import { evaluateMeter } from "./submitFormUtils";
 import { applyImageEntries } from "@repo/core/logic/reportImageEntries";
-import { EMPTY_PARKING_CHOICE, ParkingReportField, parkingChoiceError, type ParkingChoice } from "./ParkingReportField";
+import { ParkingReportField, parkingChoiceError, type ParkingChoice } from "./ParkingReportField";
 import ReportSourceImageField from "./ReportSourceImageField";
 import type { DriverIdentity, SubmitVehicle as Vehicle, UnitDef, ShiftForm, ValueMap, ParkingPlaceOption, ParkingReport } from "@repo/core/types";
 import { formatMonthDayJP } from "@repo/core/logic/calendar";
@@ -115,14 +115,18 @@ export default function SubmitPageClientV2() {
 
   // 車の置き場所（駐車申告）。使用車両を選んだときだけ回答を求める。
   // clientKey はフォーム1回分の識別子で、保存失敗→再送のときに同じ値を送って二重登録を防ぐ
-  const [parking, setParking] = useState<ParkingChoice>(EMPTY_PARKING_CHOICE);
+  const [parkingRecord, setParkingRecord] = useState<{ scope: string; choice: ParkingChoice; at: string } | null>(null);
+  const [parkingRetry, setParkingRetry] = useState<{
+    reportDate: string; driverIdentityId: string | null; items: ReturnType<typeof buildReportItems>;
+    expectedRevision: string; clientKey: string;
+  } | null>(null);
   const [parkingError, setParkingError] = useState<string | null>(null);
   const parkingKeyRef = useRef<string>(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now()));
-  const { data: parkingPlacesData, isInitialLoading: parkingPlacesLoading } = useApi<{ places: ParkingPlaceOption[] }>(
+  const { data: parkingPlacesData, error: parkingPlacesError, isInitialLoading: parkingPlacesLoading } = useApi<{ places: ParkingPlaceOption[] }>(
     "/api/reports/parking-places",
     { revalidateOnFocus: false },
   );
-  const parkingPlaces = parkingPlacesData?.places ?? [];
+  const parkingPlaces = parkingPlacesData?.places;
 
   // プロフィール（勤務区分）・車両（紐付け＋その他）
   // プロフィール/車両を SWR キャッシュ（遷移をまたいで保持＝再訪時の点滅をなくす）。
@@ -200,6 +204,25 @@ export default function SubmitPageClientV2() {
     reminder: { deadline: string; daysLeft: number; label: string } | null;
   }>("/api/me/shift-deadline-reminder");
   const deadlineReminder = reminderData?.reminder ?? null;
+
+  const parkingScope = reportFormDateStr + ":" + (vehicleId ?? "");
+  const confirmedParking = parkingRecord?.scope === parkingScope ? parkingRecord : null;
+  useEffect(() => {
+    setParkingRecord(previous => previous?.scope === parkingScope ? previous : null);
+    setParkingError(null);
+  }, [parkingScope]);
+  const parkingField = vehicleId && (shifts.length > 0 || parkingRetry) && (
+    <ParkingReportField key={parkingScope} places={parkingPlaces} loading={parkingPlacesLoading} lookupError={!!parkingPlacesError}
+      locatingAllowed={reportFormDateStr === todayJST()} choice={confirmedParking?.choice ?? null} disabled={submitting}
+      onChange={choice => {
+        const date = reportFormDateStr === todayJST() ? null : new Date(reportFormDateStr + "T00:00:00Z");
+        if (date && choice.nextDay) date.setUTCDate(date.getUTCDate() + 1);
+        const at = date ? date.toISOString().slice(0, 10) + "T" + choice.time + ":00+09:00" : new Date().toISOString();
+        setParkingRecord({ scope: parkingScope, choice, at });
+        setParkingError(null);
+      }}
+      error={parkingError} />
+  );
 
   function setVal(formKey: string, unitId: string, fieldKey: string, v: string) {
     setValues((prev) => ({
@@ -282,21 +305,22 @@ export default function SubmitPageClientV2() {
     }
 
     // 車の置き場所（車両を選んだときだけ必須）
-    const parkingProblem = vehicleId ? parkingChoiceError(parking) : null;
+    const parkingProblem = vehicleId ? parkingChoiceError(confirmedParking?.choice ?? null) : null;
     if (parkingProblem) {
       setParkingError(parkingProblem);
       setMessage({ kind: "err", text: parkingProblem });
       return;
     }
     setParkingError(null);
-    const parkingPayload: ParkingReport | null = vehicleId && parking.status
+    const parkingPayload: ParkingReport | null = vehicleId && confirmedParking
       ? {
           vehicleId,
-          status: parking.status,
-          placeId: parking.status === "parked" && !parking.other ? parking.placeId : null,
-          slotId: parking.status === "parked" && !parking.other ? parking.slotId : null,
-          placeName: parking.status === "parked" && parking.other ? parking.placeName.trim() : null,
-          note: parking.note.trim() || null,
+          status: "parked",
+          placeId: confirmedParking.choice.placeId,
+          slotId: confirmedParking.choice.slotId,
+          coords: confirmedParking.choice.pin,
+          at: confirmedParking.at,
+          note: confirmedParking.choice.note.trim() || null,
           clientKey: parkingKeyRef.current,
         }
       : null;
@@ -308,23 +332,27 @@ export default function SubmitPageClientV2() {
       const items = buildReportItems(shifts, values, vehicleId, meterNum).map(item => ({ ...item,
         request: requestedKeys.includes(reportFormKey(item.courseId, item.cycleNo)),
       }));
-
-      const submittedDate = dateToReportDateStr(reportDate);
-      await apiFetch("/api/reports/v2", {
+      // 駐車だけに失敗した場合、保存済みの日報を同じreceiptキー・同じ内容で呼ぶ。
+      const form = parkingRetry ?? {
+        reportDate: reportFormDateStr, driverIdentityId: selectedIdentityId, items,
+        expectedRevision: formRevision, clientKey: parkingKeyRef.current,
+      };
+      const result = await apiFetch<{ parkingSaved?: boolean; reportSaved?: boolean; parkingError?: string }>("/api/reports/v2", {
         method: "POST",
-        body: JSON.stringify({
-          reportDate: submittedDate,
-          driverIdentityId: selectedIdentityId,
-          items,
-          expectedRevision: formRevision,
-          clientKey: parkingKeyRef.current,
-          parking: parkingPayload,
-        }),
+        body: JSON.stringify({ ...form, parking: parkingPayload, parkingPolicy: "required_map" }),
       });
+      if (parkingPayload && result.parkingSaved !== true) {
+        if (result.reportSaved !== true) throw new Error("駐車場所の記録を確認できませんでした。もう一度送信してください");
+        setParkingRetry(form);
+        setMessage({ kind: "err", text: result.parkingError ?? "日報は保存済みです。駐車場所だけ再試行してください。" });
+        return;
+      }
+      setParkingRetry(null);
+      setParkingRecord(null);
       // 次の送信は別の申告として扱う（同じフォームでの再送だけ同じキー）
       parkingKeyRef.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now());
       setMessage({ kind: "ok", text: "日報を送信しました。" });
-      loadPostSubmit(submittedDate);
+      loadPostSubmit(form.reportDate);
     } catch (e) {
       setMessage({ kind: "err", text: e instanceof Error ? e.message : "送信に失敗しました" });
     } finally {
@@ -333,7 +361,7 @@ export default function SubmitPageClientV2() {
     }
   }
 
-  if (submitting || postSubmit?.state.status === "loading") {
+  if ((submitting && !parkingRetry) || postSubmit?.state.status === "loading") {
     return <ReportSubmitWaitView phase={submitting ? "submit" : "reward"} />;
   }
 
@@ -352,6 +380,18 @@ export default function SubmitPageClientV2() {
         }}
       />
     );
+  }
+
+  if (parkingRetry) {
+    return <div className="mx-auto max-w-md space-y-4 px-4 py-6">
+      <h1 className="font-semibold text-slate-900">駐車場所の記録が残っています</h1>
+      <p className="text-sm text-slate-700">日報は保存済みです。駐車場所だけ記録してください。</p>
+      {parkingField}
+      {message?.kind === "err" && <p role="alert" className="text-sm text-red-700">{message.text}</p>}
+      <button type="button" disabled={submitting} onClick={submit} className="min-h-12 w-full rounded-lg bg-slate-900 text-white disabled:opacity-50">
+        {submitting ? "記録中…" : "駐車場所を再試行"}
+      </button>
+    </div>;
   }
 
   if (loading) {
@@ -626,20 +666,7 @@ export default function SubmitPageClientV2() {
         />
       )}
 
-      {/* 車の置き場所（使用車両を選んだときだけ）。送信ボタンの手前に置く */}
-      {vehicleId && shifts.length > 0 && (
-        <ParkingReportField
-          places={parkingPlaces}
-          loading={parkingPlacesLoading}
-          vehicleId={vehicleId}
-          choice={parking}
-          onChange={(next) => {
-            setParking(next);
-            if (parkingError) setParkingError(null);
-          }}
-          error={parkingError}
-        />
-      )}
+      {parkingField}
 
       {shifts.some(s => s.existing?.requiresReview) && <p role="alert" className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">提出済みの内容に便の設定と異なる項目があります。運営に確認してください。</p>}
       {message && (

@@ -1,151 +1,106 @@
 "use client";
 
-// ============================================================
-// 日報の「車の置き場所」（駐車申告）。設計: docs/design/daily-report-parking-foundation.md
-// 使用車両を選んだときだけ出す。登録車庫（区画があれば区画も）か「別の場所」を選ぶか、
-// 「まだ使用中」「次の人に渡した」「あとで記録」を選ぶ。いつもの区画がある車庫は先頭に出すが、
-// 停めた場所として勝手に確定しない。
-// ============================================================
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faWarehouse, faSquareParking, faLocationDot, faTruckFast, faHandshake, faClock } from "@fortawesome/free-solid-svg-icons";
-import type { ParkingPlaceOption, ParkingReportStatus } from "@repo/core/types";
+import { faLocationDot } from "@fortawesome/free-solid-svg-icons";
+import type { ParkingPlaceOption } from "@repo/core/types";
+import { EditorModal } from "@/lib/components/EditorModal";
+import ReportParkingMap from "@/lib/map/ReportParkingMap";
+import { getParkingFix, usableParkingFix, validParkingPoint, type DeviceFix, type MapPoint } from "@/lib/map/reportParkingLocation";
+import { snapParkingCoords } from "@/lib/map/parkingSnap";
 
-export type ParkingChoice = {
-  /** null = 未回答 */
-  status: ParkingReportStatus | null;
-  placeId: string | null;
-  slotId: string | null;
-  /** 「別の場所」を選んでいるか（placeId と排他） */
-  other: boolean;
-  placeName: string;
-  note: string;
-};
+export type ParkingChoice = { placeId: string | null; slotId: string | null; pin: MapPoint | null; note: string; time: string; nextDay: boolean };
+export const EMPTY_PARKING_CHOICE: ParkingChoice = { placeId: null, slotId: null, pin: null, note: "", time: "", nextDay: false };
+const EMPTY_PLACES: ParkingPlaceOption[] = [];
+const buttonClass = "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-600";
+export const parkingChoiceError = (choice: ParkingChoice | null) =>
+  choice && (choice.placeId || (choice.pin && validParkingPoint(choice.pin))) ? null : "車を停めた場所を地図で確認してください";
 
-export const EMPTY_PARKING_CHOICE: ParkingChoice = { status: null, placeId: null, slotId: null, other: false, placeName: "", note: "" };
-
-/** 送信できる状態か。parked は場所（車庫 or 名前）が要る */
-export function parkingChoiceError(choice: ParkingChoice): string | null {
-  if (choice.status === null) return "車の置き場所を選んでください";
-  if (choice.status !== "parked") return null;
-  if (choice.other) return choice.placeName.trim() ? null : "場所の名前を入れてください";
-  return choice.placeId ? null : "停めた車庫を選んでください";
+function ParkingSheet({ places, loading, lookupError, locatingAllowed, value, onConfirm, onClose }: {
+  places: ParkingPlaceOption[]; loading: boolean; lookupError: boolean; locatingAllowed: boolean; value: ParkingChoice;
+  onConfirm: (choice: ParkingChoice) => void; onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [fix, setFix] = useState<DeviceFix | null>(null);
+  const [locating, setLocating] = useState(locatingAllowed);
+  const interacted = useRef(false);
+  useEffect(() => {
+    if (!locatingAllowed) return;
+    let active = true;
+    void getParkingFix().then(f => { if (active && !interacted.current && usableParkingFix(f)) setFix(f); }).catch(() => {}).finally(() => { if (active) setLocating(false); });
+    return () => { active = false; };
+  }, [locatingAllowed]);
+  const recommendation = fix ? snapParkingCoords(fix, places.filter(validParkingPoint)) : null;
+  const suggested = places.find(p => p.id === recommendation?.placeId);
+  const chosen = places.find(p => p.id === draft.placeId);
+  const center = useMemo(() => {
+    const oldPlace = places.find(p => p.id === value.placeId);
+    return value.pin ?? (oldPlace && validParkingPoint(oldPlace) ? oldPlace : fix) ?? places.find(validParkingPoint) ?? null;
+  }, [fix, places, value.pin, value.placeId]);
+  const confirmable = (!!chosen || !!(draft.pin && validParkingPoint(draft.pin))) && (locatingAllowed || /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time));
+  const choosePlace = (id: string) => { interacted.current = true; setDraft(x => ({ ...x, placeId: id, slotId: x.placeId === id ? x.slotId : null, pin: null })); };
+  return <EditorModal title="車を停めた場所" variant="driver" trapFocus onClose={onClose}
+    footer={<button type="button" disabled={!confirmable}
+      className="min-h-12 w-full rounded-lg bg-slate-900 px-3 font-semibold text-white disabled:opacity-40"
+      onClick={() => { if (confirmable) onConfirm(draft); }}>この場所で確定</button>}>
+    <div className="space-y-3">
+      <ReportParkingMap center={center} pin={draft.pin} places={places} onPlace={choosePlace}
+        onPin={pin => { interacted.current = true; if (validParkingPoint(pin)) setDraft(x => ({ ...x, placeId: null, slotId: null, pin })); }} />
+      <p className="text-sm text-slate-600" role="status">{!locatingAllowed ? "過去の日報です。実際に停めた場所を選んでください。" :
+        locating ? "近くの駐車場所を確認中…" : !fix ? "現在地を確認できません。地図か下の一覧で停めた場所を選んでください。" :
+        !suggested ? "近くの登録場所を特定できません。地図で停めた場所にピンを置けます。" : "近くの登録場所が見つかりました。"}</p>
+      {suggested && <button type="button" className={`w-full rounded-xl border border-amber-300 bg-amber-50 px-3 py-3 text-left text-sm font-semibold text-slate-900 ${chosen?.id === suggested.id ? "ring-2 ring-amber-600" : ""}`}
+        aria-pressed={chosen?.id === suggested.id} onClick={() => choosePlace(suggested.id)}>
+        <span className="block text-xs text-amber-800">現在地からの候補</span>{suggested.name}
+      </button>}
+      {loading && <p className="text-xs text-slate-500">登録場所を読み込み中…</p>}
+      {lookupError && <p role="status" className="text-sm text-amber-800">登録場所を読み込めません。地図にピンを置くか、もう一度開いてください。</p>}
+      {places.some(p => p.id !== suggested?.id) && <div className="flex flex-wrap gap-2" aria-label="登録場所の一覧">
+        {places.filter(p => p.id !== suggested?.id).map(place =>
+          <button key={place.id} type="button" className={`${buttonClass} ${chosen?.id === place.id ? "ring-2 ring-amber-600" : ""}`}
+            aria-pressed={chosen?.id === place.id} onClick={() => choosePlace(place.id)}>{place.name}</button>)}
+      </div>}
+      {chosen?.slots.length ? <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-slate-600">区画（任意）</span>
+        {chosen.slots.map(slot => <button key={slot.id} type="button" aria-pressed={draft.slotId === slot.id}
+          className={`${buttonClass} ${draft.slotId === slot.id ? "ring-2 ring-amber-600" : ""}`}
+          onClick={() => setDraft(x => ({ ...x, slotId: x.slotId === slot.id ? null : slot.id }))}>{slot.label}</button>)}
+      </div> : null}
+      <p className="text-sm font-semibold text-slate-900" aria-live="polite">{chosen ? `選択中：${chosen.name}` : draft.pin ? "選択中：地図のピン" : "場所がまだ選ばれていません"}</p>
+      {!locatingAllowed && <div className="grid grid-cols-2 gap-2 text-sm font-medium text-slate-800">
+        <label className="space-y-1">
+          <span>実際に停めた日</span>
+          <select value={draft.nextDay ? "next" : "same"} onChange={e => setDraft(x => ({ ...x, nextDay: e.target.value === "next" }))}
+            className="block min-h-11 w-full rounded-lg border border-slate-300 px-2">
+            <option value="same">日報の日</option><option value="next">日報の翌日</option>
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span>実際に停めた時刻（必須）</span>
+          <input type="time" value={draft.time} onChange={e => setDraft(x => ({ ...x, time: e.target.value }))}
+            className="block min-h-11 w-full rounded-lg border border-slate-300 px-2" />
+        </label>
+      </div>}
+      <input type="text" className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm" aria-label="鍵の場所・目印（任意）"
+        placeholder="鍵の場所・目印（任意）" value={draft.note} maxLength={200} onChange={e => setDraft(x => ({ ...x, note: e.target.value }))} />
+    </div>
+  </EditorModal>;
 }
 
-const chip = (active: boolean) =>
-  `inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-sm font-medium transition-colors ${
-    active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
-  }`;
-
-export function ParkingReportField({
-  places,
-  loading,
-  vehicleId,
-  choice,
-  onChange,
-  error,
-}: {
-  places: ParkingPlaceOption[];
-  loading: boolean;
-  vehicleId: string;
-  choice: ParkingChoice;
-  onChange: (next: ParkingChoice) => void;
-  error: string | null;
+export function ParkingReportField({ places = EMPTY_PLACES, loading, lookupError = false, locatingAllowed, choice, onChange, error, disabled }: {
+  places?: ParkingPlaceOption[]; loading: boolean; lookupError?: boolean; locatingAllowed: boolean;
+  choice: ParkingChoice | null; onChange: (next: ParkingChoice) => void; error: string | null; disabled?: boolean;
 }) {
-  // いつもの区画（parking_slots.vehicle_id）がある車庫を先頭に出す
-  const usualPlaceId = places.find((p) => p.slots.some((s) => s.vehicleId === vehicleId))?.id ?? null;
-  const ordered = usualPlaceId ? [...places].sort((a, b) => (a.id === usualPlaceId ? -1 : b.id === usualPlaceId ? 1 : 0)) : places;
-  const selectedPlace = choice.placeId ? places.find((p) => p.id === choice.placeId) ?? null : null;
-
-  const choosePlace = (placeId: string) => {
-    const place = places.find((p) => p.id === placeId);
-    const usualSlot = place?.slots.find((s) => s.vehicleId === vehicleId) ?? null;
-    onChange({ ...choice, status: "parked", placeId, slotId: usualSlot?.id ?? null, other: false });
-  };
-  const chooseOther = () => onChange({ ...choice, status: "parked", placeId: null, slotId: null, other: true });
-  const chooseStatus = (status: Exclude<ParkingReportStatus, "parked">) =>
-    onChange({ ...choice, status: choice.status === status ? null : status, placeId: null, slotId: null, other: false });
-
-  return (
-    <div>
-      <label className="block text-sm font-medium text-slate-700 mb-2">車の置き場所</label>
-      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-        <div className="flex flex-wrap gap-2">
-          {loading && places.length === 0 && <span className="text-xs text-slate-400">車庫を読み込み中…</span>}
-          {ordered.map((place) => {
-            const active = choice.status === "parked" && choice.placeId === place.id;
-            const usual = place.id === usualPlaceId;
-            return (
-              <button key={place.id} type="button" className={chip(active)} onClick={() => choosePlace(place.id)} aria-pressed={active}>
-                <FontAwesomeIcon icon={place.icon === "parking" ? faSquareParking : faWarehouse} className="h-3.5 w-3.5" />
-                {place.name}
-                {usual && <span className={`rounded-full px-1.5 py-px text-[10px] font-bold ${active ? "bg-white/20 text-white" : "bg-amber-100 text-amber-800"}`}>いつもの</span>}
-              </button>
-            );
-          })}
-          <button type="button" className={chip(choice.status === "parked" && choice.other)} onClick={chooseOther} aria-pressed={choice.status === "parked" && choice.other}>
-            <FontAwesomeIcon icon={faLocationDot} className="h-3.5 w-3.5" />
-            別の場所
-          </button>
-        </div>
-
-        {selectedPlace && selectedPlace.slots.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-slate-500">区画</span>
-            {selectedPlace.slots.map((slot) => {
-              const active = choice.slotId === slot.id;
-              return (
-                <button
-                  key={slot.id}
-                  type="button"
-                  aria-pressed={active}
-                  className={`rounded-lg border px-2.5 py-1.5 text-sm tabular-nums ${active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"}`}
-                  onClick={() => onChange({ ...choice, slotId: active ? null : slot.id })}
-                >
-                  {slot.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {choice.status === "parked" && choice.other && (
-          <input
-            type="text"
-            value={choice.placeName}
-            maxLength={80}
-            placeholder="場所の名前（例: 駅前コインパーキング）"
-            onChange={(e) => onChange({ ...choice, placeName: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-          />
-        )}
-
-        {choice.status === "parked" && (
-          <input
-            type="text"
-            value={choice.note}
-            maxLength={200}
-            placeholder="鍵の場所・目印（任意）"
-            onChange={(e) => onChange({ ...choice, note: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-          />
-        )}
-
-        <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-          <button type="button" className={chip(choice.status === "in_use")} onClick={() => chooseStatus("in_use")} aria-pressed={choice.status === "in_use"}>
-            <FontAwesomeIcon icon={faTruckFast} className="h-3.5 w-3.5" />
-            まだ使用中
-          </button>
-          <button type="button" className={chip(choice.status === "handed_over")} onClick={() => chooseStatus("handed_over")} aria-pressed={choice.status === "handed_over"}>
-            <FontAwesomeIcon icon={faHandshake} className="h-3.5 w-3.5" />
-            次の人に渡した
-          </button>
-          <button type="button" className={chip(choice.status === "later")} onClick={() => chooseStatus("later")} aria-pressed={choice.status === "later"}>
-            <FontAwesomeIcon icon={faClock} className="h-3.5 w-3.5" />
-            あとで記録
-          </button>
-        </div>
-        {error && <p className="text-xs text-red-500">！{error}</p>}
-      </div>
-    </div>
-  );
+  const [open, setOpen] = useState(false);
+  const place = places.find(p => p.id === choice?.placeId);
+  const slot = place?.slots.find(s => s.id === choice?.slotId);
+  const label = place ? place.name + (slot ? `（${slot.label}）` : "") : choice?.pin ? "地図で選んだ場所" : choice?.placeId ? "登録済みの場所" : null;
+  return <section className="space-y-2" aria-label="車の置き場所">
+    <h2 className="text-sm font-medium text-slate-700">車の置き場所 <span className="text-red-600">*</span></h2>
+    <button type="button" disabled={disabled} className="flex min-h-12 w-full items-center gap-2 rounded-xl border border-amber-400 bg-amber-50 px-3 text-left text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-50"
+      onClick={() => setOpen(true)}><FontAwesomeIcon icon={faLocationDot} className="h-4 w-4" />{label ? `${label} · 地図で変更` : "地図で駐車場所を確認"}</button>
+    {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    {open && <ParkingSheet places={places} loading={loading} lookupError={lookupError} locatingAllowed={locatingAllowed}
+      value={choice ?? EMPTY_PARKING_CHOICE} onClose={() => setOpen(false)} onConfirm={value => { onChange(value); setOpen(false); }} />}
+  </section>;
 }

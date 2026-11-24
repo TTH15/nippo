@@ -54,6 +54,11 @@ export const submitFixture: PreviewFixture<State> = {
     "course-add": { label: "担当コースを追加", description: "担当しているC2と別コースだけ選択できる" },
     "no-course-options": { label: "追加候補なし", description: "当日シフトは残り、追加ボタンは出ない" },
     normal: { label: "通常", description: "車庫3件（豊中は区画あり・veh-1 は A-1 がいつもの）" },
+    "parking-near": { label: "駐車・近くに登録場所", description: "架空の測位から登録車庫を提案" },
+    "parking-far": { label: "駐車・近くに登録場所なし", description: "架空の地図からピンを選ぶ" },
+    "parking-denied": { label: "駐車・位置を取得できない", description: "許可なしでも候補またはピンを選ぶ" },
+    "parking-map-error": { label: "駐車・地図エラー", description: "地図なしで登録場所から選ぶ" },
+    "parking-retry": { label: "駐車だけ再試行", description: "初回のみ駐車保存エラー" },
     "no-places": { label: "車庫なし", description: "登録車庫が無い会社。別の場所と状況だけ選べる" },
     "sms-only": { label: "かんたんログイン未設定", description: "SMS確認済み。本人確認後にかんたんログインを設定する" },
     complete: { label: "設定済み", description: "SMS・かんたんログインともに完了し、案内は表示しない" },
@@ -64,7 +69,7 @@ export const submitFixture: PreviewFixture<State> = {
     "no-image-template": { label: "様式なし", description: "画像の様式が未登録。画像は残せるが件数は手入力" },
   },
   createState: ({ scenario }) => ({ places: scenario === "no-places" ? [] : PLACES, submissions: [],
-    phoneVerified: ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario), hasPasskey: ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario),
+    phoneVerified: scenario.startsWith("parking-") || ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario), hasPasskey: scenario.startsWith("parking-") || ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario),
     recent: false, smsSent: false, challenge: null, attempts: 0, statusFailures: scenario === "setup-error" ? 1 : 0,
     sourceImages: [], readings: [], imageTemplates: scenario !== "no-image-template", rewardFetchFailures: scenario === "post-error" ? 1 : 0 }),
   onReset: () => resetReportFlow(),
@@ -150,6 +155,9 @@ export const submitFixture: PreviewFixture<State> = {
     }
     if (path === "/api/reports/v2" && method === "POST") {
       state.submissions.push(body);
+      if (scenario === "parking-retry" && state.submissions.length === 1 && body.parking) {
+        return { ok: false, reportSaved: true, parkingSaved: false, parkingError: "駐車場所を記録できませんでした" };
+      }
       console.info("preview submit", JSON.stringify(body));
       return { ok: true, reportIds: ["report-1"], parkingSaved: (body.parking as { status?: string } | null)?.status === "parked" };
     }
