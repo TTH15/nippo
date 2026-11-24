@@ -25,18 +25,21 @@ export function ParkingLocationForm({ places = EMPTY_PLACES, loading, lookupErro
   const [fix, setFix] = useState<DeviceFix | null>(null);
   const mode = parkingLocationMode();
   const shouldLocate = locatingAllowed && !value.placeId && !value.pin;
-  const [locating, setLocating] = useState(shouldLocate && mode === "automatic");
+  const [locating, setLocating] = useState(shouldLocate);
   const [attempted, setAttempted] = useState(false);
   const [permission, setPermission] = useState<PermissionState | null>(null);
   const interacted = useRef(false);
   const attemptRef = useRef(0);
-  const locate = useCallback(async () => {
+  const firstFix = useRef<Promise<DeviceFix | null> | null>(null);
+  const locate = useCallback(async (initial = false) => {
     if (!shouldLocate) return;
     const attempt = ++attemptRef.current;
     setLocating(true);
     setAttempted(true);
     try {
-      const result = await getParkingFix();
+      // Development/preview StrictMode can re-run the effect. Reuse the one browser request.
+      const request = initial ? (firstFix.current ??= getParkingFix()) : getParkingFix();
+      const result = await request;
       if (attempt !== attemptRef.current || interacted.current) return;
       if (usableParkingFix(result)) { setFix(result); setPermission("granted"); }
       else {
@@ -50,9 +53,9 @@ export function ParkingLocationForm({ places = EMPTY_PLACES, loading, lookupErro
     }
   }, [shouldLocate]);
   useEffect(() => {
-    if (shouldLocate && mode === "automatic") void locate();
+    if (shouldLocate) void locate(true);
     return () => { ++attemptRef.current; };
-  }, [locate, mode, shouldLocate]);
+  }, [locate, shouldLocate]);
   const recommendation = fix ? snapParkingCoords(fix, places.filter(validParkingPoint)) : null;
   const suggested = places.find(p => p.id === recommendation?.placeId);
   const chosen = places.find(p => p.id === draft.placeId);
@@ -84,9 +87,6 @@ export function ParkingLocationForm({ places = EMPTY_PLACES, loading, lookupErro
       <ReportParkingMap center={center} pin={draft.pin} places={places} selectedPlaceId={draft.placeId} onPlace={choosePlace}
         onPin={pin => { interacted.current = true; if (validParkingPoint(pin)) setDraft(x => ({ ...x, placeId: null, slotId: null, pin })); }} />
       {locating && <span className="sr-only" role="status">現在地を確認中</span>}
-      {mode === "permission_demo" && shouldLocate && !attempted && !fix && !chosen && !draft.pin && (
-        <button type="button" className={`${buttonClass} border-slate-300 bg-white`} onClick={() => void locate()}>位置情報を許可</button>
-      )}
       {shouldLocate && attempted && !locating && !fix && !chosen && !draft.pin && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
           <span role="status">{permission === "denied" ? "ブラウザの設定で位置情報を許可してください。" : "現在地を確認できません。"}</span>
@@ -122,6 +122,6 @@ export function ParkingLocationForm({ places = EMPTY_PLACES, loading, lookupErro
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <button type="button" disabled={!confirmable}
         className="min-h-12 w-full rounded-lg bg-slate-900 px-3 font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600"
-        onClick={() => { if (confirmable) onConfirm(draft); }}>この場所を記録</button>
+        onClick={() => { if (confirmable) onConfirm(draft); }}>ここに返却</button>
   </div>;
 }

@@ -13,7 +13,7 @@ export const getParkingFix = async (): Promise<DeviceFix | null> => {
   if (scenario() === "parking-denied" || scenario() === "parking-map-error") return null;
   if (scenario() === "parking-permission") {
     if (!permissionDemo() || !navigator.geolocation) return null;
-    // The human opts in from the demo button. Discard the live browser result;
+    // The browser prompts for consent as the parking view opens. Discard the live browser result;
     // neither the Mapbox renderer nor the mock application receives the coordinates.
     const granted = await new Promise<boolean>(resolve =>
       navigator.geolocation.getCurrentPosition(() => resolve(true), () => resolve(false), { timeout: 8000, maximumAge: 0 }));

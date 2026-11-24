@@ -71,7 +71,7 @@ export const submitFixture: PreviewFixture<State> = {
     "no-course-options": { label: "追加候補なし", description: "当日シフトは残り、追加ボタンは出ない" },
     normal: { label: "通常", description: "車庫3件（豊中は区画あり・veh-1 は A-1 がいつもの）" },
     "parking-monthly": { label: "月額リース・駐車画面なし", description: "日報保存後は待機バーから完了へ" },
-    "parking-permission": { label: "駐車・位置情報の許可", description: "端末の許可のみ確認。地図・候補には架空地点を使用" },
+    "parking-permission": { label: "駐車・位置情報の許可", description: "駐車画面を開いた時にブラウザの許可を確認。地図・候補は架空地点" },
     "parking-near": { label: "駐車・近くに登録場所", description: "架空の測位から登録車庫を提案" },
     "parking-far": { label: "駐車・近くに登録場所なし", description: "架空の地図からピンを選ぶ" },
     "parking-denied": { label: "駐車・位置を取得できない", description: "許可なしでも候補またはピンを選ぶ" },
