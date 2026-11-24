@@ -15,7 +15,7 @@ vi.mock("@/lib/components/VehiclePlate", () => ({
 }));
 import ShiftsPage from "./page";
 import { ShiftWorkspaceContext } from "@/lib/shiftMemo/workspace";
-import { resetPreviewShifts, setPreviewDuplicateVehicleScenario, setPreviewLeaseScenario } from "../../../../../../../../scripts/previews/shifts-services";
+import { resetPreviewShifts, setPreviewDuplicateVehicleScenario, setPreviewLeaseScenario, setPreviewMixedVehicleScenario } from "../../../../../../../../scripts/previews/shifts-services";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); resetPreviewShifts(); vi.setSystemTime(new Date("2026-08-31T12:00:00+09:00")); Element.prototype.scrollIntoView = vi.fn(); });
@@ -86,6 +86,19 @@ describe("本番シフトページの表示操作", () => {
     setPreviewDuplicateVehicleScenario(false);
     await waitFor(() => expect(table.querySelectorAll("[data-duplicate-vehicle]")).toHaveLength(0));
     expect(table.querySelectorAll('[data-vehicle-balance="1"]').length).toBeGreaterThan(0);
+  });
+
+  it("同日の別コースの車両と未設定を隠さず、代表車両をコピーしない", async () => {
+    setPreviewMixedVehicleScenario();
+    render(<ShiftsPage />);
+    const table = await screen.findByRole("table", { name: "ドライバー別シフト表" });
+    const details = within(table).getByText("コース別の車両").parentElement!;
+    expect(details).toHaveTextContent("大阪 480 り 1201");
+    expect(details).toHaveTextContent("大阪 480 り 3269");
+    expect(details).toHaveTextContent("車両未設定");
+    expect(details.querySelector('[draggable="true"]')).toBeNull();
+    const dayRow = details.closest("tr")!;
+    expect(within(dayRow).getAllByText("＋").length).toBeGreaterThan(0);
   });
 
   it("旧密度設定を引き継ぎ、表示パネルで車両・時刻を切り替える", async () => {

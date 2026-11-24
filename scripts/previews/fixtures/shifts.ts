@@ -137,6 +137,7 @@ function readinessResponse(state: ShiftsFixtureState, scenario: string) {
 export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
   id: "shifts", title: "シフト・シフトメモ", pathname: "/admin/shifts",
   scenarios: {
+    "vehicle-differences": { label: "コース別の車両", description: "異なる車両・他社車両・未設定が同じ日に混在" },
     "autosave-slow": { label: "シフト保存中", description: "8秒待つ保存でツールバーと状態表示を確認" },
     "settings-loading": { label: "設定だけ読み込み中", description: "シフト提出の設定を開く" },
     "course-add": { label: "日報の追加反映", description: "承認前後の本人シフト" },
@@ -236,7 +237,13 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
           const vehicle = state.vehicles.length
             ? state.vehicles[(date.getUTCDate() + lanes.indexOf(lane)) % state.vehicles.length]
             : null;
-          state.shifts.push({ id: `${day}-${lane.id}`, shift_date: day, course_id: lane.routeId, cycle_no: cycle, slot: 1, driver_id: assignedDriverId, vehicle_id: vehicle?.id ?? null });
+          const differences = scenario === "vehicle-differences";
+          state.shifts.push({
+            id: `${day}-${lane.id}`, shift_date: day, course_id: lane.routeId, cycle_no: cycle, slot: 1,
+            driver_id: differences ? state.drivers[2].id : assignedDriverId,
+            vehicle_id: differences ? cycle === 1 ? state.vehicles[0].id : null : vehicle?.id ?? null,
+            ...(differences && cycle === 2 ? { uses_external_vehicle: true } : {}),
+          });
         }
       }
       if (scenario === "unmapped") assignments[`${lanes[0].id}|${start}`] = [{ placementId: "extra", personKey: "custom:応援", name: "応援" }];

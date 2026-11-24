@@ -23,6 +23,7 @@ let leaseScenario: "normal" | "empty" | "error" = "normal";
 let firstDriverDaily = false;
 let handoffScenario = false;
 let duplicateVehicleScenario = false;
+let mixedVehicleScenario = false;
 const leases: ShiftLease[] = drivers.flatMap((driver, i) => i % 3 === 2 ? [] : [{
   id: `lease-${i}`, driver_id: driver.id, mode: i % 3 === 0 ? "MONTHLY" : "DAILY", valid_from: "2020-01-01", valid_to: null,
 }]);
@@ -30,9 +31,10 @@ const leases: ShiftLease[] = drivers.flatMap((driver, i) => i % 3 === 2 ? [] : [
 leases[0].valid_from = "2026-09-01";
 leases.push({ id: "lease-past", driver_id: drivers[0].id, mode: "DAILY", valid_from: "2020-01-01", valid_to: "2026-08-31" });
 export function setPreviewLeaseScenario(value: typeof leaseScenario) { leaseScenario = value; notify(); }
-export function resetPreviewShifts() { periodData.clear(); leaseScenario = "normal"; firstDriverDaily = false; handoffScenario = false; duplicateVehicleScenario = false; failNext = false; notify(); }
+export function resetPreviewShifts() { periodData.clear(); leaseScenario = "normal"; firstDriverDaily = false; handoffScenario = false; duplicateVehicleScenario = false; mixedVehicleScenario = false; failNext = false; notify(); }
 /** 2人目のドライバーに1人目と同じ車両を割り当てる（重複割り当ての赤枠と車両過不足の確認用） */
 export function setPreviewDuplicateVehicleScenario(value: boolean) { duplicateVehicleScenario = value; periodData.clear(); notify(); }
+export function setPreviewMixedVehicleScenario() { mixedVehicleScenario = true; periodData.clear(); notify(); }
 function applyHandoffScenario(data: { shifts: MockShift[] }, start: string, end: string) {
   for (const use of sampleUses.filter(use => use.date >= start && use.date <= end)) {
     data.shifts = data.shifts.filter(shift => !(shift.shift_date === use.date && shift.driver_id === use.driverId));
@@ -68,6 +70,13 @@ function dataFor(key: string) {
           const vehicle = duplicateVehicleScenario && i === 1 ? vehicles[0] : vehicles[i];
           shifts.push({ id: `${date}-${i}`, shift_date: date, course_id: courses[i % 3].id, cycle_no: 0, slot: Math.floor(i / 3) + 1, driver_id: driver.id, vehicle_id: vehicle.id, vehicles: vehicle });
         });
+      }
+      if (mixedVehicleScenario) {
+        const date = shifts.find((item) => item.driver_id === drivers[0].id)!.shift_date;
+        for (const [courseIndex, vehicle] of [[1, vehicles[4]], [2, null]] as const) {
+          const row = shifts.find((item) => item.shift_date === date && item.course_id === courses[courseIndex].id);
+          if (row) Object.assign(row, { driver_id: drivers[0].id, vehicle_id: vehicle?.id ?? null, vehicles: vehicle });
+        }
       }
       // 希望休（全休）を数件。シフトメモの「この日は休み希望」の印を確認するために入れる
       const offBase = `${start.slice(0, 8)}`;

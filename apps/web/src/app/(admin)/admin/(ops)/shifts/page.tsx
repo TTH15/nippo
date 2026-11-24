@@ -272,7 +272,7 @@ function VehicleOptionList({
   onSelectExternal,
   disabled,
 }: {
-  valueId: string | null;
+  valueId: string | null | undefined;
   /** 他社車両を利用フラグ */
   isExternal?: boolean;
   linkedPlates: VehiclePlateData[];
@@ -1202,6 +1202,56 @@ export default function ShiftsPage() {
     }
     return out;
   };
+
+
+  // 表示では割当行ごとの値を使う。既存の日単位の保存・配車集計は変更しない。
+  const vehicleRows = useMemo(() => new Map(shifts.map((row) =>
+    [getCellKey(row.shift_date, row.course_id, row.slot, row.cycle_no ?? 0), row] as const,
+  )), [shifts]);
+  const placementVehicle = (
+    date: string,
+    driverId: string,
+    placement: { courseId: string; cycleNo: number; slot: number },
+  ) => {
+    const dayKey = driverDayVehicleKey(date, driverId);
+    const saved = vehicleRows.get(getCellKey(date, placement.courseId, placement.slot, placement.cycleNo));
+    // A newly assigned driver must not inherit the previous occupant's stored vehicle.
+    const row = saved?.driver_id === driverId ? saved : undefined;
+    const id = localVehicleByDriverDay.has(dayKey) ? localVehicleByDriverDay.get(dayKey) ?? null : row?.vehicle_id ?? null;
+    const external = localExternalByDriverDay.has(dayKey) ? localExternalByDriverDay.get(dayKey) === true : row?.uses_external_vehicle === true;
+    const plate = id ? fleetById.get(id) ?? (row?.vehicle_id === id ? normalizeShiftVehiclesEmbed(row).vehicles : null) ?? { id } : null;
+    return { id, external, plate };
+  };
+  const driverDayVehicles = (
+    date: string,
+    driverId: string,
+    placements: ReturnType<typeof findDriverPlacementsOnDate>,
+  ) => {
+    const values = placements.map((placement) => ({ ...placement, ...placementVehicle(date, driverId, placement) }));
+    const first = values[0];
+    const mixed = values.some((value) => value.id !== first?.id || value.external !== first?.external);
+    return { first, mixed, values };
+  };
+  const renderVehicleDifferences = (values: ReturnType<typeof driverDayVehicles>["values"]) => (
+    <span className="grid w-full min-w-0 gap-1 text-[10px] leading-tight" data-shift-vehicle-differences="">
+      <span className="font-semibold text-amber-800">コース別の車両</span>
+      {values.map(({ courseId, cycleNo, slot, plate, external }) => {
+        const course = courses.find((item) => item.id === courseId);
+        const sameCycle = values.filter((item) => item.courseId === courseId && item.cycleNo === cycleNo).length > 1;
+        const label = course ? [courseShiftLabel(course), cycleNo ? courseCycleBadge(course, cycleNo) : "", sameCycle ? `枠${slot}` : ""].filter(Boolean).join(" ") : "コース";
+        const plateLabel = plate ? formatPlateOneLine(plate) : null;
+        return (
+          <span key={getCellKey("", courseId, slot, cycleNo)} className="block break-words rounded bg-slate-100 px-1 py-0.5 text-slate-700">
+            <span className="block">{label}</span>
+            <span className="block">
+              {plateLabel === "—" ? "ナンバー未登録" : plateLabel ?? (external ? "他社車両" : "車両未設定")}
+              {plate && external ? "・他社車両の設定あり" : ""}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
 
   /** 車両など「1日1台」前提のロジック用の代表 placement（先頭コース） */
   const findDriverPlacementOnDate = (
@@ -2181,29 +2231,15 @@ export default function ShiftsPage() {
           .map((placement) => ({ placement, course: courses.find((course) => course.id === placement.courseId) }))
           .filter((item): item is { placement: typeof placements[number]; course: Course } => Boolean(item.course))
           .sort((a, b) => (a.course.sort_order ?? 0) - (b.course.sort_order ?? 0) || a.placement.cycleNo - b.placement.cycleNo);
-        const vehicleId = getCurrentVehicleForDriverOnDate(date, driver.id);
-        // フリート未取得の車両は shifts のネスト（vehicles）へフォールバックし、必ず何かを出す
-        const plate: VehiclePlateData | null = (() => {
-          if (!vehicleId) return null;
-          const fromFleet = fleetById.get(vehicleId);
-          if (fromFleet) return fromFleet;
-          const p0 = placements[0];
-          const row = p0
-            ? shifts.find(
-                (s) => s.shift_date === date && s.course_id === p0.courseId && (s.cycle_no ?? 0) === p0.cycleNo && s.slot === p0.slot,
-              )
-            : null;
-          const embedded =
-            row?.vehicle_id === vehicleId ? normalizeShiftVehiclesEmbed(row).vehicles : null;
-          return embedded ?? { id: vehicleId };
-        })();
+        const vehicles = driverDayVehicles(date, driver.id, placements);
         return {
           id: driver.id,
           driver,
           placements,
           assignedCourses,
-          plate,
-          isExternal: getCurrentExternalForDriverOnDate(date, driver.id),
+          plate: vehicles.mixed ? null : vehicles.first?.plate ?? null,
+          isExternal: vehicles.first?.external ?? false,
+          mixedVehicles: vehicles.mixed ? vehicles.values : null,
           off: isDriverOffDay(driver.id, date),
         };
       });
@@ -2249,7 +2285,7 @@ export default function ShiftsPage() {
         ) : (
           dayGroups.map(group => <section key={group.mode ?? "all"} data-export-section className="divide-y divide-slate-100">
           {group.mode && <h2 className="bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600">{SHIFT_LEASE_NAMES[group.mode]}<span data-export-omit className="ml-2 font-normal">{group.drivers.length}人</span></h2>}
-          {group.drivers.map(({ driver, placements, assignedCourses, plate, isExternal, off }) => {
+          {group.drivers.map(({ driver, placements, assignedCourses, plate, isExternal, mixedVehicles, off }) => {
             const hasAny = placements.length > 0;
             const correctionState = correctionStateFor(date, driver.id);
             const offOnly = off && !hasAny; // 割当があるのに希望休表示で隠さない（競合を見せる）
@@ -2343,7 +2379,7 @@ export default function ShiftsPage() {
                     data-mobile-export-plate-kana={plate?.number_hiragana ?? "わ"}
                     data-mobile-export-plate-number={plate?.number_numeric ?? ""}
                   >
-                    {plate ? (
+                    {mixedVehicles ? renderVehicleDifferences(mixedVehicles) : plate ? (
                       // w-full が無いと flex アイテムとして幅が決まらず（内部が w-full のため）
                       // プレートが潰れて見えなくなる
                       <DuplicateVehicleFrame active={isDuplicateVehicle(date, plate.id)} title={DUPLICATE_VEHICLE_TITLE}>
@@ -2356,7 +2392,7 @@ export default function ShiftsPage() {
                     ) : isExternal ? (
                       <span className="text-[11px] font-semibold text-amber-600">他社車両</span>
                     ) : (
-                      <span className="text-[11px] text-slate-400">車両なし</span>
+                      <span className="text-[11px] text-slate-400">車両未設定</span>
                     )}
                     {/* この予定なら、この日に交換の距離へ届く見込み。
                         事実（残りが少ない＝塗りつぶしの丸）と混ざらないよう、破線の輪郭にする */}
@@ -2974,15 +3010,13 @@ export default function ShiftsPage() {
                                 >
                                   {assigned.map((a) => {
                                     const driver = drivers.find(d => d.id === a.driverId);
-                                    const vehicleId = getCurrentVehicleForDriverOnDate(date, a.driverId);
-                                    const embedded = shifts.find(s => s.shift_date === date && s.driver_id === a.driverId && s.vehicle_id === vehicleId);
-                                    const plate = vehicleId ? fleetById.get(vehicleId) ?? (embedded ? normalizeShiftVehiclesEmbed(embedded).vehicles : null) ?? { id: vehicleId } : null;
+                                    const { id: vehicleId, plate, external } = placementVehicle(date, a.driverId, { courseId: course.id, cycleNo: 0, slot: a.slot });
                                     const times = placementMeetingTimes(date, [{ courseId: course.id, cycleNo: 0, slot: a.slot }]);
                                     return <span key={a.slot} className="flex w-full min-w-0 flex-col gap-1 rounded-md bg-slate-50 p-1">
                                       <span className="w-full truncate text-[11px] font-semibold text-slate-800">{driver ? getDisplayName(driver) : "（不明）"}</span>
                                       {showContract && <ShiftLeaseBadge mode={shiftLeaseMode(leaseIndex, a.driverId, date)} />}
                                       {display.meetingTime && times.length > 0 && <span className="text-[10px] text-slate-500">集合 {times.join(" / ")}</span>}
-                                      {display.vehicle && (plate ? <DuplicateVehicleFrame active={isDuplicateVehicle(date, vehicleId)} title={DUPLICATE_VEHICLE_TITLE}><VehiclePlate vehicle={plate} compact className="!max-w-none w-full pointer-events-none" /></DuplicateVehicleFrame> : <span className="text-[10px] text-slate-500">{getCurrentExternalForDriverOnDate(date, a.driverId) ? "他社車両" : "車両なし"}</span>)}
+                                      {display.vehicle && (plate ? <DuplicateVehicleFrame active={isDuplicateVehicle(date, vehicleId)} title={DUPLICATE_VEHICLE_TITLE}><VehiclePlate vehicle={plate} compact className="!max-w-none w-full pointer-events-none" /></DuplicateVehicleFrame> : <span className="text-[10px] text-slate-500">{external ? "他社車両" : "車両未設定"}</span>)}
                                     </span>;
                                   })}
                                   {open > 0 && (
@@ -3071,32 +3105,11 @@ export default function ShiftsPage() {
                             .map(([, group]) => group)
                             .sort((a, b) => (a.course.sort_order ?? 0) - (b.course.sort_order ?? 0));
                           const hasAny = placements.length > 0;
-                          // 車両は「1日1台」前提。代表 placement（先頭コース）で読み書きする
-                          const placement = placements[0] ?? null;
                           const dirty = isDateDriverDirty(date, driver.id);
-
-                          const prow =
-                            placement
-                              ? shifts.find(
-                                  (s) =>
-                                    s.shift_date === date &&
-                                    s.course_id === placement.courseId &&
-                                    (s.cycle_no ?? 0) === placement.cycleNo &&
-                                    s.slot === placement.slot,
-                                )
-                              : null;
-
-                          const currentVid = getCurrentVehicleForDriverOnDate(date, driver.id);
-                          const currentExternal = getCurrentExternalForDriverOnDate(date, driver.id);
-                          const hoverVehiclePlate: VehiclePlateData | null = (() => {
-                            if (!currentVid) return null;
-                            const fromFleet = fleetById.get(currentVid);
-                            if (fromFleet) return fromFleet;
-                            const embedded =
-                              prow?.vehicle_id === currentVid ? normalizeShiftVehiclesEmbed(prow).vehicles : null;
-                            if (embedded) return embedded;
-                            return { id: currentVid };
-                          })();
+                          const vehicles = driverDayVehicles(date, driver.id, placements);
+                          const currentVid = vehicles.first?.id ?? null;
+                          const currentExternal = vehicles.first?.external ?? false;
+                          const hoverVehiclePlate = vehicles.first?.plate ?? null;
 
                           const vehicleTitle =
                             hoverVehiclePlate && currentVid ? formatPlateOneLine(hoverVehiclePlate) : undefined;
@@ -3177,7 +3190,7 @@ export default function ShiftsPage() {
                                       title={
                                         canOpenCell
                                           ? canWrite && hasAny
-                                            ? "クリックして編集。コース札と車両札は別々にドラッグでコピー"
+                                            ? vehicles.mixed ? "クリックしてコース別の車両を確認" : "クリックして編集。コース札と車両札は別々にドラッグでコピー"
                                             : "クリックして編集"
                                           : vehicleTitle
                                       }
@@ -3283,7 +3296,7 @@ export default function ShiftsPage() {
                                           })}
                                           {display.meetingTime && placementMeetingTimes(date, placements).length > 0 && <span className="w-full text-center text-[10px] text-slate-500">集合 {placementMeetingTimes(date, placements).join(" / ")}</span>}
                                           {!display.shift && !display.vehicle && (!display.meetingTime || placementMeetingTimes(date, placements).length === 0) && <span className="text-center text-[11px] text-slate-500">稼働</span>}
-                                          {display.vehicle && (
+                                          {display.vehicle && (vehicles.mixed ? renderVehicleDifferences(vehicles.values) : (
                                             <span
                                               className={cn("mt-0.5 flex w-full min-w-0 items-center justify-center", canDispatch && currentVid && "cursor-grab active:cursor-grabbing")}
                                               draggable={canDispatch && Boolean(currentVid)}
@@ -3307,10 +3320,10 @@ export default function ShiftsPage() {
                                               ) : currentExternal ? (
                                                 <span className="py-0.5 text-[10px] font-semibold text-amber-600">他社車両</span>
                                               ) : (
-                                                <span className="py-0.5 text-[10px] font-medium text-slate-400">車両なし</span>
+                                                <span className="py-0.5 text-[10px] font-medium text-slate-400">車両未設定</span>
                                               )}
                                             </span>
-                                          )}
+                                          ))}
                                         </>
                                       ) : (
                                         <span className="flex flex-1 items-center justify-center text-base text-slate-300 group-hover:text-slate-400">
@@ -3901,7 +3914,7 @@ export default function ShiftsPage() {
           .filter((item): item is { placement: typeof placements[number]; course: Course } => Boolean(item.course))
           .sort((a, b) => (a.course.sort_order ?? 0) - (b.course.sort_order ?? 0) || a.placement.cycleNo - b.placement.cycleNo);
         const hasAny = placements.length > 0;
-        const placement = placements[0] ?? null;
+        const vehicles = driverDayVehicles(date, driverId, placements);
         const allowedCourseIds = new Set(getDriverCourseIds(driver));
         const addable = courses.flatMap((course) => {
           if (!allowedCourseIds.has(course.id)) return [];
@@ -3912,25 +3925,9 @@ export default function ShiftsPage() {
             .filter((cycleNo) => !placements.some((placement) => placement.courseId === course.id && placement.cycleNo === cycleNo))
             .map((cycleNo) => ({ course, cycleNo }));
         }).sort((a, b) => (a.course.sort_order ?? 0) - (b.course.sort_order ?? 0) || a.cycleNo - b.cycleNo);
-        const prow = placement
-          ? shifts.find(
-              (s) =>
-                s.shift_date === date &&
-                s.course_id === placement.courseId &&
-                (s.cycle_no ?? 0) === placement.cycleNo &&
-                s.slot === placement.slot,
-            )
-          : null;
-        const currentVid = getCurrentVehicleForDriverOnDate(date, driverId);
-        const currentExternal = getCurrentExternalForDriverOnDate(date, driverId);
-        const currentPlate: VehiclePlateData | null = (() => {
-          if (!currentVid) return null;
-          const fromFleet = fleetById.get(currentVid);
-          if (fromFleet) return fromFleet;
-          const embedded =
-            prow?.vehicle_id === currentVid ? normalizeShiftVehiclesEmbed(prow).vehicles : null;
-          return embedded ?? { id: currentVid };
-        })();
+        const currentVid = vehicles.first?.id ?? null;
+        const currentExternal = vehicles.first?.external ?? false;
+        const currentPlate = vehicles.first?.plate ?? null;
         const byPlateLine = (a: VehiclePlateData, b: VehiclePlateData) =>
           formatPlateOneLine(a).localeCompare(formatPlateOneLine(b), "ja");
         const linkedIds = new Set(
@@ -4105,7 +4102,7 @@ export default function ShiftsPage() {
                           選択中がリスト外にあっても今の状態が分かるようにする。 */}
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">車両</p>
-                        <span
+                        {!vehicles.mixed && <span
                           className={cn(
                             "truncate text-[11px] font-medium",
                             currentExternal
@@ -4119,12 +4116,16 @@ export default function ShiftsPage() {
                             ? "他社車両"
                             : currentPlate
                               ? formatPlateOneLine(currentPlate)
-                              : "車両なし"}
-                        </span>
+                              : "車両未設定"}
+                        </span>}
                       </div>
+                      {vehicles.mixed && renderVehicleDifferences(vehicles.values)}
+                      {vehicles.mixed && canDispatch && (
+                        <p className="text-[11px] text-amber-800">車両を選ぶと、この日の全コースに適用します。</p>
+                      )}
                       <VehicleOptionList
-                        valueId={currentVid}
-                        isExternal={currentExternal}
+                        valueId={vehicles.mixed ? undefined : currentVid}
+                        isExternal={!vehicles.mixed && currentExternal}
                         linkedPlates={linkedPlates}
                         otherPlates={otherPlates}
                         takenBy={takenByMap}
