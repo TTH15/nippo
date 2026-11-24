@@ -17,3 +17,10 @@ export function mapImagePoint(center: MapPoint, zoom: number, dx: number, dy: nu
   const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * Math.max(0, Math.min(1, (p.y + dy) / p.size))))) * 180 / Math.PI;
   return { lng, lat };
 }
+
+/** Request an area centered on the provider projection grid, not the device fix. */
+export function mapImageAreaCenter(point: MapPoint, zoom: number): MapPoint {
+  const { x, y } = mercator(point, zoom);
+  const grid = 192;
+  return mapImagePoint(point, zoom, Math.round(x / grid) * grid - x, Math.round(y / grid) * grid - y);
+}

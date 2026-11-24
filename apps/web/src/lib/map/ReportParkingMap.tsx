@@ -5,10 +5,12 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import type { ParkingPlaceOption } from "@repo/core/types";
 import { validParkingPoint, type MapPoint } from "./reportParkingLocation";
 import ReportParkingImageMap from "./ReportParkingImageMap";
+import { useParkingLongPress } from "./useParkingLongPress";
 
 export type ParkingMapProps = {
-  center: MapPoint | null; pin: MapPoint | null; places: ParkingPlaceOption[]; selectedPlaceId: string | null;
+  center: MapPoint | null; currentFix: MapPoint | null; pin: MapPoint | null; places: ParkingPlaceOption[]; selectedPlaceId: string | null;
   onPin: (point: MapPoint) => void; onPlace: (placeId: string) => void;
+  onStatus: (state: "loading" | "ready" | "unavailable") => void;
 };
 const DEFAULT_CENTER: MapPoint = { lat: 35.03, lng: 135.76 };
 const ll = (p: MapPoint): [number, number] => [p.lng, Math.max(-85, Math.min(p.lat, 85))];
@@ -19,6 +21,7 @@ export default function ReportParkingMap(props: ParkingMapProps) {
   const host = useRef<HTMLDivElement>(null);
   const recordedMap = useRef<MapboxMap | null>(null);
   const pinMarker = useRef<Marker | null>(null);
+  const currentDot = useRef<Marker | null>(null);
   const placeButtons = useRef(new Map<string, HTMLButtonElement>());
   const [sdk, setSdk] = useState<typeof import("mapbox-gl").default | null>(null);
   const [ready, setReady] = useState(false);
@@ -28,6 +31,19 @@ export default function ReportParkingMap(props: ParkingMapProps) {
   const previewImage = process.env.NEXT_PUBLIC_PREVIEW_MAPBOX_ENABLED === "true" && typeof window !== "undefined" &&
     new URLSearchParams(location.search).get("map") === "image";
   const imageFallback = !!token && (!!failure || previewImage);
+  const centerLat = props.center?.lat, centerLng = props.center?.lng;
+  const lastFix = props.currentFix;
+  const hitTest = (x: number, y: number) => {
+    const rect = host.current?.getBoundingClientRect();
+    if (!rect || !recordedMap.current) return;
+    const point = recordedMap.current.unproject([x - rect.left, y - rect.top]).wrap();
+    const p = { lat: point.lat, lng: point.lng };
+    if (validParkingPoint(p)) callbacks.current.onPin(p);
+  };
+  const hold = useParkingLongPress(hitTest);
+  useEffect(() => {
+    if (!imageFallback) props.onStatus(failure ? "unavailable" : ready ? "ready" : "loading");
+  }, [failure, imageFallback, props.onStatus, ready]);
 
   useEffect(() => {
     let active = true;
@@ -62,10 +78,10 @@ export default function ReportParkingMap(props: ParkingMapProps) {
       map = new lib.Map({
         container: host.current, accessToken: token, style: "mapbox://styles/mapbox/streets-v12",
         center: ll(start ?? DEFAULT_CENTER), zoom: start ? 16 : 10, language: "ja",
-        dragRotate: false, pitchWithRotate: false, attributionControl: false,
+        dragRotate: false, pitchWithRotate: false, scrollZoom: false, attributionControl: false,
       });
       recordedMap.current = map; setSdk(lib);
-      map.addControl(new lib.AttributionControl({ compact: true }), "bottom-right");
+      map.addControl(new lib.AttributionControl({ compact: true }), "top-right");
       map.addControl(new lib.NavigationControl({ showCompass: false }), "top-right");
       map.getCanvas().setAttribute("aria-label", "駐車場所の地図");
       map.getCanvas().style.cursor = "crosshair";
@@ -87,22 +103,18 @@ export default function ReportParkingMap(props: ParkingMapProps) {
         if (painted) setFailure(null);
         else map?.triggerRepaint();
       });
-      map.on("click", e => {
-        const point = { lat: e.lngLat.lat, lng: e.lngLat.wrap().lng };
-        if (validParkingPoint(point)) callbacks.current.onPin(point);
-      });
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver(() => map?.resize());
         observer.observe(host.current);
       }
     }).catch(() => { if (active) { clearTimeout(deadline); diagnose("sdk-or-map-initialization-failed"); setFailure("data"); } });
-    return () => { active = false; clearTimeout(deadline); observer?.disconnect(); pinMarker.current = null; recordedMap.current = null; map?.remove(); };
+    return () => { active = false; clearTimeout(deadline); observer?.disconnect(); pinMarker.current = null; currentDot.current = null; recordedMap.current = null; map?.remove(); };
   }, [previewImage, retry, token]);
 
   useEffect(() => {
     const map = recordedMap.current;
-    if (ready && map && props.center) map.jumpTo({ center: ll(props.center), zoom: 16 });
-  }, [ready, props.center]);
+    if (ready && map && centerLat !== undefined && centerLng !== undefined) map.jumpTo({ center: ll({ lat: centerLat, lng: centerLng }), zoom: 16 });
+  }, [ready, centerLat, centerLng]);
 
   useEffect(() => {
     const map = recordedMap.current;
@@ -111,10 +123,11 @@ export default function ReportParkingMap(props: ParkingMapProps) {
       const button = document.createElement("button");
       button.type = "button";
       button.setAttribute("aria-label", `地図で ${place.name} を選ぶ`);
-      button.className = "grid h-11 w-11 place-items-center rounded-full border-2 border-white text-sm font-bold text-white shadow-lg focus-visible:outline-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+      button.className = "min-h-10 whitespace-nowrap rounded-full border-2 px-2.5 text-xs font-semibold shadow focus-visible:outline-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+      button.dataset.parkingName = place.name;
       placeButtons.current.set(place.id, button);
       button.onclick = e => { e.stopPropagation(); callbacks.current.onPlace(place.id); };
-      return new sdk.Marker({ element: button }).setLngLat(ll(place)).addTo(map);
+      return new sdk.Marker({ element: button, anchor: "bottom", offset: [0, -7] }).setLngLat(ll(place)).addTo(map);
     });
     return () => { markers.forEach(m => m.remove()); placeButtons.current.clear(); };
   }, [ready, props.places, sdk]);
@@ -123,9 +136,9 @@ export default function ReportParkingMap(props: ParkingMapProps) {
     for (const [id, button] of placeButtons.current) {
       const selected = id === props.selectedPlaceId;
       button.setAttribute("aria-pressed", String(selected));
-      button.textContent = selected ? "✓" : "P";
-      for (const cls of ["bg-slate-950", "ring-2", "ring-slate-900"]) button.classList.toggle(cls, selected);
-      for (const cls of ["bg-slate-700"]) button.classList.toggle(cls, !selected);
+      button.textContent = `${selected ? "✓" : "P"} ${button.dataset.parkingName}`;
+      for (const cls of ["bg-slate-950", "border-slate-950", "text-white"]) button.classList.toggle(cls, selected);
+      for (const cls of ["bg-white", "border-white", "text-slate-900"]) button.classList.toggle(cls, !selected);
       button.style.zIndex = selected ? "1" : "";
     }
   }, [ready, props.places, props.selectedPlaceId, sdk]);
@@ -137,21 +150,50 @@ export default function ReportParkingMap(props: ParkingMapProps) {
     else pinMarker.current.setLngLat(ll(props.pin));
   }, [ready, props.pin, sdk]);
 
+  useEffect(() => {
+    const map = recordedMap.current;
+    if (!ready || !map || !sdk || !lastFix) return;
+    const dot = document.createElement("div");
+    dot.className = "pointer-events-none h-4 w-4 rounded-full border-2 border-white bg-blue-600 shadow";
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", "現在地");
+    currentDot.current = new sdk.Marker({ element: dot }).setLngLat(ll(lastFix)).addTo(map);
+    return () => { currentDot.current?.remove(); currentDot.current = null; };
+  }, [ready, lastFix, sdk]);
+
   // Retain the same map host while the fallback runs; a late vector load can still recover.
-  return <div className="space-y-2">
+  const vectorShown = !failure && !previewImage;
+  return <div className="absolute inset-0 overflow-hidden">
     {imageFallback && token && <ReportParkingImageMap key={retry} {...props} token={token} defaultCenter={DEFAULT_CENTER} onRetry={() => setRetry(x => x + 1)} />}
-    <div className="relative isolate overflow-hidden rounded-xl">
-      <div ref={host} data-testid="parking-map"
-        className={`h-56 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-72 ${failure || previewImage ? "pointer-events-none absolute inset-x-0 top-0 opacity-0" : "relative"}`}
-        aria-hidden={!!failure || previewImage} inert={!!failure || previewImage} />
-      {failure && !imageFallback && <div className="relative rounded-xl bg-slate-100 p-3 text-sm text-slate-700" role="status">
-        <p>{failure === "webgl" ? "このブラウザでは地図を表示できません。" : "地図を読み込めません。"}</p>
-        <button type="button" className="min-h-11 font-semibold underline" onClick={() => setRetry(x => x + 1)}>地図を再読み込み</button>
-      </div>}
-    </div>
-    {failure || previewImage ? null : ready ? <button type="button" className="min-h-11 rounded px-1 text-sm text-slate-700 underline decoration-slate-400 underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-900" onClick={() => {
-      const point = recordedMap.current?.getCenter().wrap();
-      if (point) { const p = { lat: point.lat, lng: point.lng }; if (validParkingPoint(p)) props.onPin(p); }
-    }}>地図の中央にピンを置く</button> : <span role="status" className="sr-only">地図を読み込み中</span>}
+    <div ref={host} data-testid="parking-map" tabIndex={vectorShown && ready ? 0 : -1}
+      aria-label="駐車場所の地図。長押しでピンを置く。キーボードでは Enter キー。"
+      style={{ position: "absolute", inset: 0 }}
+      className={`bg-slate-100 ${vectorShown ? "" : "pointer-events-none opacity-0"}`}
+      aria-hidden={!vectorShown} inert={!vectorShown}
+      onPointerDown={e => {
+        const canvas = (e.target as Element).matches("canvas");
+        if (ready && canvas && e.isPrimary && e.button === 0) hold.start(e.pointerId, e.clientX, e.clientY);
+        else hold.finish();
+      }}
+      onPointerMove={e => hold.move(e.pointerId, e.clientX, e.clientY)} onPointerUp={() => hold.finish()}
+      onPointerCancel={() => hold.finish()} onPointerLeave={() => hold.finish()}
+      onContextMenu={e => {
+        if (!(e.target as Element).matches("canvas")) return;
+        e.preventDefault();
+        if (e.button === 2 && !hold.finish()) hitTest(e.clientX, e.clientY);
+      }}
+      onKeyDown={e => {
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        const p = recordedMap.current?.getCenter().wrap();
+        if (p) props.onPin({ lat: p.lat, lng: p.lng });
+      }} />
+    {vectorShown && ready && lastFix && <button type="button" aria-label="現在地に戻る" className="absolute left-4 top-[max(3.85rem,calc(env(safe-area-inset-top)+3rem))] grid h-11 w-11 place-items-center rounded-full bg-white text-xl text-slate-900 shadow"
+      onClick={() => recordedMap.current?.jumpTo({ center: ll(lastFix), zoom: 16 })}><span aria-hidden="true">◎</span></button>}
+    {failure && !imageFallback && <div className="absolute inset-x-3 top-20 mx-auto max-w-md rounded-xl bg-white p-3 text-sm text-slate-700 shadow" role="status">
+      <p>{failure === "webgl" ? "このブラウザでは地図を表示できません。" : "地図を読み込めません。"}</p>
+      <button type="button" className="min-h-11 font-semibold underline" onClick={() => setRetry(x => x + 1)}>地図を再読み込み</button>
+    </div>}
+    {vectorShown && !ready && <span role="status" className="sr-only">地図を読み込み中</span>}
   </div>;
 }

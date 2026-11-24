@@ -406,8 +406,8 @@ export default function SubmitPageClientV2() {
   }
 
   if (parkingStep) {
-    return <main className="mx-auto max-w-md space-y-4 px-4 py-6">
-      <h1 className="text-lg font-semibold text-slate-900">駐車場所</h1>
+    return <main className="fixed inset-x-0 top-0 z-[100] isolate h-[100dvh] overflow-hidden bg-slate-100">
+      <h1 className="pointer-events-none absolute left-4 top-[max(.75rem,env(safe-area-inset-top))] z-20 rounded-full bg-white px-4 py-2 text-base font-semibold text-slate-900 shadow">駐車場所</h1>
       <ParkingLocationForm key={parkingStep.receiptKey} places={parkingPlacesData?.places} loading={parkingPlacesLoading} lookupError={!!parkingPlacesError}
         locatingAllowed={parkingStep.reportDate === todayJST()} value={parkingDraft}
         error={message?.kind === "err" ? message.text : null} onConfirm={choice => saveParking(parkingStep, choice)} />

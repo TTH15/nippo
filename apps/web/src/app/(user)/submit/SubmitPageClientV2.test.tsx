@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { SWRConfig } from "swr";
 
 vi.mock("@/lib/api", () => ({ apiFetch: vi.fn() }));
@@ -16,10 +16,16 @@ const locationMock = vi.hoisted(() => ({ locate: vi.fn() }));
 vi.mock("@/lib/map/reportParkingLocation", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/map/reportParkingLocation")>(), getParkingFix: locationMock.locate,
 }));
+const mapMock = vi.hoisted(() => ({ status: "ready" as "ready" | "unavailable" }));
 vi.mock("@/lib/map/ReportParkingMap", () => ({
-  default: ({ onPin }: { onPin: (point: { lat: number; lng: number }) => void }) => (
-    <button type="button" onClick={() => onPin({ lat: 34.69, lng: 135.5 })}>地図にピンを置く</button>
-  ),
+  default: function MockParkingMap({ onPin, onPlace, onStatus, places, selectedPlaceId, currentFix }: import("@/lib/map/ReportParkingMap").ParkingMapProps) {
+    useEffect(() => onStatus(mapMock.status), [onStatus]);
+    return <>
+      {currentFix && <span role="img" aria-label="現在地" />}
+      <button type="button" onClick={() => onPin({ lat: 34.69, lng: 135.5 })}>地図にピンを置く</button>
+      {mapMock.status === "ready" && places.map(place => <button type="button" key={place.id} aria-pressed={selectedPlaceId === place.id} aria-label={`地図で ${place.name} を選ぶ`} onClick={() => onPlace(place.id)}>{place.name}</button>)}
+    </>;
+  },
 }));
 vi.mock("@/lib/date", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/date")>(),
   todayJST: () => "2026-11-24", reportDateDefaultJST: () => "2026-11-24",
@@ -28,7 +34,7 @@ vi.mock("@/lib/date", async importOriginal => ({ ...await importOriginal<typeof 
 import SubmitPageClientV2 from "./SubmitPageClientV2";
 import { apiFetch } from "@/lib/api";
 const mockApiFetch = vi.mocked(apiFetch);
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => { sessionStorage.clear(); mapMock.status = "ready"; });
 
 // 1台の紐付け車両 + 1シフトを返す標準モック。mileage/isEv を差し替え可能。
 const course = { courseId: "c1", cycleNo: 1, cycleLabel: "C1", courseName: "コースA", color: null, carrierId: null, carrierName: "", units: [], existing: null };
@@ -143,31 +149,29 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     expect(screen.queryByText(/日報は保存済みです。地図で/)).not.toBeInTheDocument();
     expect(screen.queryByText(/近くの登録場所が見つかりました/)).not.toBeInTheDocument();
     for (const label of ["位置情報：許可済み", "未選択", "近くの候補"]) expect(screen.queryByText(label)).not.toBeInTheDocument();
-    const options = await screen.findByRole("group", { name: "駐車場所の候補" });
-    await waitFor(() => expect(within(options).getAllByRole("button")[0]).toHaveAccessibleName("豊中センター"));
-    const suggestion = within(options).getByRole("button", { name: "豊中センター" });
-    const otherChoice = within(options).getByRole("button", { name: "京都車庫" });
-    expect(suggestion.className).toBe(otherChoice.className);
+    expect(await screen.findByRole("img", { name: "現在地" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "駐車場所の候補" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "地図の中央にピンを置く" })).not.toBeInTheDocument();
+    const suggestion = await screen.findByRole("button", { name: "地図で 豊中センター を選ぶ" });
     expect(screen.queryByRole("group", { name: "豊中センターの区画" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ここに返却" })).toBeDisabled();
     expect(suggestion).toHaveAttribute("aria-pressed", "false");
-    expect(suggestion).not.toHaveTextContent("選ぶ");
-    expect(screen.getByRole("textbox", { name: "メモ（任意）" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "メモ（任意）" })).not.toBeInTheDocument();
     await userEvent.click(suggestion);
     expect(suggestion).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "ここに返却" })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: "メモ（任意）" })).toBeVisible();
     const toyonaka = screen.getByRole("group", { name: "豊中センターの区画" });
-    expect(toyonaka.previousElementSibling).toBe(options);
     expect(within(toyonaka).getByRole("button", { name: "A-1" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: "B-1" })).not.toBeInTheDocument();
-    const kyoto = within(options).getByRole("button", { name: "京都車庫" });
-    await userEvent.click(kyoto);
+    await userEvent.click(within(toyonaka).getByRole("button", { name: "A-2" }));
+    await userEvent.click(screen.getByRole("button", { name: "地図で 京都車庫 を選ぶ" }));
     expect(screen.queryByRole("group", { name: "豊中センターの区画" })).not.toBeInTheDocument();
     const kyotoSlots = screen.getByRole("group", { name: "京都車庫の区画" });
-    expect(kyotoSlots.previousElementSibling).toBe(options);
     await userEvent.click(within(kyotoSlots).getByRole("button", { name: "B-1" }));
     await userEvent.click(suggestion);
     expect(screen.queryByRole("group", { name: "京都車庫の区画" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "A-2" })).toHaveAttribute("aria-pressed", "false");
     expect(parkBodies()).toHaveLength(0);
     expect(mockApiFetch.mock.calls.some(([url]) => String(url).includes("/api/me/submit-screen"))).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "A-1" }));
@@ -183,10 +187,22 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     render(<StrictMode><SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig></StrictMode>);
     expect(locationMock.locate).not.toHaveBeenCalled();
     await submitVehicle();
-    expect(await screen.findByRole("button", { name: "豊中センター" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "地図で 豊中センター を選ぶ" })).toBeVisible();
     expect(locationMock.locate).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "位置情報を許可" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ここに返却" })).toBeDisabled();
+  });
+
+  it("地図が使えない場合も登録済み駐車場から返却できる", async () => {
+    mockEndpoints();
+    mapMock.status = "unavailable";
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    await submitVehicle();
+    const alternatives = await screen.findByRole("group", { name: "駐車場所の候補" });
+    await userEvent.click(within(alternatives).getByRole("button", { name: "京都車庫" }));
+    await userEvent.click(screen.getByRole("button", { name: "ここに返却" }));
+    await waitFor(() => expect(parkBodies()).toHaveLength(1));
+    expect(parkBodies()[0].parking.placeId).toBe("p2");
   });
 
   it("月リースの場合は車両があっても地図やGPSを開かず、報酬へ進む", async () => {
