@@ -2,7 +2,7 @@
 //   特に「走行距離（オドメーター）が車両の登録値より小さい/同じ」という
 //   あり得ない入力で送信がブロックされるかを検証する。
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 
@@ -55,7 +55,7 @@ function mockEndpoints({ mileage = 50000, isEv = false, candidates = [], parking
     if (u.includes("/api/reports/parking-places")) {
       return Promise.resolve({ places: [
         { id: "p1", name: "豊中センター", lat: 34.78, lng: 135.47, icon: "warehouse", slots: [{ id: "s1", label: "A-1", vehicleId: "v1" }, { id: "s2", label: "A-2", vehicleId: null }] },
-        { id: "p2", name: "京都車庫", lat: 35.01, lng: 135.76, icon: "warehouse", slots: [] },
+        { id: "p2", name: "京都車庫", lat: 35.01, lng: 135.76, icon: "warehouse", slots: [{ id: "s3", label: "B-1", vehicleId: null }] },
       ] });
     }
     if (u.includes("/api/me/report-form")) {
@@ -145,11 +145,25 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     const suggestion = await screen.findByRole("button", { name: /近くの候補 豊中センター/ });
     expect(screen.getByRole("button", { name: "この場所を記録" })).toBeDisabled();
     expect(suggestion).toHaveAttribute("aria-pressed", "false");
+    expect(suggestion).toHaveTextContent("選ぶ");
+    expect(suggestion).not.toHaveTextContent("›");
+    expect(screen.getByRole("textbox", { name: "メモ（任意）" })).toBeVisible();
     await userEvent.click(suggestion);
     expect(suggestion).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("✓ 選択中：豊中センター")).toBeVisible();
     expect(screen.getByRole("button", { name: "この場所を記録" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "A-1" })).toHaveAttribute("aria-pressed", "false");
+    const toyonaka = screen.getByRole("group", { name: "豊中センターの区画" });
+    expect(toyonaka.parentElement).toContainElement(suggestion);
+    expect(within(toyonaka).getByRole("button", { name: "A-1" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "B-1" })).not.toBeInTheDocument();
+    const kyoto = screen.getByRole("button", { name: "京都車庫" });
+    await userEvent.click(kyoto);
+    expect(screen.queryByRole("group", { name: "豊中センターの区画" })).not.toBeInTheDocument();
+    const kyotoSlots = screen.getByRole("group", { name: "京都車庫の区画" });
+    expect(kyotoSlots.parentElement).toContainElement(kyoto);
+    await userEvent.click(within(kyotoSlots).getByRole("button", { name: "B-1" }));
+    await userEvent.click(suggestion);
+    expect(screen.queryByRole("group", { name: "京都車庫の区画" })).not.toBeInTheDocument();
     expect(parkBodies()).toHaveLength(0);
     expect(mockApiFetch.mock.calls.some(([url]) => String(url).includes("/api/me/submit-screen"))).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "A-1" }));

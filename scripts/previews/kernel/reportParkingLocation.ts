@@ -1,8 +1,24 @@
-import type { DeviceFix, MapPoint } from "../../../apps/web/src/lib/map/reportParkingLocation";
+import type { DeviceFix, ParkingLocationMode } from "../../../apps/web/src/lib/map/reportParkingLocation";
+import { getParkingPermission as browserPermission } from "../../../apps/web/src/lib/map/reportParkingLocation";
 export { usableParkingFix, validParkingPoint } from "../../../apps/web/src/lib/map/reportParkingLocation";
+
+const scenario = () => new URL(location.href).searchParams.get("scenario");
+const permissionDemo = () => scenario() === "parking-permission" &&
+  (location.hostname === "127.0.0.1" || location.hostname === "localhost" || location.hostname === "[::1]");
+export const parkingLocationMode = (): ParkingLocationMode => permissionDemo() ? "permission_demo" : "automatic";
+export const getParkingPermission = async (): Promise<PermissionState | null> =>
+  permissionDemo() ? browserPermission() : scenario() === "parking-denied" ? "denied" : null;
+
 export const getParkingFix = async (): Promise<DeviceFix | null> => {
-  const scenario = new URL(location.href).searchParams.get("scenario");
-  if (scenario === "parking-denied" || scenario === "parking-map-error") return null;
-  const point: MapPoint = scenario === "parking-far" ? { lat: 34.7, lng: 135.5 } : { lat: 34.7855, lng: 135.4709 };
+  if (scenario() === "parking-denied" || scenario() === "parking-map-error") return null;
+  if (scenario() === "parking-permission") {
+    if (!permissionDemo() || !navigator.geolocation) return null;
+    // The human opts in from the demo button. Discard the live browser result;
+    // neither the Mapbox renderer nor the mock application receives the coordinates.
+    const granted = await new Promise<boolean>(resolve =>
+      navigator.geolocation.getCurrentPosition(() => resolve(true), () => resolve(false), { timeout: 8000, maximumAge: 0 }));
+    if (!granted) return null;
+  }
+  const point = scenario() === "parking-far" ? { lat: 34.7, lng: 135.5 } : { lat: 34.7855, lng: 135.4709 };
   return { ...point, accuracyM: 8, timestamp: Date.now() };
 };

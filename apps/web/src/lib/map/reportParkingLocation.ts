@@ -6,6 +6,13 @@ export function validParkingPoint(value: MapPoint): boolean {
     Math.abs(value.lat) <= 90 && Math.abs(value.lng) <= 180;
 }
 
+export type ParkingLocationMode = "automatic" | "permission_demo";
+export const parkingLocationMode = (): ParkingLocationMode => "automatic";
+export async function getParkingPermission(): Promise<PermissionState | null> {
+  try { return (await navigator.permissions?.query({ name: "geolocation" }))?.state ?? null; }
+  catch { return null; }
+}
+
 /** One-shot and only on opening the parking sheet for a report dated today. */
 export function getParkingFix(): Promise<DeviceFix | null> {
   return new Promise(resolve => {
