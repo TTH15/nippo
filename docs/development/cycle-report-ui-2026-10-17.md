@@ -51,3 +51,10 @@ PCは「シフト」「提出された日報」を別の列へ分け、列見出
 - `/preview/admin/daily?scenario=multi-course&role=admin` と `scenario=shift-changed`（すべて→対象外・却下）で確認。PC/390px幅の長い名前・C1→C2・不一致警告・履歴を監査。関連19テストとWeb/プレビュー型検査通過。
 - 本番適用済みトリガーは、提出後にシフトから外れたコース/便の日報の承認を解除し、shift_changedとして対象外にする。数量・日報本体は保持。再追加だけでは復活せず再提出が必要。同じ割当が他枠に残る場合は維持。旧全体日報は便の一部が外れても自動分割せず全体を対象外にする。
 - このUI追加は本番未反映。コピー元は本番ReportCards・daily集計API、架空fixtureを使用。本番DBへの書き込みは実施していない。
+
+### 2026-10-17 22:39 本番公開完了
+
+- PR: https://github.com/TTH15/nippo/pull/74（merge `4aaa05ac979697f68285427b4098e02eea76c1a7`）。上記の「本番未反映」はプレビュー確認時点の記録で、この節の対象UIは公開済み。
+- Vercel project `nippo-ace` / `prj_S826TDW8STnqEjQpcqpHQy3Q6Bek` / deployment `dpl_2UBYjGwP6pAme4n2mXgWCBjk2uFL`。production READY、mainのmerge SHAと一致し、hakotora.jp・www.hakotora.jpへalias済み。
+- 全1,922テスト・型・会社境界・buildとPRのCIが成功。本番の `/admin/daily` `/admin/courses` `/submit` の200と対象UI文字列、管理APIの未認証401を確認。DB変更はなし。
+- 本番実データの送信・承認・シフト編集は行っていない。ネイティブ配信と汎用ラベル機能は含まない。

@@ -1,12 +1,18 @@
+import { isDailyEdit, createDailyEdit, readDailyEdit, writeDailyEdit } from "./dailyEdit";
 import { isReportFlow, readReportFlow, writeReportFlow, resetReportFlow, flowShiftRows, FLOW_DRIVER } from "./reportLifecycle";
 import type { PreviewFixture } from "@/lib/preview/fixtureStore";
 import { createDailyShiftChange, readDailyShiftChange, writeDailyShiftChange } from "./dailyShiftChange";
 const names = ["紐付け車両", "報告した車両", "原本の確認済み", "OCR未確認", "番号なし", "他社からの貸与"];
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
-type State = { empty: boolean; shiftChange: ReturnType<typeof createDailyShiftChange> | null };
+type State = { edit: ReturnType<typeof createDailyEdit> | null; empty: boolean; shiftChange: ReturnType<typeof createDailyShiftChange> | null };
 export const dailyFixture: PreviewFixture<State> = {
   id: "daily", title: "日報", pathname: "/admin/daily",
   scenarios: {
+    "edit-pending": { label: "日報編集・未承認", description: "保存・破棄・承認の違いを確認" },
+    "edit-approved": { label: "日報編集・承認済み", description: "変更を保存して再承認" },
+    "edit-approval-error": { label: "日報編集・承認失敗", description: "保存後の承認だけ初回失敗。承認のみ再試行" },
+    "edit-rejection-error": { label: "日報編集・却下失敗", description: "保存後の却下だけ初回失敗" },
+    "edit-slow": { label: "日報編集・保存待ち", description: "保存と承認を各1.8秒待機" },
     "course-add": { label: "コース追加から承認", description: "日報入力・シフト表と架空データを共有" },
     correction: { label: "修正・再承認", description: "確定解除した日報を再承認" },
     finalization: { label: "午前3時の確定", description: "承認済みから確定へ進める" },
@@ -26,15 +32,20 @@ export const dailyFixture: PreviewFixture<State> = {
     large: { label: "多数のコース", description: "1人の日報に多数のコース" },
     empty: { label: "提出なし", description: "日報が無い場合" },
   },
-  createState: ({ scenario }) => ({ empty: scenario === "empty", shiftChange: scenario === "proxy-loading" ? createDailyShiftChange("unsubmitted") : ["unsubmitted", "mismatch", "legacy-whole", "duplicate-report", "cycle-added", "shift-changed", "multi-course", "different-readings", "different-vehicles", "long-name", "large"].includes(scenario) ? createDailyShiftChange(scenario) : null }),
+  createState: ({ scenario }) => ({ edit: isDailyEdit(scenario) ? createDailyEdit(scenario) : null, empty: scenario === "empty", shiftChange: scenario === "proxy-loading" ? createDailyShiftChange("unsubmitted") : ["unsubmitted", "mismatch", "legacy-whole", "duplicate-report", "cycle-added", "shift-changed", "multi-course", "different-readings", "different-vehicles", "long-name", "large"].includes(scenario) ? createDailyShiftChange(scenario) : null }),
   onReset: () => resetReportFlow(),
   isPending: (_state, { path }, { scenario }) => scenario === "proxy-loading" && path === "/api/admin/daily/report-form",
   write(state, request, { scenario, role }) {
+    if (state.edit) return writeDailyEdit(state.edit, request, scenario, role);
     const flow = writeReportFlow(request, scenario, role); if (flow !== undefined) return flow;
     if (state.shiftChange) return writeDailyShiftChange(state.shiftChange, request);
     return undefined;
   },
   read(state, request, { scenario }) {
+    if (state.edit) {
+      if (request.path === "/api/admin/daily/course-requests") return { days: [] };
+      return readDailyEdit(state.edit, request);
+    }
     const flow = readReportFlow(request, scenario); if (flow !== undefined) return flow;
     if (request.path === "/api/admin/daily/course-requests") return { days: [] };
     if (state.shiftChange) return readDailyShiftChange(state.shiftChange, request);
