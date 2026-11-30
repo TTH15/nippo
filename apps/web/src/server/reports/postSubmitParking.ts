@@ -29,10 +29,14 @@ export async function chooseParkingStage(db: SupabaseClient, ctx: Owner, key: st
   const recorded = await readParkingReceipt(db, ctx, key);
   if (recorded) return recorded.stage;
   if (!vehicleId) return "not_required";
+  return await requiresVehicleReturn(db, ctx.driverId, reportDate) ? "required" : "not_required";
+}
+
+export async function requiresVehicleReturn(db: SupabaseClient, driverId: string, reportDate: string) {
   // courses.daily_lease is a rate for a DAILY contract, not a mode override for a monthly driver.
   // Unknown/read failure is not an exemption.
-  const lease = await loadDriverLease(db, ctx.driverId, reportDate, reportDate);
-  return lease?.mode === "MONTHLY" ? "not_required" : "required";
+  const lease = await loadDriverLease(db, driverId, reportDate, reportDate);
+  return lease?.mode !== "MONTHLY";
 }
 
 export function reportParkingPositionKey(ctx: Owner, receiptKey: string) {

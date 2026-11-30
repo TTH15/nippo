@@ -7,6 +7,8 @@ import { isDateOnly } from "@/server/db/adminResourceScope";
 import { resolveReportCycleChoices } from "@repo/core/logic/dailyReport";
 import { loadCourseReportFields } from "@/server/reports/courseReportFields";
 
+import { POST_SUBMIT_PARKING_POLICY, requiresVehicleReturn } from "@/server/reports/postSubmitParking";
+
 export const dynamic = "force-dynamic";
 
 // ============================================================
@@ -63,7 +65,7 @@ export async function GET(req: NextRequest) {
   );
 
   // shifts 以外に依存しない取得は1波にまとめる（旧: 7段直列。日付変更のたび全往復していた）
-  const [{ data: shiftVehicle }, { data: courses }, { data: existingReports }] = await Promise.all([
+  const [{ data: shiftVehicle }, { data: courses }, { data: existingReports }, vehicleReturnRequired] = await Promise.all([
     // その日にシフトで割り当てられた車両（先頭の非null）。廃車・一時使用不可は既定から除外
     rawShiftVehicleId
       // tenant-scope-ok: 本人の当日シフトで割当済みの車両。貸与車も含め利用可否の2フラグだけを取得
@@ -82,6 +84,9 @@ export async function GET(req: NextRequest) {
           .eq("report_date", date)
           .in("course_id", courseIds)
       : Promise.resolve({ data: [] as any[] }),
+    req.nextUrl.searchParams.get("parkingPolicy") === POST_SUBMIT_PARKING_POLICY
+      ? requiresVehicleReturn(supabase, user.driverId, date)
+      : undefined,
   ]);
   const shiftVehicleId =
     rawShiftVehicleId && !shiftVehicle?.is_disposed && !shiftVehicle?.is_unavailable
@@ -89,7 +94,7 @@ export async function GET(req: NextRequest) {
       : null;
 
   if (courseIds.length === 0) {
-    return NextResponse.json({ shifts: [], candidates: [], shiftVehicleId, revision });
+    return NextResponse.json({ shifts: [], candidates: [], shiftVehicleId, vehicleReturnRequired, revision });
   }
 
   const carrierIds = Array.from(new Set((courses ?? []).map((c: any) => c.carrier_id).filter(Boolean)));
@@ -214,7 +219,7 @@ export async function GET(req: NextRequest) {
   });
   const { data: currentRevision, error: currentError } = await supabase.rpc("report_day_revision", { p_org: orgId, p_driver: user.driverId, p_date: date });
   if (currentError || currentRevision !== revision) return NextResponse.json({ error: "日報が変更されています。再読み込みしてください" }, { status: 409 });
-  return NextResponse.json({ shifts: [...shifts, ...requestedShifts], shiftVehicleId, revision,
+  return NextResponse.json({ shifts: [...shifts, ...requestedShifts], shiftVehicleId, vehicleReturnRequired, revision,
     rejectedRequests: (requests ?? []).filter(q => q.status === "rejected").map(q => ({ id: q.id, courseName: courseById.get(q.course_id)?.name ?? "コース", cycleNo: q.cycle_no })),
     ...(includeCandidates ? { candidates } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
 }

@@ -71,6 +71,7 @@ function mockEndpoints({ mileage = 50000, isEv = false, candidates = [], parking
         shifts: [course],
         candidates,
         revision: "form-revision",
+        vehicleReturnRequired: !monthly,
         shiftVehicleId: null,
       });
     }
@@ -105,7 +106,7 @@ describe("SubmitPageClientV2 — 走行距離の妥当性（探索的）", () =>
     mockEndpoints({ mileage: 50000 });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("49000"); // 登録値 50000 より小さい
-    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await userEvent.click(screen.getByRole("button", { name: "返却場所を選択" }));
     expect(wasPosted()).toBe(false);
   });
 
@@ -113,7 +114,7 @@ describe("SubmitPageClientV2 — 走行距離の妥当性（探索的）", () =>
     mockEndpoints({ mileage: 50000 });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await selectVehicleAndType("50000"); // 同値（登録値より大きくない）
-    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await userEvent.click(screen.getByRole("button", { name: "返却場所を選択" }));
     expect(wasPosted()).toBe(false);
   });
 
@@ -123,7 +124,7 @@ describe("SubmitPageClientV2 — 走行距離の妥当性（探索的）", () =>
     await selectVehicleAndType("50001");
     expect(await screen.findByRole("button", { name: "設定する" })).toBeEnabled();
     expect(screen.queryByRole("heading", { name: "駐車場所" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await userEvent.click(screen.getByRole("button", { name: "返却場所を選択" }));
     expect(await screen.findByRole("heading", { name: "駐車場所" })).toBeInTheDocument();
     expect(postedBody()).toMatchObject({ parkingPolicy: "post_submit_map", items: [{ courseId: "c1", cycleNo: 1 }] });
     expect(postedBody()).not.toHaveProperty("parking");
@@ -134,9 +135,9 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
   beforeEach(() => mockApiFetch.mockReset());
   const parkBodies = () => mockApiFetch.mock.calls.filter(([url, init]) => url === "/api/reports/v2/parking" && init?.method === "POST")
     .map(([, init]) => JSON.parse(String(init?.body)));
-  async function submitVehicle() {
+  async function submitVehicle(label = "返却場所を選択") {
     await selectVehicleAndType("50001");
-    await userEvent.click(screen.getByRole("button", { name: "送信" }));
+    await userEvent.click(screen.getByRole("button", { name: label }));
   }
 
   it("日報を保存してから現在地で候補を出す。選択を確認するまで記録も報酬表示もしない", async () => {
@@ -159,14 +160,26 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     expect(screen.getByRole("button", { name: "ここに返却" })).toBeDisabled();
     expect(suggestion).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("textbox", { name: "メモ（任意）" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "駐車場を検索" }));
+    const input = screen.getByRole("searchbox", { name: "駐車場名" });
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.keyboard("京都");
+    await userEvent.click(within(screen.getByRole("search")).getByRole("button", { name: "京都車庫" }));
+    expect(screen.getByTestId("parking-camera-target")).toHaveTextContent("35.01,135.76");
+    expect(screen.getByRole("button", { name: "ここに返却" })).toBeDisabled();
     await userEvent.click(suggestion);
-    expect(suggestion).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "ここに返却" })).toBeEnabled();
-    expect(screen.getByRole("textbox", { name: "メモ（任意）" })).toBeVisible();
-    const toyonaka = screen.getByRole("group", { name: "豊中センターの区画" });
+    const toyonaka = screen.getByRole("dialog", { name: "区画を選ぶ" });
     expect(within(toyonaka).getByRole("button", { name: "A-1" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: "B-1" })).not.toBeInTheDocument();
     await userEvent.click(within(toyonaka).getByRole("button", { name: "A-2" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(suggestion).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "ここに返却" })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: "メモ（任意）" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "区画を変更" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByText("豊中センター · A-2")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "地図で 京都車庫 を選ぶ" }));
     expect(screen.queryByRole("group", { name: "豊中センターの区画" })).not.toBeInTheDocument();
     const kyotoSlots = screen.getByRole("group", { name: "京都車庫の区画" });
@@ -221,8 +234,10 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     mapMock.status = "unavailable";
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await submitVehicle();
-    const alternatives = await screen.findByRole("group", { name: "駐車場所の候補" });
+    await userEvent.click(await screen.findByRole("button", { name: "駐車場を検索" }));
+    const alternatives = screen.getByRole("search", { name: "駐車場を検索" });
     await userEvent.click(within(alternatives).getByRole("button", { name: "京都車庫" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "B-1" }));
     await userEvent.click(screen.getByRole("button", { name: "ここに返却" }));
     await waitFor(() => expect(parkBodies()).toHaveLength(1));
     expect(parkBodies()[0].parking.placeId).toBe("p2");
@@ -231,7 +246,7 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
   it("月リースの場合は車両があっても地図やGPSを開かず、報酬へ進む", async () => {
     mockEndpoints({ monthly: true });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
-    await submitVehicle();
+    await submitVehicle("送信");
     expect(await screen.findByRole("heading", { name: "日報の送信が完了しました！" })).toBeInTheDocument();
     expect(locationMock.locate).not.toHaveBeenCalled();
     expect(parkBodies()).toHaveLength(0);
@@ -293,10 +308,13 @@ describe("SubmitPageClientV2 — コースを追加", () => {
     expect(await screen.findByText("コースA C2")).toBeInTheDocument();
     expect(screen.queryByText("コースA C1")).not.toBeInTheDocument();
     await userEvent.keyboard("{ArrowDown}{Enter}");
-    expect(await screen.findByText("承認待ちの追加")).toBeInTheDocument();
+    const remove = await screen.findByRole("button", { name: "コースA C2の追加を取り消す" });
+    expect(remove).toBeEnabled();
+    expect(screen.queryByText("承認待ちの追加")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "コースを追加" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "追加を取り消す" }));
+    await userEvent.click(remove);
+    expect(remove).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "コースを追加" }));
     await userEvent.click(await screen.findByText("コースA C2"));
     await userEvent.click(screen.getByRole("button", { name: "送信" }));
@@ -339,7 +357,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
   it("送信開始から同じ文言とバーで進み、取得後だけ実額と完了を表示する", async () => {
     const post = pendingFetch();
     const get = pendingFetch();
-    mockEndpoints({ postReport: () => post.promise, postScreen: () => get.promise });
+    mockEndpoints({ monthly: true, postReport: () => post.promise, postScreen: () => get.promise });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await submitFixture();
     const bar = screen.getByRole("progressbar", { name: "日報の処理状況" });
@@ -370,7 +388,7 @@ describe("SubmitPageClientV2 — 送信後の報酬取得", () => {
 
   it("日報の保存に失敗した場合は入力へ戻り、値と送信キーを保持する", async () => {
     const send = vi.fn().mockRejectedValueOnce(new Error("日報の保存に失敗しました")).mockResolvedValueOnce({ reportSaved: true, parkingStage: "not_required" });
-    mockEndpoints({ postReport: send, postScreen: () => Promise.resolve(amount(12_000)) });
+    mockEndpoints({ monthly: true, postReport: send, postScreen: () => Promise.resolve(amount(12_000)) });
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
     await submitFixture();
     expect(await screen.findByText("日報の保存に失敗しました")).toBeVisible();

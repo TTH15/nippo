@@ -8,7 +8,7 @@ import type { DriverLease } from "@/server/billing/driverLease";
 
 const mock = vi.hoisted(() => ({
   from: vi.fn(), load: vi.fn(), lease: null as DriverLease, dailyLease: new Map<string, number>(),
-  denied: false, pending: { count: 1 as number | null, error: null as object | null }, filters: vi.fn(),
+  denied: false, pending: { data: [] as ReturnType<typeof pendingCourse>[], error: null as object | null }, filters: vi.fn(),
 }));
 vi.mock("@/server/auth", () => ({
   requireAuth: async () => mock.denied ? NextResponse.json({}, { status: 401 }) : { driverId: "self" },
@@ -35,6 +35,10 @@ const report = (courseId: string, cycleNo = 0, extra: Partial<DailyReport> = {})
   id: `${courseId}:${cycleNo}`, reportDate: date, driverId: "self", courseId, cycleNo,
   carrierId: null, approvedAt: null, rejectedAt: null, entries: [], ...extra,
 });
+function pendingCourse(courseId: string, cycleNo = 0) {
+  return { id: `request-${courseId}-${cycleNo}`, course_id: courseId, cycle_no: cycleNo,
+    entries: [{ unitId: "parcel", fieldKey: "delivered", valueNum: 4 }] };
+}
 const fixed = (courseId: string, fixedPayout: number, cycleNo = 0) => (
   { courseId, cycleNo, fixedRevenue: 0, fixedProfit: 0, fixedPayout }
 );
@@ -48,11 +52,12 @@ beforeEach(() => {
   mock.denied = false;
   mock.lease = null;
   mock.dailyLease = new Map();
-  mock.pending = { count: 1, error: null };
+  mock.pending = { data: [], error: null };
   mock.load.mockResolvedValue(data());
   mock.from.mockImplementation((table: string) => {
     const result = table === "report_course_requests" ? mock.pending : { data: [] };
     const query = {
+      order: () => query, range: () => query, overrideTypes: () => query,
       eq: (...args: unknown[]) => { if (table === "report_course_requests") mock.filters(...args); return query; },
       then: (onResolve: (value: typeof result) => unknown) => Promise.resolve(result).then(onResolve),
     };
@@ -72,40 +77,58 @@ it("本人・当日の通常日報は未承認でも見込みに含め、複数�
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({ todayReward: 11_300, blocks: [{
     type: "today_reward", todayReward: 11_300,
-    breakdown: { beforeLease: 14_300, dailyLease: 3_000, monthlyLease: false, pendingCourseCount: 1 },
+    breakdown: { beforeLease: 14_300, dailyLease: 3_000, monthlyLease: false, includedPendingCourseCount: 0 },
   }] });
   expect(mock.load).toHaveBeenCalledWith(expect.anything(), "own-org", date, date, { driverId: "self", withLedger: false });
   expect(mock.from.mock.calls).toEqual([["report_course_requests"]]);
   expect(mock.filters.mock.calls).toEqual([["org_id", "own-org"], ["driver_id", "self"], ["report_date", date], ["status", "pending"]]);
 });
 
-it("月額リースを日割りせず、申請数の取得失敗は0件と区別する", async () => {
+it("追加申請の取得失敗時は不完全な見込み額を返さない", async () => {
+  mock.pending.error = { code: "failure" };
+  const result = await GET(req());
+  expect(result.status).toBe(503);
+  expect(await result.json()).not.toHaveProperty("todayReward");
+});
+
+it("月額リースは日割りせず、承認前の追加だけでも日当と従量分を見込む", async () => {
   mock.lease = { mode: "MONTHLY", amount: 43_000 };
-  mock.pending = { count: null, error: { code: "failure" } };
-  mock.load.mockResolvedValue(data({ reports: [report("a")], fixedRates: [fixed("a", 5_000)] }));
-  expect(await (await GET(req())).json()).toMatchObject({ todayReward: 5_500, blocks: [{
-    breakdown: { beforeLease: 5_500, dailyLease: 0, monthlyLease: true, pendingCourseCount: null },
+  mock.pending.data = [pendingCourse("a", 2)];
+  mock.load.mockResolvedValue(data({
+    units: [{ id: "parcel", carrierId: "carrier", code: null, billingType: "PER_PIECE", fields: [{ fieldKey: "delivered", isBillable: true }] }],
+    unitRates: [{ courseId: "a", cycleNo: 2, unitId: "parcel", payoutPerUnit: 100, revenuePerUnit: 120, profitPerUnit: 20 }],
+    fixedRates: [fixed("a", 5_000, 2)],
+  }));
+  expect(await (await GET(req())).json()).toMatchObject({ todayReward: 5_940, blocks: [{
+    breakdown: { beforeLease: 5_940, dailyLease: 0, monthlyLease: true, includedPendingCourseCount: 1 },
   }] });
 });
 
-it("承認待ちの追加申請だけなら報酬にも日額リースにも入らない", async () => {
+it("承認と同時に読んだ同一コース・便は正式な日報だけで計算する", async () => {
+  mock.pending.data = [pendingCourse("a"), pendingCourse("b")];
   mock.lease = { mode: "DAILY", amount: 0 };
-  mock.dailyLease = new Map([["a", 2_000]]);
-  mock.load.mockResolvedValue(data({ fixedRates: [fixed("a", 100_000)] }));
-  expect(await (await GET(req())).json()).toMatchObject({ todayReward: 0, blocks: [{
-    breakdown: { beforeLease: 0, dailyLease: 0, pendingCourseCount: 1 },
+  mock.dailyLease = new Map([["a", 2000], ["b", 3000]]);
+  mock.load.mockResolvedValue(data({ reports: [report("a")], fixedRates: [fixed("a", 5000), fixed("b", 8000)] }));
+  expect(await (await GET(req())).json()).toMatchObject({ todayReward: 11_300, blocks: [{
+    breakdown: { beforeLease: 14_300, dailyLease: 3000, includedPendingCourseCount: 1 },
   }] });
 });
 
 it("2便揃うとPWA見込みは全日単価に置換し、現行の月次経路とは異なる場合がある", async () => {
-  mock.pending = { count: 0, error: null };
-  mock.load.mockResolvedValue(data({
-    reports: [report("bundle", 1, { approvedAt: date }), report("bundle", 2, { approvedAt: date })],
+  mock.pending.data = [pendingCourse("bundle", 2)];
+  const bundleData = data({
+    reports: [report("bundle", 1, { approvedAt: date })],
     fixedRates: [fixed("bundle", 7_000, 1), fixed("bundle", 7_000, 2)],
     fixedRateBundles: [{ courseId: "bundle", requiredCycleNos: [1, 2], fixedRevenue: null, fixedPayout: 15_000 }],
-  }));
+  });
+  mock.load.mockResolvedValue(bundleData);
   expect(await (await GET(req())).json()).toMatchObject({ todayReward: 16_500, blocks: [{
-    breakdown: { beforeLease: 16_500, dailyLease: 0, pendingCourseCount: 0 },
+    breakdown: { beforeLease: 16_500, dailyLease: 0, includedPendingCourseCount: 1 },
+  }] });
+  mock.pending.data = [];
+  mock.load.mockResolvedValue({ ...bundleData, reports: [...bundleData.reports, report("bundle", 2, { approvedAt: date })] });
+  expect(await (await GET(req())).json()).toMatchObject({ todayReward: 16_500, blocks: [{
+    breakdown: { includedPendingCourseCount: 0 },
   }] });
   // 調査上の比較。月次・会計・native の共有計算はこの修正では置換しない。
   const monthly = await computeDriverAutoPayout({ from: mock.from } as unknown as SupabaseClient,

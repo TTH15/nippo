@@ -1,14 +1,15 @@
 import type { DeviceFix } from "../../../apps/web/src/lib/map/reportParkingLocation";
-import { getParkingPermission as browserPermission } from "../../../apps/web/src/lib/map/reportParkingLocation";
+import { getParkingFix as browserFix, getParkingPermission as browserPermission } from "../../../apps/web/src/lib/map/reportParkingLocation";
 export { usableParkingFix, validParkingPoint } from "../../../apps/web/src/lib/map/reportParkingLocation";
 
 const scenario = () => new URL(location.href).searchParams.get("scenario");
 const permissionDemo = () => scenario() === "parking-permission" &&
   (location.hostname === "127.0.0.1" || location.hostname === "localhost" || location.hostname === "[::1]");
 export const getParkingPermission = async (): Promise<PermissionState | null> =>
-  permissionDemo() ? browserPermission() : scenario() === "parking-denied" ? "denied" : null;
+  (permissionDemo() || scenario() === "parking-device") ? browserPermission() : scenario() === "parking-denied" ? "denied" : null;
 
 export const getParkingFix = async (): Promise<DeviceFix | null> => {
+  if (scenario() === "parking-device") return window.isSecureContext ? browserFix() : null;
   if (scenario() === "parking-denied" || scenario() === "parking-map-error") return null;
   if (scenario() === "parking-permission") {
     if (!permissionDemo() || !navigator.geolocation) return null;

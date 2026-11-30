@@ -4,6 +4,7 @@ import type { Map as MapboxMap, Marker } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import type { ParkingPlaceOption } from "@repo/core/types";
 import { validParkingPoint, type MapPoint } from "./reportParkingLocation";
+import { ParkingRecenterButton } from "./ParkingRecenterButton";
 import ReportParkingImageMap from "./ReportParkingImageMap";
 import { useParkingLongPress } from "./useParkingLongPress";
 
@@ -31,7 +32,7 @@ export default function ReportParkingMap(props: ParkingMapProps) {
   const previewImage = process.env.NEXT_PUBLIC_PREVIEW_MAPBOX_ENABLED === "true" && typeof window !== "undefined" &&
     new URLSearchParams(location.search).get("map") === "image";
   const imageFallback = !!token && (!!failure || previewImage);
-  const centerLat = props.center?.lat, centerLng = props.center?.lng;
+  const center = props.center;
   const lastFix = props.currentFix;
   const hitTest = (x: number, y: number) => {
     const rect = host.current?.getBoundingClientRect();
@@ -79,15 +80,14 @@ export default function ReportParkingMap(props: ParkingMapProps) {
         container: host.current, accessToken: token, style: "mapbox://styles/mapbox/streets-v12",
         center: ll(start ?? DEFAULT_CENTER), zoom: start ? 16 : 10, language: "ja",
         dragRotate: false, pitchWithRotate: false, scrollZoom: false, attributionControl: false,
-        // The bottom return sheet can otherwise cover the SDK's default bottom-left logo.
         logoPosition: "top-right",
       });
+      map.touchZoomRotate.disableRotation();
       recordedMap.current = map; setSdk(lib);
       map.addControl(new lib.AttributionControl({ compact: true }), "top-right");
       map.addControl(new lib.NavigationControl({ showCompass: false }), "top-right");
       const topRightControls = host.current.querySelector<HTMLElement>(".mapboxgl-ctrl-top-right");
       if (topRightControls) {
-        topRightControls.style.top = "env(safe-area-inset-top, 0px)";
         topRightControls.style.right = "env(safe-area-inset-right, 0px)";
       }
       map.getCanvas().setAttribute("aria-label", "駐車場所の地図");
@@ -120,8 +120,8 @@ export default function ReportParkingMap(props: ParkingMapProps) {
 
   useEffect(() => {
     const map = recordedMap.current;
-    if (ready && map && centerLat !== undefined && centerLng !== undefined) map.jumpTo({ center: ll({ lat: centerLat, lng: centerLng }), zoom: 16 });
-  }, [ready, centerLat, centerLng]);
+    if (ready && map && center) map.jumpTo({ center: ll(center), zoom: 16 });
+  }, [ready, center]);
 
   useEffect(() => {
     const map = recordedMap.current;
@@ -195,9 +195,8 @@ export default function ReportParkingMap(props: ParkingMapProps) {
         const p = recordedMap.current?.getCenter().wrap();
         if (p) props.onPin({ lat: p.lat, lng: p.lng });
       }} />
-    {vectorShown && ready && lastFix && <button type="button" aria-label="現在地に戻る" className="absolute left-4 top-[max(3.85rem,calc(env(safe-area-inset-top)+3rem))] grid h-11 w-11 place-items-center rounded-full bg-white text-xl text-slate-900 shadow"
-      onClick={() => recordedMap.current?.jumpTo({ center: ll(lastFix), zoom: 16 })}><span aria-hidden="true">◎</span></button>}
-    {failure && !imageFallback && <div className="absolute inset-x-3 top-20 mx-auto max-w-md rounded-xl bg-white p-3 text-sm text-slate-700 shadow" role="status">
+    {vectorShown && ready && lastFix && <ParkingRecenterButton onClick={() => recordedMap.current?.jumpTo({ center: ll(lastFix), zoom: 16 })} />}
+    {failure && !imageFallback && <div className="absolute inset-x-3 top-3 mx-auto max-w-md rounded-xl bg-white p-3 text-sm text-slate-700 shadow" role="status">
       <p>{failure === "webgl" ? "このブラウザでは地図を表示できません。" : "地図を読み込めません。"}</p>
       <button type="button" className="min-h-11 font-semibold underline" onClick={() => setRetry(x => x + 1)}>地図を再読み込み</button>
     </div>}

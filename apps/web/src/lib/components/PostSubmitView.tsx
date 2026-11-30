@@ -52,7 +52,7 @@ function GreetingBlockView({ title, message, confirmed = false }: { title: strin
 
 function RewardBlockView({ block }: { block: Extract<ResolvedBlock, { type: "today_reward" }> }) {
   const { todayReward, breakdown } = block;
-  const pending = breakdown?.pendingCourseCount;
+  const pending = breakdown?.includedPendingCourseCount;
   const reduceMotion = useReducedMotion();
   const amount = todayReward.toLocaleString("ja-JP");
   const amountClass = "mt-1 block text-[2.5rem] leading-none font-bold tabular-nums text-slate-900";
@@ -76,11 +76,9 @@ function RewardBlockView({ block }: { block: Extract<ResolvedBlock, { type: "tod
             </div>
           </dl>
           {breakdown.monthlyLease && <p className="mt-2 text-xs text-slate-500">月額リースは月の報酬から差し引きます。</p>}
-          {pending != null && pending > 0 ? (
-            <p className="mt-2 text-xs font-medium text-amber-800">承認待ちのコース追加 {pending}件は含みません。</p>
-          ) : pending === null ? (
-            <p className="mt-2 text-xs text-slate-500">承認待ちのコース追加は含みません。</p>
-          ) : null}
+          {pending != null && pending > 0 && (
+            <p className="mt-2 text-xs text-slate-600">承認待ちの追加コース{pending}件を含みます。</p>
+          )}
         </>
       )}
     </Card>
@@ -243,7 +241,7 @@ export function ReportSubmitWaitView({ phase }: { phase: "submit" | "reward" }) 
   // 見た目の位置であって、処理時間や実測パーセントではない。
   const fillScale = phase === "submit" ? 0.25 : 0.75;
   return (
-    <section className="mx-auto flex min-h-[calc(100svh-10rem)] w-full max-w-md flex-col justify-center px-6 py-10">
+    <section data-report-stage="waiting" className="mx-auto flex min-h-[calc(100svh-10rem)] w-full max-w-md flex-col justify-center px-6 py-10">
       <div className="rounded-2xl border border-slate-200 bg-white px-5 py-7 text-center shadow-sm sm:px-7">
         <h1 role="status" className="text-xl font-bold text-slate-900">送信しています</h1>
         <div role="progressbar" aria-label="日報の処理状況"
@@ -264,7 +262,7 @@ export function PostSubmitView({ data, confirmed = false, onRetry, onClose }: {
 }) {
   const firstGreeting = confirmed ? (data?.blocks.findIndex((b) => b.type === "greeting") ?? -1) : -1;
   return (
-    <div className="mx-auto max-w-md px-4 py-6 space-y-4">
+    <div data-report-stage="complete" className="mx-auto max-w-md px-4 py-6 space-y-4">
       {confirmed && data && firstGreeting === -1 && <GreetingBlockView title="" message="" confirmed />}
       {data ? data.blocks.map((b, i) => {
         if (b.type === "greeting" && i === firstGreeting) return <GreetingBlockView key={b.id} title={b.title} message={b.message} confirmed />;

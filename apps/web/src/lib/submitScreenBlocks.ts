@@ -35,8 +35,7 @@ export type TodayRewardBreakdown = {
   beforeLease: number;
   dailyLease: number;
   monthlyLease: boolean;
-  /** null = 読み込み不可。0件と区別する。 */
-  pendingCourseCount: number | null;
+  includedPendingCourseCount?: number;
 };
 
 // --- 解決後（ドライバー向け描画データ） ---

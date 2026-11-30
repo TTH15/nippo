@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 
-const SLOP = 9;
+export const PARKING_DRAG_SLOP = 9;
 const HOLD_MS = 500;
 
 export function useParkingLongPress(place: (x: number, y: number) => void) {
@@ -21,7 +21,7 @@ export function useParkingLongPress(place: (x: number, y: number) => void) {
     },
     move(id: number, x: number, y: number) {
       const p = hold.current;
-      if (p && (id !== p.id || Math.hypot(x - p.x, y - p.y) > SLOP)) clear();
+      if (p && (id !== p.id || Math.hypot(x - p.x, y - p.y) > PARKING_DRAG_SLOP)) clear();
     },
     finish() { clear(); return fired.current; },
   };

@@ -1,4 +1,4 @@
-import { isReportFlow, readReportFlow, writeReportFlow, resetReportFlow, flowShiftRows, FLOW_DRIVER } from "./reportLifecycle";
+import { flowCandidates, readReportFlow, writeReportFlow, resetReportFlow } from "./reportLifecycle";
 // 日報送信（本番 /submit の SubmitPageClientV2）用の架空データ。認証も外部へ送信しない。
 // 送信内容は console.info("preview submit", …) に出す（アプリ内ブラウザから確認する）。
 import type { PreviewFixture } from "@/lib/preview/fixtureStore";
@@ -16,6 +16,11 @@ const SHIFT = {
   ] }],
   existing: null,
 };
+// 追加コースの「完了」も北ルートと同じ配完表の読み取り項目に対応させる。
+const additionalCourses = flowCandidates.map(course => ({
+  ...course,
+  units: [{ ...SHIFT.units[0], fields: SHIFT.units[0].fields.filter(field => field.fieldKey === "delivered") }],
+}));
 const CYCLE_SHIFTS = [1, 2].map(cycleNo => ({ ...SHIFT, cycleNo, cycleLabel: `C${cycleNo}`, courseName: "日中サンプル",
   units: [{ ...SHIFT.units[0], fields: ["持出", "完了"].map((label, i) => ({ fieldKey: `${cycleNo === 1 ? "am" : "pm"}_${i ? "completed" : "mochidashi"}`,
     label, inputType: "INT", groupLabel: cycleNo === 1 ? "午前" : "午後", required: true })) }],
@@ -38,7 +43,7 @@ type State = { places: typeof PLACES; submissions: unknown[]; phoneVerified: boo
   recent: boolean; smsSent: boolean; challenge: string | null; attempts: number; statusFailures: number;
   sourceImages: SourceImage[]; readings: unknown[]; imageTemplates: boolean; rewardFetchFailures: number };
 
-type FixtureReceipt = { receiptKey: string; vehicleId: string | null; reportDate: string; stage: "required" | "not_required" | "complete"; attempts: number };
+type FixtureReceipt = { receiptKey: string; vehicleId: string | null; reportDate: string; stage: "required" | "not_required" | "complete"; attempts: number; pendingCourseCount?: number };
 const PARKING_FIXTURE_PREFIX = "hakotora-preview-pwa-parking:";
 function readParkingFixture(scenario: string): FixtureReceipt | null {
   try { return JSON.parse(sessionStorage.getItem(PARKING_FIXTURE_PREFIX + scenario) ?? "null") as FixtureReceipt | null; } catch { return null; }
@@ -47,10 +52,15 @@ function writeParkingFixture(scenario: string, value: FixtureReceipt | null) {
   if (value) sessionStorage.setItem(PARKING_FIXTURE_PREFIX + scenario, JSON.stringify(value));
   else sessionStorage.removeItem(PARKING_FIXTURE_PREFIX + scenario);
 }
+const vehicleReturnRequired = (scenario: string) =>
+  scenario !== "parking-monthly" && !scenario.startsWith("post-") && scenario !== "reward-breakdown";
+
 const fixtureParkingStage = (scenario: string, body: Record<string, unknown>) => {
-  const vehicleId = (body.items as { vehicleId?: string | null }[] | undefined)?.find(item => item.vehicleId)?.vehicleId ?? null;
-  const stage = scenario === "parking-monthly" || scenario.startsWith("post-") || scenario === "reward-breakdown" || !vehicleId ? "not_required" : "required";
-  writeParkingFixture(scenario, { vehicleId, stage, reportDate: String(body.reportDate), receiptKey: String(body.clientKey), attempts: 0 });
+  const items = (body.items ?? []) as { vehicleId?: string | null; request?: boolean }[];
+  const vehicleId = items.find(item => item.vehicleId)?.vehicleId ?? null;
+  const pendingCourseCount = items.filter(item => item.request).length;
+  const stage = vehicleId && vehicleReturnRequired(scenario) ? "required" : "not_required";
+  writeParkingFixture(scenario, { vehicleId, stage, reportDate: String(body.reportDate), receiptKey: String(body.clientKey), attempts: 0, pendingCourseCount });
   return { reportSaved: true, parkingStage: stage, parkingVehicleId: vehicleId };
 };
 
@@ -71,6 +81,7 @@ export const submitFixture: PreviewFixture<State> = {
     "no-course-options": { label: "追加候補なし", description: "当日シフトは残り、追加ボタンは出ない" },
     normal: { label: "通常", description: "車庫3件（豊中は区画あり・veh-1 は A-1 がいつもの）" },
     "parking-monthly": { label: "月額リース・駐車画面なし", description: "日報保存後は待機バーから完了へ" },
+    "parking-device": { label: "駐車・端末の現在地", description: "端末の位置情報を許可すると、その周辺の地図をMapboxから取得。日報と返却はプレビュー内に保存" },
     "parking-permission": { label: "駐車・位置情報の許可", description: "駐車画面を開いた時にブラウザの許可を確認。地図・候補は架空地点" },
     "parking-near": { label: "駐車・近くに登録場所", description: "架空の測位から登録車庫を提案" },
     "parking-far": { label: "駐車・近くに登録場所なし", description: "架空の地図からピンを選ぶ" },
@@ -89,7 +100,10 @@ export const submitFixture: PreviewFixture<State> = {
   createState: ({ scenario }) => ({ places: scenario === "no-places" ? [] : PLACES, submissions: [],
     phoneVerified: scenario.startsWith("parking-") || ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario), hasPasskey: scenario.startsWith("parking-") || ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario),
     recent: false, smsSent: false, challenge: null, attempts: 0, statusFailures: scenario === "setup-error" ? 1 : 0,
-    sourceImages: [], readings: [], imageTemplates: scenario !== "no-image-template", rewardFetchFailures: scenario === "post-error" ? 1 : 0 }),
+    sourceImages: scenario === "image-reupload" ? ["confirmed", "received"].map((status, index) => ({
+      id: `preview-image-${index + 1}`, status, original_filename: `sample-${index + 1}.png`,
+      report_date: new Date().toISOString().slice(0, 10), received_at: new Date().toISOString(), byte_size: 120000,
+    })) : [], readings: [], imageTemplates: scenario !== "no-image-template", rewardFetchFailures: scenario === "post-error" ? 1 : 0 }),
   onReset: ({ scenario }) => {
     resetReportFlow();
     writeParkingFixture(scenario, null);
@@ -103,7 +117,8 @@ export const submitFixture: PreviewFixture<State> = {
       if (!saved || saved.receiptKey !== request.params.get("key")) return { stage: "not_found" };
       return { stage: saved.stage, reportDate: saved.reportDate, vehicleId: saved.vehicleId };
     }
-    const flow = readReportFlow(request, scenario); if (flow !== undefined) return flow;
+    const flow = readReportFlow(request, scenario);
+    if (flow !== undefined) return path === "/api/me/report-form" ? { ...flow as object, vehicleReturnRequired: vehicleReturnRequired(scenario) } : flow;
     if (path === "/api/me/login-setup") {
       if (state.statusFailures-- > 0) throw new Error("設定を読み込めませんでした");
       return { phoneVerified: state.phoneVerified, phoneMasked: scenario === "no-phone" ? null : "下4桁 0000", hasPasskey: state.hasPasskey };
@@ -113,7 +128,11 @@ export const submitFixture: PreviewFixture<State> = {
     if (path === "/api/reports/vehicles-unlinked") return { vehicles: [] };
     if (path === "/api/reports/vehicles") return { vehicles: VEHICLES };
     if (path === "/api/reports/parking-places") return { places: state.places };
-    if (path === "/api/me/report-form") return { shifts: scenario === "no-shifts" ? [] : scenario === "course-add" ? [CYCLE_SHIFTS[0]] : scenario === "image-multi" ? [SHIFT,{ ...SHIFT,courseId: "course-2",courseName: "南ルート" }] : scenario === "image-reupload" ? CYCLE_SHIFTS.map(shift => ({ ...shift,existing: { vehicleId: "veh-1",meterValue: 50063,values: { "unit-1": Object.fromEntries(shift.units[0].fields.map((field,i) => [field.fieldKey,shift.cycleNo === 1 ? [71,63][i] : [52,47][i]])) } } })).reverse() : scenario === "cycles" ? [...CYCLE_SHIFTS].reverse() : [SHIFT], shiftVehicleId: "veh-1" };
+    if (path === "/api/me/report-form" && (scenario.startsWith("parking-") || scenario === "normal" || scenario === "no-places" || scenario === "image-multi" || scenario === "reward-breakdown")) {
+      const shifts = scenario === "image-multi" ? [SHIFT, { ...SHIFT, courseId: "course-2", courseName: "南ルート" }] : [SHIFT];
+      return { shifts, vehicleReturnRequired: vehicleReturnRequired(scenario), candidates: additionalCourses, shiftVehicleId: "veh-1" };
+    }
+    if (path === "/api/me/report-form") return { vehicleReturnRequired: vehicleReturnRequired(scenario), shifts: scenario === "no-shifts" ? [] : scenario === "course-add" ? [CYCLE_SHIFTS[0]] : scenario === "image-reupload" ? CYCLE_SHIFTS.map(shift => ({ ...shift,existing: { vehicleId: "veh-1",meterValue: 50063,values: { "unit-1": Object.fromEntries(shift.units[0].fields.map((field,i) => [field.fieldKey,shift.cycleNo === 1 ? [71,63][i] : [52,47][i]])) } } })).reverse() : scenario === "cycles" ? [...CYCLE_SHIFTS].reverse() : [SHIFT], shiftVehicleId: "veh-1" };
     if (path === "/api/me/report-image-templates") {
       return { templates: state.imageTemplates ? [scenario === "cycles" || scenario === "image-reupload" ? CYCLE_IMAGE_TEMPLATE : (() => { const template=previewImageTemplate({ unitId: "unit-1", doneKey: "delivered", backKey: "undelivered" }); return scenario === "image-multi" ? { ...template,definition:{ ...template.definition,fields:template.definition.fields.filter(field => ["takkyubin-done","takkyubin-back"].includes(field.id)) } } : template; })()] : [] };
     }
@@ -126,10 +145,13 @@ export const submitFixture: PreviewFixture<State> = {
         throw new Error("報酬の取得に失敗しました");
       }
       const zero = scenario === "post-zero";
-      const todayReward = zero ? 0 : 12000;
+      const receipt = readParkingFixture(scenario);
+      const includedPendingCourseCount = receipt?.pendingCourseCount ?? (scenario === "reward-breakdown" ? 1 : 0);
+      // 見本の日当は基本12,000円、追加の1コース・便につき税込3,000円。
+      const todayReward = zero ? 0 : 12000 + 3000 * includedPendingCourseCount;
       return { todayReward, blocks: [
         { id: "greeting", type: "greeting", title: "お疲れさまでした", message: "" },
-        { id: "reward", type: "today_reward", todayReward, breakdown: { beforeLease: zero ? 0 : 14000, dailyLease: zero ? 0 : 2000, monthlyLease: false, pendingCourseCount: scenario === "reward-breakdown" ? 1 : 0 } },
+        { id: "reward", type: "today_reward", todayReward, breakdown: { beforeLease: zero ? 0 : todayReward + 2000, dailyLease: zero ? 0 : 2000, monthlyLease: false, includedPendingCourseCount } },
       ] };
     }
     if (path.startsWith("/api/")) return {};

@@ -8,6 +8,7 @@ import {
   faCircleExclamation,
   faOilCan,
   faPhone,
+  faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import { reportCycleTone, reportCycleTitle, orderCourseCycles } from "@/lib/reportCycles";
 import { ReportFieldInputs } from "@/lib/components/ReportFieldInputs";
@@ -198,8 +199,8 @@ export default function SubmitPageClientV2() {
     error: formError,
     isInitialLoading: formLoading,
     mutate: mutateForm,
-  } = useApi<{ shifts: ShiftForm[]; candidates?: ShiftForm[]; revision: string; rejectedRequests?: { id: string; courseName: string; cycleNo: number }[]; shiftVehicleId?: string | null }>(
-    `/api/me/report-form?date=${encodeURIComponent(reportFormDateStr)}&candidates=1`,
+  } = useApi<{ shifts: ShiftForm[]; candidates?: ShiftForm[]; revision: string; rejectedRequests?: { id: string; courseName: string; cycleNo: number }[]; shiftVehicleId?: string | null; vehicleReturnRequired?: boolean }>(
+    `/api/me/report-form?date=${encodeURIComponent(reportFormDateStr)}&candidates=1&parkingPolicy=post_submit_map`,
     { revalidateOnFocus: false },
   );
 
@@ -406,12 +407,12 @@ export default function SubmitPageClientV2() {
   }
 
   if (parkingStep) {
-    return <main className="fixed inset-x-0 top-0 z-[100] isolate h-[100dvh] overflow-hidden bg-slate-100">
-      <h1 className="pointer-events-none absolute left-4 top-[max(.75rem,env(safe-area-inset-top))] z-20 rounded-full bg-white px-4 py-2 text-base font-semibold text-slate-900 shadow">駐車場所</h1>
+    return <section className="parking-page flex min-h-0 flex-1 flex-col bg-white" aria-labelledby="parking-title">
+      <h1 id="parking-title" className="flex min-h-12 shrink-0 items-center border-b border-slate-200 px-4 text-lg font-semibold text-slate-900">駐車場所</h1>
       <ParkingLocationForm key={parkingStep.receiptKey} places={parkingPlacesData?.places} loading={parkingPlacesLoading} lookupError={!!parkingPlacesError}
         locatingAllowed={parkingStep.reportDate === todayJST()} value={parkingDraft}
         error={message?.kind === "err" ? message.text : null} onConfirm={choice => saveParking(parkingStep, choice)} />
-    </main>;
+    </section>;
   }
 
   if (loading) {
@@ -613,9 +614,11 @@ export default function SubmitPageClientV2() {
         <div className="space-y-4">
           {shifts.map((s) => {
             const formKey = reportFormKey(s.courseId, s.cycleNo);
+            const isRequested = requestedKeys.includes(formKey);
+            const courseLabel = [s.courseName, s.cycleLabel || (s.cycleNo ? `C${s.cycleNo}` : "")].filter(Boolean).join(" ");
             return (
             <div key={formKey} className={`rounded-lg border ${reportCycleTone(s.cycleNo ?? 0).border} ${reportCycleTone(s.cycleNo ?? 0).surface}`}>
-              <div className={`flex flex-wrap items-center gap-2 px-4 py-2.5 border-b ${reportCycleTone(s.cycleNo ?? 0).border}`}>
+              <div className={`relative flex flex-wrap items-center gap-2 px-4 py-2.5 border-b ${isRequested ? "min-h-11 pr-14" : ""} ${reportCycleTone(s.cycleNo ?? 0).border}`}>
                 <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: s.color ?? "#94a3b8" }} />
                 <span className={(s.cycleNo ?? 0) > 0 ? "text-xs text-slate-600" : "font-medium text-slate-800"}>{s.courseName}</span>
                 {(s.cycleNo ?? 0) > 0 && (
@@ -624,8 +627,7 @@ export default function SubmitPageClientV2() {
                   </span>
                 )}
                 {s.carrierName && <span className="text-[11px] text-slate-400">{s.carrierName}</span>}
-                {requestedKeys.includes(formKey) && <span className="text-xs font-semibold text-amber-700">承認待ちの追加</span>}
-                {requestedKeys.includes(formKey) && <button type="button" disabled={submitting} onClick={async () => {
+                {isRequested && <button type="button" aria-label={`${courseLabel}の追加を取り消す`} disabled={submitting} onClick={async () => {
                   setMessage(null);
                   if (s.requestId) {
                     setSubmitting(true);
@@ -637,7 +639,9 @@ export default function SubmitPageClientV2() {
                   }
                   setShifts(current => s.requestAssigned ? current.map(item => item === s ? { ...item, requestId: undefined, requestAssigned: undefined } : item) : current.filter(item => reportFormKey(item.courseId, item.cycleNo) !== formKey));
                   setRequestedKeys(current => current.filter(key => key !== formKey));
-                }} className="ml-auto min-h-11 px-2 text-xs font-semibold text-slate-600 disabled:opacity-50">追加を取り消す</button>}
+                }} className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-slate-600 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-slate-700 disabled:opacity-50">
+                  <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
+                </button>}
               </div>
               <div className="px-4 py-3 space-y-4">
                 {s.units.length === 0 && <p className="text-xs text-slate-400">報告項目が設定されていません。</p>}
@@ -661,7 +665,7 @@ export default function SubmitPageClientV2() {
           placeholder="＋ コースを追加"
           clearable={false}
           disabled={submitting}
-          triggerClassName="min-h-12 !border-amber-400 !bg-amber-50 [&_.text-slate-400]:!font-semibold [&_.text-slate-400]:!text-slate-900 hover:!bg-amber-100 focus-visible:!ring-amber-300"
+          triggerClassName="!border [&_div.text-slate-400]:text-slate-600"
           options={choices.map(candidate => ({ value: reportFormKey(candidate.courseId, candidate.cycleNo), label: `${candidate.courseName}${candidate.cycleLabel ? ` ${candidate.cycleLabel}` : ""}` }))}
           onChange={key => {
             const candidate = choices.find(item => reportFormKey(item.courseId, item.cycleNo) === key);
@@ -697,7 +701,7 @@ export default function SubmitPageClientV2() {
         onClick={submit}
         className="w-full py-3 rounded-lg bg-slate-900 text-white font-medium disabled:opacity-50"
       >
-        {submitting ? "送信中…" : "送信"}
+        {vehicleId && formData?.vehicleReturnRequired ? "返却場所を選択" : "送信"}
       </button>
 
       {/* オイル交換リマインドモーダル */}

@@ -8,7 +8,7 @@ export default function ReportParkingMap({ center, currentFix, pin, onPin, place
   const addPin = () => onPin({ lat: point.lat + 0.002, lng: point.lng + 0.001 });
   const hold = useParkingLongPress(addPin);
   if (unavailable)
-    return <p role="status" className="absolute inset-x-4 top-20 rounded-xl bg-slate-100 p-3">地図を表示できません。登録場所は下から選べます。</p>;
+    return <p role="status" className="absolute inset-x-4 top-20 rounded-xl bg-slate-100 p-3">地図を表示できません。駐車場名で検索できます。</p>;
   return <div aria-label="駐車場所の地図（架空）" className="absolute inset-0 overflow-hidden bg-emerald-50"
     style={{ background: "repeating-linear-gradient(42deg,#e3f2e7 0 34px,#f8fafc 34px 40px,#dbeaf1 40px 63px)" }}>
     <button type="button" className="absolute inset-0" aria-label="架空の地図。長押しでピンを置く。キーボードでは Enter キー。"

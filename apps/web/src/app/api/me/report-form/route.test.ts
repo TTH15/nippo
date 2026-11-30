@@ -20,6 +20,8 @@ vi.mock("@/server/db/client", () => ({ supabase: {
       select: () => q,
       eq: (col: string, value: unknown) => { mock.filter(table, col, value); rows = rows.filter(row => row[col] === value); return q; },
       in: (col: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[col])); return q; },
+      lte: () => q,
+      or: () => q,
       order: () => q,
       then: (resolve: (value: unknown) => void) => Promise.resolve({ data: rows, error: table === "driver_courses" && mock.failing ? {} : null }).then(resolve),
     };
@@ -77,4 +79,11 @@ it("担当登録が読み取れない場合に全コースを返さない", asyn
   const response = await GET(request());
   expect(response.status).toBe(500);
   expect(await response.json()).not.toHaveProperty("candidates");
+});
+
+
+it.each([["MONTHLY", false], ["DAILY", true]])("日報フォームは%s契約の車両返却要否を返す", async (mode, required) => {
+  mock.rows.driver_leases = [{ driver_id: "self", mode, amount: 10000, valid_from: date }];
+  const response = await GET(request("&candidates=1&parkingPolicy=post_submit_map"));
+  expect(await response.json()).toHaveProperty("vehicleReturnRequired", required);
 });
