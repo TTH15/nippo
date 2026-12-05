@@ -51,8 +51,10 @@ it("表示で過去便を保持しても、追加候補へ無効C1を増やさ�
   const table = await screen.findByRole("table", { name: "ドライバー別シフト表" });
   const row = within(table).getByText("田中").closest("tr")!;
   fireEvent.click(within(row).getAllByRole("button", { name: "＋" })[0]);
-  fireEvent.click(screen.getByRole("button", { name: "変更する" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "変更する" })).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole("button", { name: "シフトを修正" }));
+  expect(screen.getByText(/修正後に日報の再承認が必要/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "承認を解除して修正を開始" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "承認を解除して修正を開始" })).not.toBeInTheDocument());
   fireEvent.click(within(row).getAllByRole("button", { name: "＋" })[0]);
   await screen.findByRole("button", { name: "＋C2" });
   expect(screen.getByRole("button", { name: "＋C2" }).parentElement).toHaveTextContent("過去コース");
