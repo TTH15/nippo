@@ -15,6 +15,8 @@ Claude Code の Stop フック（`~/.claude/bin/worklog-check.sh`）により、
 
 ## 月別
 
+- [2026年12月](worklog/2026-12.md)
+
 - [2026年11月](worklog/2026-11.md)
 
 - [2026年7月](worklog/2026-07.md) — 47件
@@ -22,7 +24,9 @@ Claude Code の Stop フック（`~/.claude/bin/worklog-check.sh`）により、
 - [2026年9月](worklog/2026-09.md) — 246件
 - [2026年10月](worklog/2026-10.md) — 48件
 
-## 直近のエントリ（2026-11）
+## 直近のエントリ
+
+- 2026-12-05 21:41 車両訂正時の承認維持と修正履歴。過去の日報12件を再確定 — [本文](worklog/2026-12.md)
 
 - 2026-11-30 15:36 管理日報を本番公開し、保全分960ファイルを機能別に判定 — [判定記録](development/release-review-2026-11-30.md)
 
