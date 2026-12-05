@@ -61,7 +61,7 @@ import ShiftReadinessPanel, { SHIFT_READINESS_KEY } from "./ShiftReadinessPanel"
 import ShiftImportModal, { isImportableShiftFile, mergeImportFiles } from "./ShiftImportModal";
 import PersonalShiftMemoBoard from "./PersonalShiftMemoBoard";
 import { ShiftExportDialog } from "./ShiftExportDialog";
-import { ShiftCorrectionDialog } from "./ShiftCorrectionDialog";
+import { ShiftCorrectionDialog, ShiftCorrectionHistory } from "./ShiftCorrectionDialog";
 import { shiftCorrectionState } from "@/lib/shiftCorrectionPolicy";
 import type { ShiftExportCell, ShiftExportData } from "@/lib/shiftExport/data";
 import { groupShiftExportCourses } from "@/lib/shiftExport/groupCourses";
@@ -3893,7 +3893,13 @@ export default function ShiftsPage() {
         if (!driver) return null;
         const correctionState = correctionStateFor(date, driverId);
         if (correctionState === "unavailable") return <ShiftCorrectionDialog driverId={driverId} driverName={getDisplayName(driver)} date={date} canUnlock={false} unavailable onClose={() => setEditingCell(null)} onOpened={mutateCorrections} />;
-        if (correctionState === "past-locked" || correctionState === "approved-locked") return <ShiftCorrectionDialog driverId={driverId} driverName={getDisplayName(driver)} date={date} canUnlock={hasCapability("can_manage_members") && hasCapability("can_manage_shifts") && hasCapability("can_edit_reports")} onClose={() => setEditingCell(null)} onOpened={mutateCorrections} />;
+        if (correctionState === "past-locked" || correctionState === "approved-locked") return <ShiftCorrectionDialog assignments={shifts.filter(s => s.driver_id === driverId && s.shift_date === date).map(s => {
+          const course = courses.find(c => c.id === s.course_id);
+          return { id: s.id, label: [course ? courseShiftLabel(course) : "コース", course && s.cycle_no ? courseCycleBadge(course,s.cycle_no) : ""].filter(Boolean).join(" "), value: s.uses_external_vehicle ? "external" : s.vehicle_id ?? "" };
+        })} options={fleetVehicles.map(v => {
+          const holder = getOtherVehicleHolderName(date,v.id,driverId);
+          return { value: v.id, label: formatPlateOneLine(v) + (holder ? "（"+holder+"さんも使用）" : ""), disabled: !!v.is_unavailable || !!loanedByDate.get(date)?.has(v.id) };
+        })} onVehicleSaved={canDispatch ? mutateShifts : undefined} driverId={driverId} driverName={getDisplayName(driver)} date={date} canUnlock={hasCapability("can_manage_members") && hasCapability("can_manage_shifts") && hasCapability("can_edit_reports")} onClose={() => setEditingCell(null)} onOpened={mutateCorrections} />;
         const correctionSession = correctionData?.sessions?.find(session => session.driver_id === driverId && session.shift_date === date);
         const placements = findDriverPlacementsOnDate(localShifts, date, driverId);
         const assignedCourses = placements
@@ -4261,6 +4267,7 @@ export default function ShiftsPage() {
                 >
                   完了
                 </button>
+                {correctionSession && <ShiftCorrectionHistory date={date} driverId={driverId} />}
                 {correctionSession && <button type="button" disabled={autoSaving > 0} onClick={async () => {
                   try {
                     await apiFetch("/api/admin/shifts/corrections", { method: "PATCH", body: JSON.stringify({ id: correctionSession.id }) });

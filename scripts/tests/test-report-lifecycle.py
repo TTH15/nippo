@@ -37,7 +37,7 @@ try:
         raise AssertionError('Expected rejection: '+source)
     sql((ROOT/'scripts/tests/fixtures/report-lifecycle-schema.sql').read_text())
     sql('ALTER TABLE daily_reports_v2 DROP COLUMN rejection_reason;')
-    migrations=['172_assign_shift_driver.sql','20261017081019_sync_reports_with_shift_changes.sql','20261017081031_bind_course_report_fields.sql','20261104092726_restore_approved_reports_on_shift_reassignment.sql','20261116153958_member_capability_grants.sql','20261116154418_report_course_requests.sql','20261116155246_shift_correction_sessions.sql','20261116174310_report_submission_approval_finalization.sql','20261124110312_restrict_driver_report_course_requests.sql']
+    migrations=['172_assign_shift_driver.sql','20261017081019_sync_reports_with_shift_changes.sql','20261017081031_bind_course_report_fields.sql','20261104092726_restore_approved_reports_on_shift_reassignment.sql','20261116153958_member_capability_grants.sql','20261116154418_report_course_requests.sql','20261116155246_shift_correction_sessions.sql','20261116174310_report_submission_approval_finalization.sql','20261124110312_restrict_driver_report_course_requests.sql','20261205123933_correct_shift_vehicle_with_history.sql']
     for migration in migrations:
         if migration == '20261116174310_report_submission_approval_finalization.sql':
             # 適用済みの承認時単価を持つ架空履歴。新しい確定ジョブで再計算しない。
@@ -166,6 +166,18 @@ try:
     denied(f"UPDATE daily_reports_v2 SET approved_at=NULL WHERE id='{rid}'",'確定済み')
     assert finalize()=='0'
     print('PASS: 03:00 boundary, unapproved/past protection, rate conflict, real calculation, immutable quantities/rates/shifts, idempotent finalization')
+    shift_id=sql(f"SELECT id FROM shifts WHERE driver_id='{driver}' AND shift_date='{date}' AND vehicle_id IS NULL LIMIT 1")
+    correction_sql=f"SET ROLE service_role; SELECT correct_shift_vehicle('{org}','{admin}','{driver}','{date}','{shift_id}',NULL,false,'{vehicle}',false)"
+    unchanged=sql("SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM daily_reports_v2 r")
+    sql(correction_sql)
+    expect("SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM daily_reports_v2 r",unchanged)
+    expect(f"SELECT vehicle_id FROM shifts WHERE id='{shift_id}'",vehicle)
+    expect(f"SELECT count(*) FROM shift_change_logs WHERE action='correct_vehicle' AND after->>'driverId'='{driver}' AND actor_driver_id='{admin}' AND before->>'label'='車両なし'",'1')
+    denied(correction_sql,'配車が変わりました')
+    denied(correction_sql.replace('service_role','authenticated'),'permission denied')
+    denied(correction_sql.replace(org,other_org),'対象を確認')
+    denied(f"UPDATE shifts SET vehicle_id=NULL WHERE id='{shift_id}'",'過去')
+    print('PASS: vehicle-only correction preserves all report columns, audits actor and plate, rejects stale and cross-tenant writes')
     # 管理者の修正開始で数量を保持し、再承認するまで再確定できない。
     correction=sql(f"SET ROLE service_role; SELECT begin_shift_correction('{org}','{admin}','{driver}','{date}',NULL)")
     expect('SELECT count(*) FROM daily_reports_v2 WHERE approved_at IS NOT NULL OR finalized_at IS NOT NULL','0')

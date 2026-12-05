@@ -69,6 +69,7 @@ function createData(scenario: string) {
     valid_to: null as string | null,
   }));
   return { courses, drivers: scenario === "empty" ? [] : drivers, vehicles, driverLeases, shifts: [] as PreviewShift[], baselines, requirements, readinessSettings, deadlineRules, timeSlots,
+    history: [] as { id: string; driverId: string; date: string; actor: string; at: string; title: string; detail: string }[],
     correctionSessions: [] as { id: string; driver_id: string; shift_date: string }[], approvedReports: scenario === "correction" ? [{ driver_id: drivers[2].id, report_date: day(-2) }] : [] as { driver_id: string; report_date: string }[],
     seeded: new Set<string>(), revision: 0,
     sharedBoard: null as Record<string, unknown> | null, sharedRevision: 0, sharedFailed: false };
@@ -189,6 +190,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
   read(state, request, { driver, scenario }) {
     const { path, params } = request;
     const flow = readReportFlow(request, scenario); if (flow !== undefined) return flow;
+    if (path === "/api/admin/shifts/corrections/history") return { rows: state.history.filter(r => r.driverId === params.get("driverId") && r.date === params.get("date")).slice().reverse() };
     if (path === "/api/admin/shifts/corrections") return { sessions: state.correctionSessions.map(item => ({ ...item })), finalized: state.approvedReports.map(item => ({ ...item })) };
     if (path === "/api/admin/shifts/memo/board") {
       if (["shared-live", "shared-missed"].includes(scenario)) {
@@ -261,15 +263,29 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
   write(state, request, { role, scenario }) {
     const { path, body } = request;
     const flow = writeReportFlow(request, scenario, role); if (flow !== undefined) return flow;
+    const record = (driverId: string,date: string,title: string,detail = "") => state.history.push({ id: String(state.revision++), at: new Date().toISOString(), actor: "見本管理者", driverId,date,title,detail });
+    if (path === "/api/admin/shifts/corrections/vehicle") {
+      if (role !== "admin") throw new Error("権限がありません");
+      const row = state.shifts.find(s => s.id===body.shiftId && s.driver_id===body.driverId && s.shift_date===body.date);
+      if (!row || (row.vehicle_id ?? null)!==body.expected || !!row.uses_external_vehicle!==body.expectedExternal) throw new Error("配車が変わりました");
+      const label = () => row.uses_external_vehicle ? "他社車両" : state.vehicles.find(v => v.id===row.vehicle_id)?.number_numeric ?? "車両なし";
+      const before = label();
+      row.vehicle_id = typeof body.vehicleId === "string" ? body.vehicleId : null;
+      row.uses_external_vehicle = body.external===true;
+      record(row.driver_id!,row.shift_date,"車両を訂正",before+" → "+label());
+      return { ok: true };
+    }
     if (path === "/api/admin/shifts/corrections") {
       if (role !== "admin") throw new Error("権限がありません");
       if (typeof body.driverId === "string" && typeof body.date === "string") {
         if (state.correctionSessions.some(item => item.driver_id === body.driverId && item.shift_date === body.date)) throw new Error("すでに修正中です");
         const session = { id: `correction-${state.revision++}`, driver_id: body.driverId, shift_date: body.date };
+        record(session.driver_id,session.shift_date,"シフト修正を開始");
         state.correctionSessions.push(session); return { id: session.id };
       }
       const session = state.correctionSessions.find(item => item.id === body.id);
       if (!session) throw new Error("修正が見つかりません");
+      record(session.driver_id,session.shift_date,"シフト修正を完了");
       state.correctionSessions = state.correctionSessions.filter(item => item.id !== body.id);
       return { ok: true };
     }

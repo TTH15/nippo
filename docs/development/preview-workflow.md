@@ -564,3 +564,5 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 | `parking-resume-offline` | 地図で再読み込みして「もう一度確認」 | 日報は保存済み。照会だけ再試行し、駐車登録へ戻る |
 | `parking-retry` | 京都車庫を選び「ここに返却」を2回、初回のエラー後に押し直す | 初回は駐車未保存、選択を保って駐車だけ再送 |
 | `parking-response-lost` | 京都車庫で返却し、エラー後に再読み込み | 駐車は保存済み。照会で完了に進む |
+
+過去のシフトの車両訂正は `npm run preview:admin -- admin --port 3238` で起動し、`/preview/admin/shifts?scenario=correction&role=admin` を開く。過去の稼働セルで「車両のみ訂正」を選び、保存後に同じセルの「修正履歴」を開く。本番のシフト画面を使い、配車・履歴は架空データに保存する。
