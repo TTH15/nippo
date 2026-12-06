@@ -1,3 +1,4 @@
+import { externalPlateData } from "./shiftExport/externalPlate";
 import { renderPlateImage } from "./plateImage";
 import type { VehiclePlateData } from "./components/VehiclePlate";
 import { captureScale } from "./imageCaptureScale";
@@ -50,7 +51,8 @@ export async function captureDispatchImage(source: HTMLElement, options: {
       // 番号未登録車の車種名表示は、そのまま取り込む。
       if (!inner) return;
       const data = slot.dataset;
-      const vehicle: VehiclePlateData = {
+      const external = data.externalPlate ? externalPlateData(data.externalPlate) : null;
+      const vehicle: VehiclePlateData = external ?? {
         id: data.mobileExportPlateId ?? "export",
         plate_color: (data.mobileExportPlateColor ?? "black") as VehiclePlateData["plate_color"],
         number_prefix: data.mobileExportPlateRegion,
@@ -58,7 +60,7 @@ export async function captureDispatchImage(source: HTMLElement, options: {
         number_hiragana: data.mobileExportPlateKana,
         number_numeric: data.mobileExportPlateNumber,
       };
-      const plate = await renderPlateImage(vehicle, inner.getBoundingClientRect().width || 88);
+      const plate = await renderPlateImage(vehicle, inner.getBoundingClientRect().width || 88, !external);
       // 影の領域は絶対配置で外へ広げ、元のプレートの大きさや文字間隔を変えない。
       const image = new Image();
       image.src = plate.canvas.toDataURL("image/png");

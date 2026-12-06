@@ -6,6 +6,7 @@ import { createFixtureStore } from "@/lib/preview/fixtureStore";
 import { VehicleDetailProvider } from "@/lib/components/VehicleDetailSheet";
 import { buildPreviewHref, parsePreviewLocation, PREVIEW_ROLES, PREVIEW_ROLE_ORDER } from "@/lib/preview/scenario";
 import { scenariosOf } from "@/lib/preview/fixtureStore";
+import TimelinePreview from "./shift-timeline/TimelinePreview";
 import { PREVIEW_PAGES, findPageBySlug } from "./fixtures";
 import { PreviewRuntimeContext, setPreviewRuntime, type PreviewRuntime } from "./kernel/runtime";
 import { PREVIEW_PREFIX, slugFromPreviewPath, toPreviewHref } from "./kernel/paths";
@@ -122,7 +123,7 @@ export default function AdminPreviewApp() {
     const params = new URLSearchParams(location.search);
     return <IndexPage missing={slug ? `${PREVIEW_PREFIX}/${slug}` : params.get("missing")} />;
   }
-  const Page = page.Page;
+  const Page = page.slug === "shifts" && store.scenario === "vehicle-timeline" ? TimelinePreview : page.Page;
   return (
     <PreviewRuntimeContext.Provider value={runtime}>
       {/* 本番の (admin)/layout.tsx と同じく、運営の画面ではプレートの長押しで詳細が出る */}

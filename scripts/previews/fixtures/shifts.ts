@@ -7,7 +7,7 @@ import { applyBoardChanges, sameBoardValue, type BoardChange } from "@/lib/shift
 
 const names = ["佐藤 翔太", "田中 美咲", "鈴木 大輔", "高橋 健太", "伊藤 彩", "渡辺 直樹"];
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-export type PreviewShift = { id: string; shift_date: string; course_id: string; cycle_no: number; slot: number; driver_id: string | null; vehicle_id?: string | null; uses_external_vehicle?: boolean };
+export type PreviewShift = { id: string; shift_date: string; course_id: string; cycle_no: number; slot: number; driver_id: string | null; vehicle_id?: string | null; uses_external_vehicle?: boolean; external_vehicle_company?: string | null; external_vehicle_number?: string | null };
 const LIVE_BOARD_KEY = "hakotora_preview_shared_memo_live_v1";
 function loadLiveBoard(): { board: Record<string, unknown> | null; revision: number } | null {
   try {
@@ -138,6 +138,8 @@ function readinessResponse(state: ShiftsFixtureState, scenario: string) {
 export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
   id: "shifts", title: "シフト・シフトメモ", pathname: "/admin/shifts",
   scenarios: {
+    "vehicle-timeline": { label: "時間帯別の配車", description: "シフトと車両貸出を半月表・時間帯で編集" },
+    "external-vehicles": { label: "他社車両・休", description: "便別の車両と出力" },
     "autosave-slow": { label: "シフト保存中", description: "8秒待つ保存でツールバーと状態表示を確認" },
     "settings-loading": { label: "設定だけ読み込み中", description: "シフト提出の設定を開く" },
     "course-add": { label: "日報の追加反映", description: "承認前後の本人シフト" },
@@ -200,6 +202,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
       return { board: state.sharedBoard, revision: state.sharedRevision };
     }
     if (path === "/api/admin/invoice-addresses") return { addresses: [] };
+    if (path === "/api/admin/shifts/vehicle") return { companies: scenario === "empty" ? [] : ["サンプル物流", "見本運送"] };
     if (path === "/api/admin/shifts/pending-changes") return { enabled: false, changes: [], canSend: false };
     if (path === "/api/admin/shifts/readiness") return readinessResponse(state, scenario);
     // 提出締切・便（時間帯）タブ。fixture が無いと「プレビュー対象外」になり、
@@ -238,7 +241,12 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
           const vehicle = state.vehicles.length
             ? state.vehicles[(date.getUTCDate() + lanes.indexOf(lane)) % state.vehicles.length]
             : null;
-          state.shifts.push({ id: `${day}-${lane.id}`, shift_date: day, course_id: lane.routeId, cycle_no: cycle, slot: 1, driver_id: assignedDriverId, vehicle_id: vehicle?.id ?? null });
+          const sample = scenario === "external-vehicles";
+          const external = sample && cycle === 2;
+          state.shifts.push({ id: `${day}-${lane.id}`, shift_date: day, course_id: lane.routeId, cycle_no: cycle, slot: 1,
+            driver_id: assignedDriverId, vehicle_id: external || (sample && cycle === 1) ? null : vehicle?.id ?? null,
+            uses_external_vehicle: external, external_vehicle_company: external && day === start ? "見本運送" : null,
+            external_vehicle_number: external && day === start ? "京都 481 り 12-34" : external && date.getUTCDate() % 4 === 1 ? "56-78" : null });
         }
       }
       if (scenario === "unmapped") assignments[`${lanes[0].id}|${start}`] = [{ placementId: "extra", personKey: "custom:応援", name: "応援" }];
@@ -258,7 +266,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
     const drivers = scenario === "period-roster" ? state.drivers.filter(d => isMemberInPeriod(d, start, end) || assigned.has(d.id)) : state.drivers;
     const assignedCourses = new Set(shifts.map(s => s.course_id));
     const courses = scenario === "period-roster" ? state.courses.filter(c => !c.archived_at || assignedCourses.has(c.id)) : state.courses;
-    return { courses, drivers, shifts, requests: ["memo-colors","memo-read"].includes(scenario) ? [{ driver_id:id(6),request_date:start,slot_id:null }] : [], slots: [], vehicles: state.vehicles, vehicle_driver_links: [], vehicle_loans: [], recent_assignments: [], driver_leases: state.driverLeases };
+    return { courses, drivers, shifts, requests: ["memo-colors","memo-read","external-vehicles"].includes(scenario) ? [{ driver_id:id(6),request_date:start,slot_id:null }] : [], slots: [], vehicles: state.vehicles, vehicle_driver_links: [], vehicle_loans: [], recent_assignments: [], driver_leases: state.driverLeases };
   },
   write(state, request, { role, scenario }) {
     const { path, body } = request;
@@ -297,10 +305,26 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
       };
       const row = state.shifts.find(s => s.shift_date === shiftDate && s.course_id === courseId && s.cycle_no === cycleNo && s.slot === slot);
       if (!row?.driver_id) throw new Error("この枠にドライバーがいません。");
+      if (scenario === "conflict" && state.revision === 0 && hasExpectation) {
+        state.revision++;
+        row.vehicle_id = state.vehicles.find(v => v.id !== expectedVehicleId && v.id !== vehicleId)?.id ?? null;
+        row.uses_external_vehicle = false;
+      }
       if (hasExpectation && (row.vehicle_id ?? null) !== (expectedVehicleId ?? null)) throw new Error("別の変更が保存されています。最新の状態を確認してください。");
+      const details = body.externalDetails as { company: string; number: string; driverId: string; shiftId: string; expectedCompany: string | null; expectedNumber: string | null } | undefined;
+      if (details && (!row.uses_external_vehicle || row.id !== details.shiftId || row.driver_id !== details.driverId ||
+        (row.external_vehicle_company ?? null) !== details.expectedCompany || (row.external_vehicle_number ?? null) !== details.expectedNumber)) {
+        throw new Error("別の変更が保存されています。最新の状態を確認してください。");
+      }
+      if (details || !usesExternalVehicle) {
+        row.external_vehicle_company = details?.company.trim() || null;
+        row.external_vehicle_number = details?.number.trim() || null;
+      }
       row.vehicle_id = vehicleId;
       row.uses_external_vehicle = usesExternalVehicle === true;
-      return { shift: row };
+      const result = { shift: { ...row } };
+      if (scenario === "autosave-slow") return new Promise(resolve => setTimeout(() => resolve(result), 8000));
+      return result;
     }
     if (path === "/api/admin/shifts/memo/read") {
       if (role !== "admin") throw new Error("この操作の権限がありません。");

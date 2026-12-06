@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Calendar } from "@/lib/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/lib/ui/popover";
 import { Button } from "@/lib/ui/button";
-import { CalendarIcon } from "lucide-react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faCalendarDays } from "@fortawesome/free-solid-svg-icons";
 import { format, isBefore, isAfter } from "date-fns";
 import { ja } from "date-fns/locale";
 import type { Matcher } from "react-day-picker";
@@ -71,15 +72,16 @@ export function DateRangeDualPicker({
           <PopoverTrigger asChild>
             <Button
               variant="outline"
+              aria-label={value?.startDate ? `開始日　${format(value.startDate, "yyyy/MM/dd（E）", { locale: ja })}` : "開始日を選択"}
               className="w-full sm:w-[180px] justify-start text-left font-normal"
             >
-              <CalendarIcon className="mr-2 h-4 w-4" />
+              <FontAwesomeIcon icon={faCalendarDays} className="mr-2 h-4 w-4 shrink-0" />
               {value?.startDate
-                ? format(value.startDate, "yyyy/MM/dd", { locale: ja })
+                ? format(value.startDate, "yyyy/MM/dd（E）", { locale: ja })
                 : "開始日を選択"}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
+          <PopoverContent className="w-auto max-w-[calc(100vw-1rem)] overflow-x-auto p-0" align="start" collisionPadding={8}>
             <Calendar
               mode="single"
               selected={value?.startDate}
@@ -108,15 +110,16 @@ export function DateRangeDualPicker({
           <PopoverTrigger asChild>
             <Button
               variant="outline"
+              aria-label={value?.endDate ? `終了日　${format(value.endDate, "yyyy/MM/dd（E）", { locale: ja })}` : "終了日を選択"}
               className="w-full sm:w-[180px] justify-start text-left font-normal"
             >
-              <CalendarIcon className="mr-2 h-4 w-4" />
+              <FontAwesomeIcon icon={faCalendarDays} className="mr-2 h-4 w-4 shrink-0" />
               {value?.endDate
-                ? format(value.endDate, "yyyy/MM/dd", { locale: ja })
+                ? format(value.endDate, "yyyy/MM/dd（E）", { locale: ja })
                 : "終了日を選択"}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
+          <PopoverContent className="w-auto max-w-[calc(100vw-1rem)] overflow-x-auto p-0" align="start" collisionPadding={8}>
             <Calendar
               mode="single"
               selected={value?.endDate}

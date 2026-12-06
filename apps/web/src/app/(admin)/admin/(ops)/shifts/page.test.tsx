@@ -25,7 +25,7 @@ describe("本番シフトページの表示操作", () => {
     const table = await screen.findByRole("table", { name: "ドライバー別シフト表" });
     expect(within(table).getByRole("columnheader", { name: "月額リース 3人" })).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: "日額リース 5人" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "9月前半を表示" }));
+    fireEvent.click(screen.getByRole("button", { name: "次の期間" }));
     await waitFor(() => expect(within(table).getByRole("columnheader", { name: "月額リース 4人" })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "表示" }));
     const displayPanel = screen.getByRole("dialog", { name: "表示" });
@@ -95,9 +95,9 @@ describe("本番シフトページの表示操作", () => {
     expect(screen.queryByRole("button", { name: "標準" })).not.toBeInTheDocument();
     const table = screen.getByRole("table", { name: "ドライバー別シフト表" });
     expect(within(table).queryAllByTestId("vehicle-plate")).toHaveLength(0);
-    const period = screen.getByRole("group", { name: "表示する年月と期間" });
-    expect(within(period).getByRole("button", { name: /年.*月/ })).toBeInTheDocument();
-    expect(within(period).getByRole("button", { name: /^前半\s*（1〜15日）$/ })).toBeInTheDocument();
+    const period = screen.getByRole("group", { name: "表示する期間" });
+    expect(within(period).getByRole("button", { name: "基準日を選択" })).toHaveTextContent("2026/8/16");
+    expect(within(period).getByRole("button", { name: "半月" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "表示" }));
     const options = screen.getByRole("group", { name: "表示する項目" });
     fireEvent.click(within(options).getByRole("button", { name: "車両" }));
@@ -123,7 +123,7 @@ describe("シフト表とメモの入口", () => {
     memo.unmount();
     render(<ShiftsPage />);
     expect(screen.getByRole("heading", {name:"シフト表",level:1})).toBeInTheDocument();
-    expect(screen.getByRole("button", {name:"2026年9月"})).toBeInTheDocument();
-    expect(screen.getByRole("button", {name:"前半（1〜15日）"})).toHaveAttribute("aria-pressed","true");
+    expect(screen.getByRole("button", {name:"基準日を選択"})).toHaveTextContent("2026/9/1");
+    expect(screen.getByRole("button", {name:"半月"})).toHaveAttribute("aria-pressed","true");
   });
 });

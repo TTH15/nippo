@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     const fleetById = new Map(vehicles.map(v => [v.id, v]));
     // tenant-scope-ok: courseIds / driverIds は自社の courses・drivers（.eq("org_id", orgId)）から作った集合
     const shiftRows = await fetchByIds(courseIds, (slice, from, to) => supabase.from("shifts")
-      .select("id, shift_date, course_id, cycle_no, slot, driver_id, vehicle_id, uses_external_vehicle, meeting_place, meeting_time, arrival_time, end_time")
+      .select("id, shift_date, course_id, cycle_no, slot, driver_id, vehicle_id, uses_external_vehicle, external_vehicle_company, external_vehicle_number, meeting_place, meeting_time, arrival_time, end_time")
       .in("course_id", slice).gte("shift_date", startDate).lte("shift_date", endDate).order("id").range(from, to));
     const shiftsAt = performance.now();
     // 既存の不正な横断参照もレスポンスへ流さない。

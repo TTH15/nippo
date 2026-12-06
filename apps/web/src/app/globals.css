@@ -47,6 +47,30 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* 管理画面のツールバー。操作のまとまりを保ったまま、使える幅に合わせて改行する。 */
+.admin-toolbar {
+  --toolbar-control-gap: 8px;
+  --toolbar-row-gap: 12px;
+  --toolbar-group-gap: 16px;
+  --toolbar-control-height: 36px;
+  display: grid;
+  gap: var(--toolbar-row-gap);
+  margin-block-end: var(--toolbar-group-gap);
+}
+.admin-toolbar-row, .admin-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+.admin-toolbar-row { gap: var(--toolbar-row-gap) var(--toolbar-group-gap); }
+.admin-toolbar-group { gap: var(--toolbar-control-gap); }
+.admin-toolbar-heading { justify-content: space-between; }
+
+@media (max-width: 639px) {
+  .admin-toolbar { --toolbar-control-height: 44px; }
+}
+
 /* ===== さりげない開閉アニメーション（急な画面変化で疲れないように） ===== */
 @keyframes modalBackdropIn {
   from { opacity: 0; }

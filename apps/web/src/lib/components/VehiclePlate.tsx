@@ -113,6 +113,7 @@ export function VehiclePlate({
   onClick,
   compact = false,
   glow = true,
+  showDefaults = true,
   className,
 }: {
   vehicle: VehiclePlateData;
@@ -120,6 +121,7 @@ export function VehiclePlate({
   onClick?: () => void;
   compact?: boolean;
   glow?: boolean;
+  showDefaults?: boolean;
   className?: string;
 }) {
   const warningId = useId();
@@ -165,14 +167,14 @@ export function VehiclePlate({
   const kanaH = plateLayout.bottom.kanaHeight * k; // かなは一連の半分弱・数字の高さの中央に置く（実物準拠）
   const serialH = plateLayout.bottom.serialHeight * k;
 
-  const regionText = vehicle.number_prefix || "京都";
-  const classText = vehicle.number_class || "400";
-  const kanaText = vehicle.number_hiragana || "わ";
+  const regionText = vehicle.number_prefix || (showDefaults ? "京都" : "");
+  const classText = vehicle.number_class || (showDefaults ? "400" : "");
+  const kanaText = vehicle.number_hiragana || (showDefaults ? "わ" : "");
   const { seq: serialSeq, showHyphen } = plateSerialGlyphSeq(vehicle.number_numeric || "");
 
   const regionGlyphs = lookupGlyphs("kanji", regionText);
   const classGlyphs = lookupGlyphs("classification", classText);
-  const kanaGlyphs = lookupGlyphs("hiragana", kanaText);
+  const kanaGlyphs = kanaText ? lookupGlyphs("hiragana", kanaText) : null;
   const serialGlyphs = lookupGlyphs("serial", serialSeq.join(""));
 
   // 漢字・かな・分類: グリフ単体を行の高さへ正規化（素材ごとのキャンバス縮尺差を吸収）。
@@ -189,7 +191,7 @@ export function VehiclePlate({
   const classSlotW = maxGlyphW(classCat.glyphs, /^\d$/);
 
   const interactive = typeof onClick === "function";
-  const wrapperClass = `relative isolate block text-left rounded-lg overflow-visible ${
+  const wrapperClass = `relative isolate block text-left overflow-visible ${
     interactive ? "border-2 transition-all" : "border-0"
   } ${
     interactive
@@ -200,13 +202,17 @@ export function VehiclePlate({
   } ${size} ${className ?? ""}`;
 
   // wrapper に container-type を設定し、内部の cqw を有効にする
-  const wrapperStyle: React.CSSProperties = { containerType: "inline-size" } as React.CSSProperties;
+  const wrapperStyle: React.CSSProperties = {
+    containerType: "inline-size",
+    borderRadius: `${plateLayout.cornerRadius / plateLayout.referenceWidth * 100}% / ${plateLayout.cornerRadius / plateLayout.referenceHeight * 100}%`,
+  };
 
   const inner = hasPlate ? (
     <div
-      className="relative w-full rounded-lg overflow-hidden"
+      className="relative w-full overflow-hidden"
       style={{
         aspectRatio: "2 / 1",
+        borderRadius: scaleLenPx(plateLayout.cornerRadius * k),
         backgroundColor: scheme.bg,
         border: `${scaleLenPx(borderWidthPx)} solid ${scheme.frame}`,
         boxShadow: `inset 0 0 0 ${scaleLenPx(insetShadowPx)} ${scheme.inset}, 0 2px 8px rgba(0,0,0,0.3)`,
@@ -380,7 +386,8 @@ export function VehiclePlate({
       </div>
     </div>
   ) : (
-    <div className="bg-slate-100 aspect-[2/1] flex items-center justify-center text-slate-500 text-sm p-2 rounded-lg">
+    <div className="bg-slate-100 aspect-[2/1] flex items-center justify-center text-slate-500 text-sm p-2"
+      style={{ borderRadius: scaleLenPx(plateLayout.cornerRadius * k) }}>
       {[vehicle.manufacturer, vehicle.brand].filter(Boolean).join(" ") || "車両"}
     </div>
   );

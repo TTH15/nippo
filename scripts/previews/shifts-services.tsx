@@ -13,7 +13,7 @@ const courses = [
 ];
 const drivers = names.map((name, i) => ({ id: `driver-${i + 1}`, name, list_no: i + 1, driver_courses: courses.map(c => ({ course_id: c.id })) }));
 const vehicles = names.map((_, i) => ({ id: `vehicle-${i + 1}`, number_prefix: i % 2 ? "京都" : "大阪", number_class: "480", number_hiragana: i % 2 ? "れ" : "り", number_numeric: String(1201 + i * 517), plate_color: "black", ...(i === 0 ? { oil_change_interval: 5000, last_oil_change_mileage: 0, current_mileage: 5100 } : {}), ...(i === 11 ? { number_prefix: null, number_class: null, number_hiragana: null, number_numeric: null, manufacturer: "スズキ", brand: "エブリイ" } : {}) }));
-type MockShift = { id: string; shift_date: string; course_id: string; cycle_no: number; slot: number; driver_id: string | null; vehicle_id?: string | null; uses_external_vehicle?: boolean; meeting_time?: string | null; vehicles?: unknown };
+type MockShift = { id: string; shift_date: string; course_id: string; cycle_no: number; slot: number; driver_id: string | null; vehicle_id?: string | null; uses_external_vehicle?: boolean; external_vehicle_company?: string | null; external_vehicle_number?: string | null; meeting_time?: string | null; vehicles?: unknown };
 const periodData = new Map<string, { courses: typeof courses; drivers: typeof drivers; vehicles: typeof vehicles; shifts: MockShift[]; requests: unknown[]; slots: unknown[]; vehicle_driver_links: unknown[] }>();
 const cache = new Map<string, unknown>();
 const subscribers = new Set<() => void>();
@@ -120,7 +120,19 @@ export async function apiFetch<T>(key: string, init?: RequestInit): Promise<T> {
     if (key === "/api/admin/shifts") {
       changed = { ...old, id: old?.id ?? `mock-${revision}`, shift_date: body.shiftDate, course_id: body.courseId, slot: body.slot, cycle_no: body.cycleNo ?? 0, driver_id: body.driverId };
     } else if (old) {
-      changed = key.endsWith("/vehicle") ? { ...old, vehicle_id: body.vehicleId, vehicles: vehicles.find(v => v.id === body.vehicleId), uses_external_vehicle: body.usesExternalVehicle } : { ...old, meeting_time: body.meetingTime };
+      if (key.endsWith("/vehicle")) {
+        const details = body.externalDetails;
+        if (details && (old.id !== details.shiftId || old.driver_id !== details.driverId || !old.uses_external_vehicle ||
+          (old.external_vehicle_company ?? null) !== details.expectedCompany || (old.external_vehicle_number ?? null) !== details.expectedNumber)) {
+          throw new Error("別の変更が保存されています。最新の状態を確認してください。");
+        }
+        changed = { ...old, vehicle_id: body.vehicleId, vehicles: vehicles.find(v => v.id === body.vehicleId),
+          uses_external_vehicle: body.usesExternalVehicle,
+          external_vehicle_company: body.usesExternalVehicle ? (details ? details.company.trim() || null : old.external_vehicle_company) : null,
+          external_vehicle_number: body.usesExternalVehicle ? (details ? details.number.trim() || null : old.external_vehicle_number) : null };
+      } else {
+        changed = { ...old, meeting_time: body.meetingTime };
+      }
     }
     if (changed) { if (index >= 0) data.shifts[index] = changed; else data.shifts.push(changed); }
   }

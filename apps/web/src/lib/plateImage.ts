@@ -25,7 +25,7 @@ function loadGlyph(src: string): Promise<HTMLImageElement> {
 }
 
 /** 実際のVehiclePlateを同じ幅で配置し、CSS適用後の座標を取得する。文字配置は複製しない。 */
-function measurePlate(vehicle: VehiclePlateData, width: number) {
+function measurePlate(vehicle: VehiclePlateData, width: number, showDefaults: boolean) {
   const host = document.createElement("div");
   host.setAttribute("aria-hidden", "true"); host.inert = true;
   Object.assign(host.style, { position: "fixed", left: "-10000px", top: "0", width: `${width}px`, pointerEvents: "none" });
@@ -35,7 +35,7 @@ function measurePlate(vehicle: VehiclePlateData, width: number) {
     // ★max-w を外す。compact の既定は max-w-[100px] で、これを残すと**渡した幅より小さく**
     //   描かれる（幅を受け取る関数として壊れている）。セル幅が100pxを超える表では、
     //   画面のプレートより画像のプレートだけ細くなる（2026-09-19 シフト表の出力で発覚）。
-    flushSync(() => root.render(createElement(VehiclePlate, { vehicle, compact: true, className: "w-full !max-w-none" })));
+    flushSync(() => root.render(createElement(VehiclePlate, { vehicle, compact: true, showDefaults, className: "w-full !max-w-none" })));
     const plate = host.querySelector<HTMLElement>('[style*="aspect-ratio"]');
     if (!plate) throw new Error("プレートの表示を取得できませんでした");
     const bounds = plate.getBoundingClientRect();
@@ -75,10 +75,10 @@ function makeCanvas(width: number, height: number) {
 }
 
 /** SVGの字形と実画面の座標・余白・配色をCanvasへ写す。画像化ライブラリのCSS mask対応に依存しない。 */
-export async function renderPlateImage(vehicle: VehiclePlateData, plateWidth = PLATE_WIDTH): Promise<PlateImage> {
+export async function renderPlateImage(vehicle: VehiclePlateData, plateWidth = PLATE_WIDTH, showDefaults = true): Promise<PlateImage> {
   // Reactのeffect中から呼ばれても、別rootの同期レイアウトを安全に取得する。
   await document.fonts.ready;
-  const plate = measurePlate(vehicle, plateWidth);
+  const plate = measurePlate(vehicle, plateWidth, showDefaults);
   const glyphs = plate.items.filter(item => item.visible && item.src);
   const sources = new Map(await Promise.all(glyphs.map(async item => [item.src!, await loadGlyph(item.src!)] as const)));
   const padding = SHADOW_PADDING;

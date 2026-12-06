@@ -5,13 +5,12 @@ import { preload } from "swr";
 import { Skeleton } from "@/lib/components/Skeleton";
 import { apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
-import ShiftPlanConfirmations from "./ShiftPlanConfirmations";
 import { swrFetcher } from "@/lib/swr";
 import { ErrorDialog } from "@/lib/components/ErrorDialog";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark, faLock } from "@fortawesome/free-solid-svg-icons";
-import { VehiclePlate } from "@/lib/components/VehiclePlate";
-import type { ShiftRequest, DriverSlot, PeriodInfo, MeShift, ShiftVehicle as MeShiftVehicle } from "@repo/core/types";
+import { DriverShiftCalendar } from "./DriverShiftCalendar";
+import type { ShiftRequest, DriverSlot, PeriodInfo, MeShiftsResponse } from "@repo/core/types";
 import {
   getDaysInMonth,
   monthDateRange,
@@ -56,27 +55,9 @@ export default function ShiftsPage() {
   } | null>(null);
 
   const [shiftMonth, setShiftMonth] = useState(nowYearMonth1);
-  const [shifts, setShifts] = useState<MeShift[]>([]);
-  const [shiftsError, setShiftsError] = useState<string | null>(null);
 
   const days = useMemo(() => getDaysInMonth(viewDate.year, viewDate.month), [viewDate]);
   const monthStr = `${viewDate.year}-${String(viewDate.month + 1).padStart(2, "0")}`;
-
-  const shiftViewDays = useMemo(
-    () => getDaysInMonth(shiftMonth.year, shiftMonth.month - 1),
-    [shiftMonth]
-  );
-  const shiftViewFirstDow = new Date(shiftMonth.year, shiftMonth.month - 1, 1).getDay();
-  const shiftViewEmptyCells = Array(shiftViewFirstDow).fill(null);
-  const shiftsByDate = useMemo(() => {
-    const m = new Map<string, MeShift[]>();
-    shifts.forEach((s) => {
-      const list = m.get(s.shift_date) ?? [];
-      list.push(s);
-      m.set(s.shift_date, list);
-    });
-    return m;
-  }, [shifts]);
 
   // 希望休タブ: requests + deadlines をまとめて SWR キャッシュ（月キー）。
   // off は編集中の作業状態なので state を維持し、取得結果は同期エフェクトで流し込む。
@@ -121,20 +102,10 @@ export default function ShiftsPage() {
     data: meShiftsData,
     error: meShiftsError,
     isInitialLoading: shiftsLoading,
-  } = useApi<{ shifts: MeShift[] }>(
+    mutate: reloadShifts,
+  } = useApi<MeShiftsResponse>(
     subTab === "view" ? `/api/me/shifts?start=${shiftStart}&end=${shiftEnd}` : null,
   );
-
-  useEffect(() => {
-    if (meShiftsData) {
-      setShifts(meShiftsData.shifts ?? []);
-      setShiftsError(null);
-    }
-  }, [meShiftsData]);
-
-  useEffect(() => {
-    if (meShiftsError) setShiftsError("シフトの取得に失敗しました");
-  }, [meShiftsError]);
 
   // 前後月の preload（P9）: 現在月の取得完了後に隣接月を裏で温める（月切替でスケルトンなし）
   const prefetchedShiftMonthsRef = useRef(new Set<string>());
@@ -253,6 +224,7 @@ export default function ShiftsPage() {
             <button
               key={tab.id}
               type="button"
+              aria-pressed={subTab === tab.id}
               onClick={() => setSubTab(tab.id)}
               className={`flex-1 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
                 subTab === tab.id
@@ -522,135 +494,9 @@ export default function ShiftsPage() {
         {/* シフト確認（カレンダー） */}
         {subTab === "view" && (
           <section>
-            <div className="flex items-center justify-between mb-3">
-              <button
-                type="button"
-                onClick={() =>
-                  setShiftMonth((m) => {
-                    if (m.month === 1) return { year: m.year - 1, month: 12 };
-                    return { ...m, month: m.month - 1 };
-                  })
-                }
-                className="px-3 py-1.5 text-sm text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 transition-colors"
-              >
-                ← 前月
-              </button>
-              <div className="text-sm font-medium text-slate-900">
-                {shiftMonth.year}年 {shiftMonth.month}月
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setShiftMonth((m) => {
-                    if (m.month === 12) return { year: m.year + 1, month: 1 };
-                    return { ...m, month: m.month + 1 };
-                  })
-                }
-                className="px-3 py-1.5 text-sm text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 transition-colors"
-              >
-                翌月 →
-              </button>
-            </div>
-            {shiftsLoading ? (
-              <div className="bg-white rounded border border-slate-200 p-3">
-                <div className="grid grid-cols-7 gap-1 mb-1">
-                  {dayNames.map((_, i) => (
-                    <Skeleton key={i} className="h-6 w-full max-w-[2rem] mx-auto" />
-                  ))}
-                </div>
-                <div className="grid grid-cols-7 gap-1">
-                  {[...Array(35)].map((_, i) => (
-                    <Skeleton key={i} className="aspect-square w-full rounded min-h-[3.5rem]" />
-                  ))}
-                </div>
-              </div>
-            ) : shiftsError ? (
-              <p className="text-sm text-red-600">{shiftsError}</p>
-            ) : (
-              <div className="bg-white rounded border border-slate-300 overflow-hidden">
-                <div className="grid grid-cols-7 bg-slate-50 border-b border-slate-300">
-                  {dayNames.map((name, i) => (
-                    <div
-                      key={name}
-                      className={`text-center text-xs font-medium py-1.5 ${i === 0 ? "text-red-500" : i === 6 ? "text-blue-500" : "text-slate-500"}`}
-                    >
-                      {name}
-                    </div>
-                  ))}
-                </div>
-                <div className="grid grid-cols-7 gap-px bg-slate-300">
-                  {shiftViewEmptyCells.map((_, i) => (
-                    <div key={`empty-${i}`} className="min-h-[5rem] bg-slate-50" />
-                  ))}
-                  {shiftViewDays.map((date) => {
-                    const dateStr = toLocalDateStr(date);
-                    const dayShifts = shiftsByDate.get(dateStr) ?? [];
-                    const dayOfWeek = date.getDay();
-                    const isToday = date.toDateString() === today.toDateString();
-                    const uniqueVehicles = Array.from(
-                      new Map(
-                        dayShifts
-                          .map((s) => s.vehicle)
-                          .filter((v): v is MeShiftVehicle => v != null)
-                          .map((v) => [v.id, v] as const),
-                      ).values(),
-                    );
-                    return (
-                      <div
-                        key={dateStr}
-                        className={`min-h-[5rem] bg-white flex flex-col p-1 ${isToday ? "ring-2 ring-slate-400 ring-inset" : ""}`}
-                      >
-                        <span
-                          className={`text-xs font-medium shrink-0 self-center ${dayOfWeek === 0 ? "text-red-500" : dayOfWeek === 6 ? "text-blue-500" : "text-slate-700"}`}
-                        >
-                          {date.getDate()}
-                        </span>
-                        <div className="flex flex-wrap gap-0.5 overflow-hidden">
-                          {dayShifts.map((s, idx) => (
-                            <span
-                              key={`${s.shift_date}-${s.course_name}-${idx}`}
-                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium truncate max-w-full"
-                              style={
-                                s.course_color
-                                  ? { backgroundColor: s.course_color, color: "#ffffff" }
-                                  : { backgroundColor: "#e2e8f0", color: "#475569" }
-                              }
-                              title={s.course_name || ""}
-                            >
-                              {s.course_name || "-"}
-                            </span>
-                          ))}
-                        </div>
-                        {uniqueVehicles.length > 0 && (
-                          <div className="mt-auto flex flex-col items-center gap-0.5 pt-0.5">
-                            {uniqueVehicles.map((v) => {
-                              const fullPlate = [
-                                v.number_prefix,
-                                v.number_class,
-                                v.number_hiragana,
-                                v.number_numeric,
-                              ]
-                                .filter(Boolean)
-                                .join(" ");
-                              return (
-                                <div
-                                  key={v.id}
-                                  className="w-full"
-                                  title={fullPlate || undefined}
-                                >
-                                  <VehiclePlate vehicle={v} compact glow={false} />
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-            <ShiftPlanConfirmations />
+            <DriverShiftCalendar key={`${shiftMonth.year}-${shiftMonth.month}`} month={shiftMonth}
+              onMonthChange={setShiftMonth} data={meShiftsData} loading={shiftsLoading}
+              error={!!meShiftsError} onRetry={() => void reloadShifts()} />
           </section>
         )}
       </div>
