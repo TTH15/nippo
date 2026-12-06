@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeVehicleBalance, duplicateVehicleIds, formatVehicleBalance } from "./shiftVehicleBalance";
+import { computeVehicleBalance, dailyFleetAvailability, duplicateVehicleIds, formatVehicleBalance } from "./shiftVehicleBalance";
 
 const fleet = [
   { id: "v1" },
@@ -28,6 +28,14 @@ describe("computeVehicleBalance", () => {
     });
     // 割当済み v1・v2 の2台 ＋ 未割当の d4 の1台 = 3台必要 → ちょうど
     expect(balance).toEqual({ usable: 3, demand: 3, surplus: 0 });
+  });
+  it("便ごとに車両が変わっても両方を使用済みと扱い、配車前の必要台数と空いている車を区別する", () => {
+    const { balance, freeVehicles } = dailyFleetAvailability({
+      fleet: [...fleet, { id: "v6" }], loanedIds: new Set(["v5"]), workingDriverIds: ["a", "b", "c"],
+      vehicleOf: id => id === "a" ? ["v1", "v4", "v1"] : null, isExternal: id => id === "c",
+    });
+    expect(balance).toEqual({ usable: 3, demand: 3, surplus: 0 });
+    expect(freeVehicles.map(v => v.id)).toEqual(["v6"]);
   });
   it("不足は負の値", () => {
     expect(computeVehicleBalance({ fleet, workingDriverIds: ["d1", "d2", "d3", "d4"] }).surplus).toBe(-1);

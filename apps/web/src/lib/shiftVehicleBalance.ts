@@ -10,24 +10,34 @@ export type VehicleBalance = {
   surplus: number;
 };
 
-export function computeVehicleBalance(input: {
+type BalanceInput = {
   fleet: { id: string; is_disposed?: boolean | null; is_unavailable?: boolean | null }[];
   loanedIds?: Set<string> | null;
   workingDriverIds: Iterable<string>;
   /** その日そのドライバーに割り当てた車両 id。未割当は null */
-  vehicleOf?: (driverId: string) => string | null | undefined;
+  vehicleOf?: (driverId: string) => string | readonly string[] | null | undefined;
   isExternal?: (driverId: string) => boolean;
-}): VehicleBalance {
-  const usable = input.fleet.filter((v) => !v.is_disposed && !v.is_unavailable && !(input.loanedIds?.has(v.id) ?? false)).length;
+};
+
+export function dailyFleetAvailability<T extends BalanceInput["fleet"][number]>(input: Omit<BalanceInput, "fleet"> & { fleet: T[] }) {
+  const usableFleet = input.fleet.filter((v) => !v.is_disposed && !v.is_unavailable && !(input.loanedIds?.has(v.id) ?? false));
   const assignedVehicles = new Set<string>();
   let unassigned = 0;
   for (const id of input.workingDriverIds) {
-    const vehicleId = input.vehicleOf?.(id);
-    if (vehicleId) assignedVehicles.add(vehicleId);
+    const assignment = input.vehicleOf?.(id);
+    const ids = typeof assignment === "string" ? [assignment] : assignment;
+    if (ids?.length) ids.forEach(vehicleId => assignedVehicles.add(vehicleId));
     else if (!input.isExternal?.(id)) unassigned += 1;
   }
   const demand = assignedVehicles.size + unassigned;
-  return { usable, demand, surplus: usable - demand };
+  return {
+    balance: { usable: usableFleet.length, demand, surplus: usableFleet.length - demand },
+    freeVehicles: usableFleet.filter(vehicle => !assignedVehicles.has(vehicle.id)),
+  };
+}
+
+export function computeVehicleBalance(input: BalanceInput): VehicleBalance {
+  return dailyFleetAvailability(input).balance;
 }
 
 /** 現場で読む短い表現。「車 余り2台」「車 不足1台」「車 ちょうど」 */

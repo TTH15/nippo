@@ -1,3 +1,4 @@
+import { externalPlateData } from "./shiftExport/externalPlate";
 import { renderPlateImage } from "./plateImage";
 import { captureScale } from "./imageCaptureScale";
 import type { VehiclePlateData } from "./components/VehiclePlate";
@@ -38,7 +39,8 @@ export async function captureShiftImage(source: HTMLElement): Promise<ShiftImage
         const inner = slot.querySelector<HTMLElement>('div[style*="aspect-ratio"]');
         if (!inner) return;
         const data = slot.dataset;
-        const vehicle: VehiclePlateData = {
+        const external = data.externalPlate ? externalPlateData(data.externalPlate) : null;
+        const vehicle: VehiclePlateData = external ?? {
           id: data.exportPlateId ?? "export",
           plate_color: (data.exportPlateColor ?? "black") as VehiclePlateData["plate_color"],
           number_prefix: data.exportPlateRegion,
@@ -46,7 +48,7 @@ export async function captureShiftImage(source: HTMLElement): Promise<ShiftImage
           number_hiragana: data.exportPlateKana,
           number_numeric: data.exportPlateNumber,
         };
-        const plate = await renderPlateImage(vehicle, inner.getBoundingClientRect().width || 120);
+        const plate = await renderPlateImage(vehicle, inner.getBoundingClientRect().width || 120, !external);
         const image = new Image();
         image.src = plate.canvas.toDataURL("image/png");
         await image.decode();

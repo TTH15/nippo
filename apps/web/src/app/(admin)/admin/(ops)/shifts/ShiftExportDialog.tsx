@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark, faDownload, faFilePdf, faRotateLeft } from "@fortawesome/free-solid-svg-icons";
 import { useModalKeys } from "@/lib/ui/dialog";
@@ -17,6 +17,9 @@ import {
   type ExportCell, type ShiftExportSelection,
 } from "@/lib/shiftExport/selection";
 import type { ClickMods } from "./ShiftExportBoard";
+import { CheckboxField } from "@/lib/components/CheckboxField";
+import { defaultSummaryOptions, ShiftExportOptions } from "./ShiftExportSummary";
+import { SHIFT_PAGE_DAYS, ShiftRangePages } from "./ShiftRangePages";
 import { ShiftExportBoard } from "./ShiftExportBoard";
 import { SHIFT_LEASE_NAMES, type ShiftLeaseMode } from "@/lib/shiftLease";
 
@@ -42,9 +45,11 @@ export function ShiftExportDialog({ data, fileBase, formatDate, onClose }: Props
   const panelRef = useRef<HTMLDivElement>(null);
   /** 画像にする盤面。横長・縦長になっても1枚に収める（2026-09-19 ユーザー指定） */
   const captureRef = useRef<HTMLDivElement>(null);
+  const [datePage, setDatePage] = useState(0);
   const [selection, setSelection] = useState<ShiftExportSelection>(selectAll);
   // 未割当の行は既定で入れない（出力の主役は割り当てぶん。2026-09-19 指摘）
   const [includeUnassigned, setIncludeUnassigned] = useState(false);
+  const [summary, setSummary] = useState(defaultSummaryOptions);
   const [busy, setBusy] = useState<"png" | "pdf" | null>(null);
   const [error, setError] = useState("");
   /** ドラッグ中の種類。セル／行見出し／日付見出しで伸ばし方が変わる */
@@ -94,21 +99,45 @@ export function ShiftExportDialog({ data, fileBase, formatDate, onClose }: Props
     };
   }, []);
 
+  const selectionLabel = describeSelection(selection, allDates, formatDate, rowCount);
+  const subtitle = selection.rows && (summary.staffing || summary.plates)
+    ? selectionLabel + "　日別集計はシフト表全体" : selectionLabel;
+  const unassignedNames = useMemo(() => {
+    if (!includeUnassigned) return data.days.map(() => "");
+    if (!selection.rows) return data.unassigned;
+    const selectedRows = selection.rows.map(i => data.rows[i]);
+    return data.days.map((_, i) => selectedRows.filter(row => {
+      const cell = row.cells[i];
+      return cell.kind === "timeline" ? cell.labels.length === 0 : cell.kind !== "courses";
+    }).map(row => row.name).join("、"));
+  }, [data, includeUnassigned, selection.rows]);
+
+  const dayOffset = datePage * SHIFT_PAGE_DAYS;
+  const pageData = useMemo(() => {
+    const end = dayOffset + SHIFT_PAGE_DAYS;
+    return {
+      ...data, subtitle,
+      days: data.days.slice(dayOffset, end),
+      unassigned: unassignedNames.slice(dayOffset, end),
+      rows: data.rows.map(row => ({ ...row, cells: row.cells.slice(dayOffset, end) })),
+    };
+  }, [data, dayOffset, subtitle, unassignedNames]);
+
   // 実際に画像へ出る内容。選ばれていない行・列をここで落とす。
   const exportData = useMemo<ShiftExportData>(() => {
     const { days, rows } = includedIndexes(selection, dayCount, rowCount);
     const daySet = new Set(days);
     return {
       ...data,
-      subtitle: describeSelection(selection, allDates, formatDate, rowCount),
+      subtitle,
       days: days.map((i) => data.days[i]),
-      unassigned: includeUnassigned ? days.map((i) => data.unassigned[i] ?? "") : days.map(() => ""),
+      unassigned: days.map(i => unassignedNames[i]),
       rows: rows.map((r) => ({
         ...data.rows[r],
         cells: data.rows[r].cells.filter((_, i) => daySet.has(i)),
       })),
     };
-  }, [data, selection, allDates, dayCount, rowCount, formatDate, includeUnassigned]);
+  }, [data, selection, dayCount, rowCount, subtitle, unassignedNames]);
 
 
   const nothingToExport = isSelectionEmpty(selection, dayCount, rowCount);
@@ -269,11 +298,12 @@ export function ShiftExportDialog({ data, fileBase, formatDate, onClose }: Props
   }, [data.rows]);
 
   const save = async (format: "png" | "pdf") => {
-    if (busy || nothingToExport || !captureRef.current) return;
-    setBusy(format);
+    if (busy || nothingToExport) return;
+    flushSync(() => setBusy(format));
     setError("");
     try {
       // 選んだ範囲を1枚に収める。横に長くなってもそのまま出す。
+      if (!captureRef.current) throw new Error("出力範囲を取得できませんでした");
       const shot = await captureShiftImage(captureRef.current);
       const link = document.createElement("a");
       if (format === "png") {
@@ -327,15 +357,14 @@ export function ShiftExportDialog({ data, fileBase, formatDate, onClose }: Props
           </button>
         </div>
 
+        {dayCount > SHIFT_PAGE_DAYS && <ShiftRangePages page={datePage} count={dayCount}
+          label={`${pageData.days[0].label} 〜 ${pageData.days[pageData.days.length - 1].label}`}
+          onChange={page => { setDatePage(page); if (scroller.current) scroller.current.scrollLeft = 0; }} />}
         <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-slate-100">
           {/* 選ぶための表。全体を出して、範囲の外をグレーにする */}
           <div className="w-max min-w-full">
-            <ShiftExportBoard
-              data={{
-                ...data,
-                subtitle: describeSelection(selection, allDates, formatDate, rowCount),
-                unassigned: includeUnassigned ? data.unassigned : data.unassigned.map(() => ""),
-              }}
+            <ShiftExportBoard options={summary}
+              data={pageData} dayOffset={dayOffset}
               interaction={interaction}
             />
           </div>
@@ -349,7 +378,7 @@ export function ShiftExportDialog({ data, fileBase, formatDate, onClose }: Props
         <div className="shrink-0 border-t border-slate-200 px-4 py-3">
           {error && <p className="mb-2 text-xs text-rose-700">{error}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className={buttonClass}
@@ -362,7 +391,7 @@ export function ShiftExportDialog({ data, fileBase, formatDate, onClose }: Props
                 全部出す
               </button>
               {leaseGroups.length > 1 && (
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {leaseGroups.map((group) => {
                     const on = group.rows.every((i) => isRowIncluded(selection, i))
                       && data.rows.every((_, i) => group.rows.includes(i) || !isRowIncluded(selection, i));
@@ -391,14 +420,8 @@ export function ShiftExportDialog({ data, fileBase, formatDate, onClose }: Props
                   })}
                 </div>
               )}
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={includeUnassigned}
-                  onChange={(event) => setIncludeUnassigned(event.target.checked)}
-                />
-                未割当の行を入れる
-              </label>
+              <ShiftExportOptions value={summary} onChange={setSummary} />
+              <CheckboxField checked={includeUnassigned} onCheckedChange={setIncludeUnassigned} label="未割当の行を入れる" />
             </div>
             <div className="flex items-center gap-2">
               <button type="button" className={buttonClass} disabled={!!busy || nothingToExport} onClick={() => void save("pdf")}>
@@ -422,7 +445,7 @@ export function ShiftExportDialog({ data, fileBase, formatDate, onClose }: Props
       {/* 画像にする盤面。選んだぶんだけを1枚に描き、画面外に置いて複製元にする */}
       <div aria-hidden="true" inert className="pointer-events-none fixed -left-[10000px] top-0">
         <div ref={captureRef} className="w-max">
-          {!nothingToExport && <ShiftExportBoard data={exportData} />}
+          {busy && <ShiftExportBoard options={summary} data={exportData} />}
         </div>
       </div>
     </div>,

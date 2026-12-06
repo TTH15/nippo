@@ -3,8 +3,18 @@ import { requirePermission, isAuthError } from "@/server/auth";
 import { supabase } from "@/server/db/client";
 import { adminMutationError, belongsToOrg, isDateOnly, isUuid } from "@/server/db/adminResourceScope";
 import { logShiftChange } from "@/server/shiftLog";
+import { externalPlateData } from "@/lib/shiftExport/externalPlate";
 
 export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  const user = await requirePermission(req, "can_dispatch");
+  if (isAuthError(user)) return user;
+  const { data, error } = await supabase.from("invoice_addresses")
+    .select("name").eq("org_id", user.orgId).order("name");
+  if (error) return adminMutationError(error);
+  return NextResponse.json({ companies: [...new Set((data ?? []).map(row => row.name).filter(Boolean))] });
+}
 
 // POST: シフト行への車両割当（配車）。シフト編集（can_manage_shifts）から独立した
 // can_dispatch でゲートし、「シフト閲覧＋配車のみ」の配車担当ロールを可能にする（A1）。
@@ -18,7 +28,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const {
       shiftDate, courseId, slot, cycleNo, vehicleId, usesExternalVehicle,
-      expectedVehicleId, hasExpectation,
+      expectedVehicleId, hasExpectation, externalDetails,
     } = body as {
       shiftDate?: string;
       courseId?: string;
@@ -31,10 +41,33 @@ export async function POST(req: NextRequest) {
       /** 画面で見ていたその枠の車両。違っていれば保存せず 409（O-3 の後勝ち防止） */
       expectedVehicleId?: string | null;
       hasExpectation?: boolean;
+      externalDetails?: {
+        company: string; number: string; driverId: string; shiftId: string;
+        expectedCompany: string | null; expectedNumber: string | null;
+      };
     };
 
     if (!isDateOnly(shiftDate) || !isUuid(courseId) || (vehicleId != null && !isUuid(vehicleId))) {
       return NextResponse.json({ error: "shiftDate and courseId are required" }, { status: 400 });
+    }
+
+    if (externalDetails !== undefined && (
+      !externalDetails || usesExternalVehicle !== true || vehicleId != null ||
+      !isUuid(externalDetails.driverId) || !isUuid(externalDetails.shiftId) ||
+      typeof externalDetails.company !== "string" || typeof externalDetails.number !== "string" ||
+      externalDetails.company.trim().length > 80 || externalDetails.number.trim().length > 32 ||
+      !(externalDetails.expectedCompany === null || typeof externalDetails.expectedCompany === "string") ||
+      !(externalDetails.expectedNumber === null || typeof externalDetails.expectedNumber === "string")
+    )) {
+      return NextResponse.json({ error: "会社名・車両番号を確認してください。" }, { status: 400 });
+    }
+    const details = externalDetails ? {
+      external_vehicle_company: externalDetails.company.trim() || null,
+      external_vehicle_number: externalDetails.number.trim() || null,
+    } : null;
+    if (details?.external_vehicle_number && details.external_vehicle_number !== externalDetails?.expectedNumber &&
+        !externalPlateData(details.external_vehicle_number)) {
+      return NextResponse.json({ error: "車両番号の形式を確認してください。" }, { status: 400 });
     }
 
     if (!await belongsToOrg("courses", courseId, user.orgId)) {
@@ -92,7 +125,7 @@ export async function POST(req: NextRequest) {
     const { data: prevRow, error: previousError } = await supabase
       // tenant-scope-ok: 直上の belongsToOrg で自社のコースと確認済みの courseId に固定
       .from("shifts")
-      .select("driver_id, vehicle_id, uses_external_vehicle")
+      .select("driver_id, vehicle_id, uses_external_vehicle, external_vehicle_company, external_vehicle_number")
       .eq("shift_date", shiftDate)
       .eq("course_id", courseId)
       .eq("cycle_no", cycleNumber)
@@ -112,6 +145,7 @@ export async function POST(req: NextRequest) {
       .update({
         vehicle_id: resolvedVehicleId,
         uses_external_vehicle: external,
+        ...details,
         updated_at: new Date().toISOString(),
       })
       .eq("shift_date", shiftDate)
@@ -123,12 +157,20 @@ export async function POST(req: NextRequest) {
         ? update.is("vehicle_id", null)
         : update.eq("vehicle_id", expectedVehicleId);
     }
+    if (externalDetails) {
+      update = update.eq("id", externalDetails.shiftId).eq("driver_id", externalDetails.driverId)
+        .eq("uses_external_vehicle", true).is("vehicle_id", null);
+      update = externalDetails.expectedCompany === null ? update.is("external_vehicle_company", null)
+        : update.eq("external_vehicle_company", externalDetails.expectedCompany);
+      update = externalDetails.expectedNumber === null ? update.is("external_vehicle_number", null)
+        : update.eq("external_vehicle_number", externalDetails.expectedNumber);
+    }
     const { data, error } = await update.select().maybeSingle();
 
     if (error) throw error;
     if (!data) {
       // 枠自体はあるのに更新できなかった＝読み込み後に他の人が車両を変えた
-      if (expects && prevRow) {
+      if ((expects || externalDetails) && prevRow) {
         return NextResponse.json(
           { error: "別の変更が保存されています。最新の状態を確認してください。", conflict: true },
           { status: 409 },
@@ -142,7 +184,9 @@ export async function POST(req: NextRequest) {
 
     if (
       (prevRow?.vehicle_id ?? null) !== resolvedVehicleId ||
-      (prevRow?.uses_external_vehicle ?? false) !== external
+      (prevRow?.uses_external_vehicle ?? false) !== external ||
+      (details && (prevRow?.external_vehicle_company !== details.external_vehicle_company ||
+        prevRow?.external_vehicle_number !== details.external_vehicle_number))
     ) {
       void logShiftChange({
         orgId: user.orgId,
@@ -155,8 +199,11 @@ export async function POST(req: NextRequest) {
         before: {
           vehicleId: prevRow?.vehicle_id ?? null,
           usesExternalVehicle: prevRow?.uses_external_vehicle ?? false,
+          externalCompany: prevRow?.external_vehicle_company ?? null,
+          externalNumber: prevRow?.external_vehicle_number ?? null,
         },
-        after: { vehicleId: resolvedVehicleId, usesExternalVehicle: external },
+        after: { vehicleId: resolvedVehicleId, usesExternalVehicle: external,
+          externalCompany: data.external_vehicle_company ?? null, externalNumber: data.external_vehicle_number ?? null },
       });
     }
 

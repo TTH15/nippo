@@ -60,3 +60,87 @@ it("表示で過去便を保持しても、追加候補へ無効C1を増やさ�
   expect(screen.getByRole("button", { name: "＋C2" }).parentElement).toHaveTextContent("過去コース");
   expect(screen.queryByRole("button", { name: "＋C1" })).not.toBeInTheDocument();
 });
+
+it.each(["normal", "conflict"])("配車の応答待ちに次の操作が入る場合 (%s)", async scenario => {
+  const store = createFixtureStore(shiftsFixture, { scenario, role: "admin" });
+  m.resolve.mockImplementation((key: string) => {
+    const result = store.resolve(key);
+    return result.status === "ok" ? result.data : undefined;
+  });
+  let release!: () => void;
+  const firstResponse = new Promise<void>(resolve => { release = resolve; });
+  const writes: { expectedVehicleId: string | null; usesExternalVehicle: boolean }[] = [];
+  m.fetch.mockImplementation(async (key: string, init?: RequestInit) => {
+    if (key === "/api/admin/shifts/vehicle") {
+      writes.push(JSON.parse(String(init?.body)));
+      if (writes.length === 1) await firstResponse;
+    }
+    return store.fetch(key, init);
+  });
+  render(<ShiftsPage />);
+  const table = await screen.findByRole("table", { name: "ドライバー別シフト表" });
+  const row = within(table).getByText("高橋").closest("tr")!;
+  fireEvent.click(within(row).getAllByRole("button")[13]);
+  fireEvent.click(await screen.findByRole("button", { name: "車両なし" }));
+  fireEvent.click(screen.getByRole("button", { name: "他社車両" }));
+  expect(writes).toHaveLength(1);
+  expect(writes[0].expectedVehicleId).toBeTruthy();
+  release();
+  if (scenario === "conflict") {
+    await screen.findByText("別の変更が保存されています");
+    expect(writes).toHaveLength(1);
+  } else {
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toMatchObject({ expectedVehicleId: null, usesExternalVehicle: true });
+    await waitFor(() => expect(within(within(row).getAllByRole("button")[13]).getByRole("img", { name: "他社車両" })).toBeInTheDocument());
+    expect(screen.queryByText("別の変更が保存されています")).not.toBeInTheDocument();
+  }
+});
+
+it("C2を外して戻した直後の配車は、コースの車両引き継ぎより後に保存する", async () => {
+  const store = createFixtureStore(shiftsFixture, { scenario: "normal", role: "admin" });
+  m.resolve.mockImplementation((key: string) => {
+    const result = store.resolve(key);
+    return result.status === "ok" ? result.data : undefined;
+  });
+  let release!: () => void;
+  const firstResponse = new Promise<void>(resolve => { release = resolve; });
+  const cycleWrites: { key: string; driverId?: string | null; vehicleId?: string | null; expectedVehicleId?: string | null }[] = [];
+  m.fetch.mockImplementation(async (key: string, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? "{}"));
+    if (body.cycleNo === 2) {
+      cycleWrites.push({ key, ...body });
+      if (cycleWrites.length === 1) await firstResponse;
+    }
+    return store.fetch(key, init);
+  });
+  render(<ShiftsPage />);
+  const table = await screen.findByRole("table", { name: "ドライバー別シフト表" });
+  const row = within(table).getByText("鈴木").closest("tr")!;
+  fireEvent.click(within(row).getAllByRole("button")[13]);
+  fireEvent.click(await screen.findByTitle("C2を外す"));
+  fireEvent.click(await screen.findByRole("button", { name: "＋C2" }));
+  fireEvent.click(screen.getByRole("button", { name: "車両なし" }));
+  expect(cycleWrites).toHaveLength(1);
+  release();
+  await waitFor(() => expect(cycleWrites).toHaveLength(4));
+  expect(cycleWrites.map(w => w.key)).toEqual([
+    "/api/admin/shifts", "/api/admin/shifts", "/api/admin/shifts/vehicle", "/api/admin/shifts/vehicle",
+  ]);
+  expect(cycleWrites[2].vehicleId).toBeTruthy();
+  expect(cycleWrites[3]).toMatchObject({ vehicleId: null, expectedVehicleId: cycleWrites[2].vehicleId });
+  expect(screen.queryByText("別の変更が保存されています")).not.toBeInTheDocument();
+});
+
+it("週・月・カスタムの切り替えが本番シフト表の取得期間に反映される", async () => {
+  const requested: string[] = [];
+  const original = m.resolve.getMockImplementation()!;
+  m.resolve.mockImplementation((key: string) => { requested.push(key); return original(key); });
+  render(<ShiftsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "週" }));
+  await waitFor(() => expect(requested.some(key => /shifts\?start=2026-08-12&end=2026-08-18$/.test(key))).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "月" }));
+  await waitFor(() => expect(requested.some(key => /shifts\?start=2026-08-01&end=2026-08-31$/.test(key))).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "カスタム" }));
+  expect(screen.getByRole("button", { name: /期間を編集/ })).toBeInTheDocument();
+});

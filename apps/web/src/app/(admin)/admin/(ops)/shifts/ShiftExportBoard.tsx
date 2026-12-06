@@ -1,7 +1,10 @@
 "use client";
 
+import { ShiftExportSummary, type SummaryOptions } from "./ShiftExportSummary";
+import { NoVehiclePlate } from "./ShiftGridPresentation";
+import { ExternalVehiclePlate } from "./ExternalVehiclePlate";
 import { VehiclePlate } from "@/lib/components/VehiclePlate";
-import type { ShiftExportCell, ShiftExportData } from "@/lib/shiftExport/data";
+import { exportVehicleKey, type ShiftExportVehicle, type ShiftExportCell, type ShiftExportData } from "@/lib/shiftExport/data";
 import type { ExportCell } from "@/lib/shiftExport/selection";
 
 // ============================================================
@@ -60,51 +63,66 @@ type Interaction = {
   onSelectAll: () => void;
 };
 
+function ExportVehicle({ vehicle }: { vehicle: ShiftExportVehicle }) {
+  if (vehicle.kind === "fleet") return (
+    <div
+      className="w-full"
+      data-export-plate="true"
+      data-export-plate-id={vehicle.plate.id}
+      data-export-plate-color={vehicle.plate.plate_color ?? "black"}
+      data-export-plate-region={vehicle.plate.number_prefix ?? ""}
+      data-export-plate-class={vehicle.plate.number_class ?? ""}
+      data-export-plate-kana={vehicle.plate.number_hiragana ?? ""}
+      data-export-plate-number={vehicle.plate.number_numeric ?? ""}
+    >
+      <VehiclePlate vehicle={vehicle.plate} compact glow={false} className="w-full !max-w-none min-w-0 pointer-events-none" />
+    </div>
+  );
+  return vehicle.kind === "external" ? (
+    <ExternalVehiclePlate company={vehicle.company} number={vehicle.number} compactMark />
+  ) : <NoVehiclePlate />;
+}
+
 function Cell({ cell }: { cell: ShiftExportCell }) {
-  if (cell.kind === "off") {
-    return <span className="text-[11px] font-medium text-slate-400">希望休</span>;
-  }
-  if (cell.kind === "none") return <span className="text-[11px] text-slate-300">—</span>;
+  const requested = <span className="text-sm font-semibold text-amber-900">希望休</span>;
+  const overlap = <span className="block text-xs font-bold text-red-800">希望休と重複</span>;
+  if (cell.kind === "off") return requested;
+  if (cell.kind === "rest") return <span className="text-xs font-semibold text-slate-600">休</span>;
+  if (cell.kind === "spot") return <>{cell.requestedOff && overlap}<span className="break-words text-[11px] font-semibold text-slate-700">{cell.names.join("・")}</span></>;
+  if (cell.kind === "timeline") return <div className="grid gap-1">
+    {cell.requestedOff && (cell.labels.length ? overlap : requested)}
+    {cell.labels.map((course, i) => <span key={i} className="rounded border-2 px-1 text-xs font-semibold" style={{ borderColor: course.color, background: course.color + "1a" }}>{course.label}</span>)}
+    {cell.runs.map((run, i) => <div key={i}>{run.time && <small className="block text-[11px] font-semibold">{run.time}</small>}<ExportVehicle vehicle={run.vehicle} /></div>)}
+  </div>;
+  const mixed = new Set(cell.courses.map(course => exportVehicleKey(course.vehicle))).size > 1;
   return (
     <div className="flex w-full flex-col items-stretch gap-1">
+      {cell.requestedOff && overlap}
       {cell.courses.map((course, i) => (
-        <div
-          key={`${course.label}-${i}`}
-          className="flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-semibold leading-tight text-slate-800"
-          // 枠線で色を出す。塗りつぶしだと文字が読みにくく、印刷でも潰れる。
-          // ★outline ではなく border を使う。html2canvas は outline を描かないため、
-          //   画面では枠が見えているのに画像だけ色が消える（2026-09-19 のプレビューで確認）。
-          style={{ border: `2px solid ${course.color}`, background: `${course.color}1a` }}
-        >
-          <span className="min-w-0 flex-1 break-words">{course.label}</span>
-          {course.slotLabel && (
-            <span className="shrink-0 rounded bg-white/70 px-1 text-[9px] font-medium text-slate-600">
-              {course.slotLabel}
-            </span>
-          )}
+        <div key={`${course.label}-${i}`} className="grid gap-1">
+          <div
+            className="flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-semibold leading-tight text-slate-800"
+            // 枠線で色を出す。塗りつぶしだと文字が読みにくく、印刷でも潰れる。
+            // ★outline ではなく border を使う。html2canvas は outline を描かないため、
+            //   画面では枠が見えているのに画像だけ色が消える（2026-09-19 のプレビューで確認）。
+            style={{ border: `2px solid ${course.color}`, background: `${course.color}1a` }}
+          >
+            <span className="min-w-0 flex-1 break-words">{course.label}</span>
+            {course.slotLabel && (
+              <span className="shrink-0 rounded bg-white/70 px-1 text-[9px] font-medium text-slate-600">
+                {course.slotLabel}
+              </span>
+            )}
+          </div>
+          {mixed && <ExportVehicle vehicle={course.vehicle} />}
         </div>
       ))}
-      {cell.plate ? (
-        <div
-          className="w-full"
-          data-export-plate="true"
-          data-export-plate-id={cell.plate.id}
-          data-export-plate-color={cell.plate.plate_color ?? "black"}
-          data-export-plate-region={cell.plate.number_prefix ?? ""}
-          data-export-plate-class={cell.plate.number_class ?? ""}
-          data-export-plate-kana={cell.plate.number_hiragana ?? ""}
-          data-export-plate-number={cell.plate.number_numeric ?? ""}
-        >
-          <VehiclePlate vehicle={cell.plate} compact glow={false} className="w-full !max-w-none min-w-0 pointer-events-none" />
-        </div>
-      ) : cell.externalVehicle ? (
-        <span className="text-[10px] text-slate-500">他社車両</span>
-      ) : null}
+      {!mixed && <ExportVehicle vehicle={cell.courses[0].vehicle} />}
     </div>
   );
 }
 
-export function ShiftExportBoard({ data, interaction }: { data: ShiftExportData; interaction?: Interaction }) {
+export function ShiftExportBoard({ data, options, interaction, dayOffset = 0 }: { data: ShiftExportData; dayOffset?: number; options: SummaryOptions; interaction?: Interaction }) {
   const width = DRIVER_COL + DAY_COL * data.days.length;
   const hasUnassigned = data.unassigned.some((names) => names.length > 0);
   // 選ぶときだけ見出しと名前の列を固定する（Excel のウィンドウ枠固定）。
@@ -141,25 +159,26 @@ export function ShiftExportBoard({ data, interaction }: { data: ShiftExportData;
               )}
             </th>
             {data.days.map((day, dayIndex) => {
-              const on = dayOn(dayIndex);
+              const index = dayOffset + dayIndex;
+              const on = dayOn(index);
               const head = (
                 <span className={on ? "" : "line-through"}>{day.label}</span>
               );
               return (
                 <th
                   key={day.iso}
-                  className={`relative border border-slate-300 p-0 text-center text-[11px] font-semibold ${stickyHead} ${on ? "" : dim}`}
+                  className={`relative border border-slate-300 p-0 align-top text-center text-[11px] font-semibold ${stickyHead} ${on ? "" : dim}`}
                   style={{ width: DAY_COL, background: day.headBg, color: day.headColor }}
                 >
-                  <span className="block px-1 py-1.5">{head}</span>
+                  <span className="block px-1 py-1.5">{head}<ShiftExportSummary day={day} options={options} /></span>
                   {interaction && (
                     <button
                       type="button"
                       aria-pressed={on}
                       aria-label={`${day.label}の列を選ぶ`}
-                      data-export-day={dayIndex}
-                      onPointerDown={(event) => interaction.onDayPointerDown(dayIndex, modsOf(event))}
-                      onPointerEnter={() => interaction.onDayPointerEnter(dayIndex)}
+                      data-export-day={index}
+                      onPointerDown={(event) => interaction.onDayPointerDown(index, modsOf(event))}
+                      onPointerEnter={() => interaction.onDayPointerEnter(index)}
                       className="absolute inset-0 w-full cursor-pointer"
                     />
                   )}
@@ -197,24 +216,25 @@ export function ShiftExportBoard({ data, interaction }: { data: ShiftExportData;
                   )}
                 </th>
                 {row.cells.map((cell, dayIndex) => {
-                  const on = rowActive && dayOn(dayIndex);
+                  const index = dayOffset + dayIndex;
+                  const on = rowActive && dayOn(index);
                   return (
                     <td
                       key={data.days[dayIndex]?.iso ?? dayIndex}
-                      data-export-cell={interaction ? `${dayIndex}:${rowIndex}` : undefined}
-                      className={`border border-slate-300 px-1.5 py-1.5 align-top ${on ? "" : dim} ${interaction ? "cursor-cell" : ""}`}
+                      data-export-cell={interaction ? `${index}:${rowIndex}` : undefined}
+                      className={`border border-slate-300 px-1.5 py-1.5 ${cell.kind === "off" || cell.kind === "rest" ? "text-center align-middle" : "align-top"} ${on ? "" : dim} ${interaction ? "cursor-cell" : ""}`}
                       style={{
                         width: DAY_COL,
                         background: data.days[dayIndex]?.cellBg,
-                        boxShadow: interaction ? marqueeShadow(interaction.edgesAt(dayIndex, rowIndex)) : undefined,
+                        boxShadow: interaction ? marqueeShadow(interaction.edgesAt(index, rowIndex)) : undefined,
                       }}
                       onPointerDown={
                         interaction
-                          ? (event) => interaction.onCellPointerDown({ dayIndex, rowIndex }, modsOf(event))
+                          ? (event) => interaction.onCellPointerDown({ dayIndex: index, rowIndex }, modsOf(event))
                           : undefined
                       }
                       onPointerEnter={
-                        interaction ? () => interaction.onCellPointerEnter({ dayIndex, rowIndex }) : undefined
+                        interaction ? () => interaction.onCellPointerEnter({ dayIndex: index, rowIndex }) : undefined
                       }
                     >
                       <Cell cell={cell} />
@@ -236,7 +256,7 @@ export function ShiftExportBoard({ data, interaction }: { data: ShiftExportData;
               {data.unassigned.map((names, dayIndex) => (
                 <td
                   key={data.days[dayIndex]?.iso ?? dayIndex}
-                  className={`border border-slate-300 px-1.5 py-1.5 align-top text-[10px] leading-snug text-slate-500 ${dayOn(dayIndex) ? "" : dim}`}
+                  className={`border border-slate-300 px-1.5 py-1.5 align-top text-[10px] leading-snug text-slate-500 ${dayOn(dayOffset + dayIndex) ? "" : dim}`}
                   style={{ width: DAY_COL }}
                 >
                   {names || "—"}

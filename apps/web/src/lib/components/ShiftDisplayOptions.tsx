@@ -20,7 +20,7 @@ export function ShiftDisplayOptions({ value, onChange, axis, onAxisChange, child
       <span className="text-xs text-slate-500">並び</span>
       <div role="group" aria-label="表示の軸" className="flex overflow-hidden rounded-lg border border-slate-300">
         {([ ["driver", "ドライバー軸"], ["course", "コース軸"] ] as const).map(([key, label]) =>
-          <button type="button" key={key} aria-pressed={axis === key} onClick={() => onAxisChange(key)} className={cn("px-3 py-2 text-xs font-semibold", key === "course" && "border-l border-slate-300", axis === key ? soft ? "bg-blue-50 text-blue-700 shadow-sm" : "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-50")}>{label}</button>)}
+          <button type="button" key={key} aria-pressed={axis === key} onClick={() => onAxisChange(key)} className={cn("px-3 py-2 text-xs font-semibold", key === "course" && "border-l border-slate-300", axis === key ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-50")}>{label}</button>)}
       </div>
     </div>
     {children}

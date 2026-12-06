@@ -18,7 +18,7 @@ vi.mock("@/server/db/adminResourceScope", () => ({
 }));
 vi.mock("@/server/shiftLog", () => ({ logShiftChange: m.log }));
 
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const DATE = "2026-09-25";
 const COURSE = "11111111-1111-4111-8111-111111111111";
@@ -30,6 +30,7 @@ function builder(result: { data: unknown; error: unknown }, filters: Record<stri
   const chain: Record<string, unknown> = {};
   for (const key of ["select", "update", "eq", "is", "not", "gte", "lte", "order", "limit"]) {
     chain[key] = (...args: unknown[]) => {
+      if (key === "update") filters.payload = args[0];
       if (key === "eq" || key === "is") filters[String(args[0])] = args[1] ?? null;
       return chain;
     };
@@ -129,4 +130,55 @@ describe("配車の競合検知", () => {
     await post({ ...base, vehicleId: NEW_VEHICLE, expectedVehicleId: OLD_VEHICLE, hasExpectation: true });
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ cycleNo: 1, action: "assign_vehicle" }));
   });
+});
+
+describe("他社車両の会社・番号", () => {
+  const previous = { driver_id: "d1", vehicle_id: null, uses_external_vehicle: true };
+  const details = { shiftId: "row-1", driverId: "d1", company: " 見本運送 ", number: " 12-34 ", expectedCompany: null, expectedNumber: "旧番号" };
+  const body = { ...base, vehicleId: null, usesExternalVehicle: true, externalDetails: details };
+
+  it("指定した便と担当者の現在値が一致したときだけ、会社と番号を一緒に保存する", async () => {
+    const filters = mockTables({ previous, updated: { id: "row-1" } });
+    expect((await post(body)).status).toBe(200);
+    expect(filters).toMatchObject({
+      id: "row-1", driver_id: "d1", cycle_no: 1, uses_external_vehicle: true, vehicle_id: null,
+      external_vehicle_company: null, external_vehicle_number: "旧番号",
+      payload: { external_vehicle_company: "見本運送", external_vehicle_number: "12-34" },
+    });
+  });
+
+  it("同じ便を別の担当者が変更済みなら409で止める", async () => {
+    mockTables({ previous, updated: null });
+    expect((await post(body)).status).toBe(409);
+  });
+
+  it("空欄での解除と番号のみの登録ができる", async () => {
+    const filters = mockTables({ previous, updated: { id: "row-1" } });
+    expect((await post({ ...body, externalDetails: { ...details, company: " " } })).status).toBe(200);
+    expect(filters.payload).toMatchObject({ external_vehicle_company: null, external_vehicle_number: "12-34" });
+  });
+
+  it("旧クライアントから他社車両を再保存しても会社と番号を上書きしない", async () => {
+    const filters = mockTables({ previous, updated: { id: "row-1" } });
+    expect((await post({ ...base, usesExternalVehicle: true })).status).toBe(200);
+    expect(filters.payload).not.toHaveProperty("external_vehicle_company");
+    expect(filters.payload).not.toHaveProperty("external_vehicle_number");
+  });
+
+  it.each([{ ...details, company: "名".repeat(81) }, { ...details, number: "1".repeat(33) }])("長すぎる入力を拒否する", async invalid => {
+    expect((await post({ ...body, externalDetails: invalid })).status).toBe(400);
+    expect(m.from).not.toHaveBeenCalled();
+  });
+});
+
+it("配車の取引先候補は所属組織の社名だけを返す", async () => {
+  const order = vi.fn().mockResolvedValue({ data: [{ name: "見本運送" }, { name: "見本運送" }], error: null });
+  const eq = vi.fn().mockReturnValue({ order });
+  const select = vi.fn().mockReturnValue({ eq });
+  m.from.mockReturnValue({ select });
+  const res = await GET(new NextRequest("http://localhost/api/admin/shifts/vehicle"));
+  expect(m.from).toHaveBeenCalledWith("invoice_addresses");
+  expect(select).toHaveBeenCalledWith("name");
+  expect(eq).toHaveBeenCalledWith("org_id", "org-1");
+  expect(await res.json()).toEqual({ companies: ["見本運送"] });
 });

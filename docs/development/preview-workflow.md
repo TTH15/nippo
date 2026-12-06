@@ -63,7 +63,7 @@
 | `/preview/admin/login?scenario=pinless&next=driver` | `/login/page.tsx`。ドライバー選択後にPasskey/SMSを表示。旧番号/PINログインのフォームは撤去 |
 | `/preview/admin/me?scenario=normal` | `/(user)/me/page.tsx`。PIN欄なし・電話確認・Passkey管理。`legacy` でもPIN操作は表示しない。`registered` は登録済み |
 | `/preview/admin/shifts?scenario=readiness` | `/admin/shifts/page.tsx` の未解決一覧（予定の未解決）。`readiness` は期限切れを含む8件、`readiness-light` は期限切れなし、`readiness-many` は40件・長いコース名、`conflict` はセル編集の409（他の人が先に変えた）。歯車の設定モーダルは4タブ（提出締切・便・必要人数・未解決の期限）で、いずれも `/api/admin/shift-deadlines` `/api/admin/shift-slots` `/api/admin/shifts/requirements` `/api/admin/shifts/readiness-settings` の fixture 付き。未保存のまま閉じると確認が出る |
-| `/preview/admin/my-shifts?scenario=normal` | `/(user)/shifts/page.tsx` の「予定の確認」。`none` は予定なし、`done` は全て確認済み、`changed` は確認後に予定が変わった状態、`save-error` は送信失敗→再試行 |
+| `/preview/admin/my-shifts?scenario=normal` | Webドライバーの月カレンダーと選択日の詳細。希望休・複数便・長名・未登録・読み込み中・取得エラーを確認 |
 | `/preview/admin/report-images?scenario=normal&role=admin` | `/admin/report-images/page.tsx`（画像の確認）。確定・確定待ち・手入力が混ざった一覧、読み取り値と確認後の値の対比、原本の表示。`empty` は提出なし、`long-name` は折り返し、`large` は40件、`error` は原本を開けないとき。原本は架空のSVGの表 |
 | `/preview/admin/report-image-templates?scenario=normal&role=admin&carrier=carrier-yamato` | `/admin/report-image-templates/page.tsx`（画像の様式）。`carrier` を付けるとキャリア設定から開いた状態になり、様式を追加できる（本番の入口は `/admin/carriers` の「画像の様式」）。架空の見本（その場で組み立てるSVGの表）に枠を引いて報告項目へ結び付け、見出しの必須/任意を切り替え、運用中にする。`empty` は未登録、`long-name` は折り返し、`large` は20件、`error` は保存失敗。見本の差し替えと「別のスクショで試す」は**端末内OCRが実際に走る**（自サイト配信の言語データを使い、画像は外部へ送らない）。[設計](../design/report-image-evidence-2026-09.md) |
 
@@ -565,4 +565,30 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 | `parking-retry` | 京都車庫を選び「ここに返却」を2回、初回のエラー後に押し直す | 初回は駐車未保存、選択を保って駐車だけ再送 |
 | `parking-response-lost` | 京都車庫で返却し、エラー後に再読み込み | 駐車は保存済み。照会で完了に進む |
 
+### シフト表の他社車両と非稼働
+
+`npm run preview:admin -- admin --port 3203` を起動し、`/preview/admin/shifts?scenario=external-vehicles&role=admin` を開く。本番のシフト管理ページと出力画面を使い、配車の取得・保存は架空データで再現する。
+
+- 鈴木の豊中サンプルには、C1に車両なし、C2に他社車両を設定してある。期間初日のC2には「見本運送」「京都 481 り 12-34」が入り、別日に「56-78」だけのプレートと詳細未登録の割当もある。編集可能な日の自社車両を開き、「他社車両」を選ぶと会社名・車両番号の入力が開く。入力中のプレートに「他社」が付き、保存後は「会社・番号を編集」から変更できる。
+- 上部のエクスポートから「シフト表の画像」を選び、PNGとPDFを保存する。「休」「希望休」、鈴木のC1・C2、高橋の登録車両を見比べる。失敗時の入力保持は「次の保存を失敗させる」で確認する。
+
+### シフトと車両貸出の時間帯モック
+
+`npm run preview:admin -- admin --port 3204` で起動し、`/preview/admin/shifts?scenario=vehicle-timeline&role=admin` を開く。2026年11月・12月の架空予定をメモリで共有する。再読み込みまたはプレビュー初期化で元に戻る。管理画面の外枠、半月切替、編集ダイアログ、黒ナンバー、他社車両の表示、シフト表の画像・PDF出力処理を再利用した。
+
+- 11月16日のドライバー別では、佐藤はC1とC2の間も終日同じ車を保持する。田中は12:30に自社車から他社車へ乗り替える。車両別の39-67では、12:30に田中から鈴木へ引き渡す予定を確認できる。
+- 時間帯の帯を押して既存予定を編集する。行の「＋」でシフト・貸出を追加できる。日曜は空の状態から試せる。貸出終了と次の開始が同時刻なら保存でき、重なる時間があれば相手と使用時間を表示する。
+- 管理者は複数日表示のセルから、期間を維持したまま既存シフトの編集、「休」からの稼働登録、「希望休」の確認・解除ができる。複数便・車両は編集画面上部で選ぶ。日付見出しからはその日の時間帯へ移る。閲覧権限ではセルから時間帯を確認できる。表示期間のPNG・PDFには同じ予定を使う。時刻の編集は同日内、終日はその日全体の車両確保として扱う。権限・データ・編集はプレビュー内で完結する。
+- 一覧で「休」を押すと、対象者と日付を固定してコース・便を選べる。標準時刻を使い、個別調整は「時刻を変更」から行う。「希望休の履歴」で表示期間内の申請日時と申請者、解除日時と解除者を確認する。解除後に同じセルへ稼働を入れても履歴に残る。
+- 「エクスポート」から「シフト表の画像」を開き、日付・行・セル範囲を選んでPNGまたはPDFを保存する。稼働人数・車両過不足は初期表示。「空き車両の番号」はその日一度も配車していない利用可能な自社車両。運用画面と同じ選択ダイアログを使用する。「日別配車の画像」では日付・稼働状態を選ぶ。
+- 架空ドライバー7人の予定で一覧性を比較できる。「表示サイズ」の小・標準・大は各期間で共通。予定は再読み込みで初期化され、表示サイズは同じブラウザに保存する。
+- 初期表示は11月29日（日）〜12月5日（土）の週。1日は時間帯、3日・週は基準日から3日・7日、半月は1〜15日／16日〜末日、月は暦月で表示する。期間の両端にある矢印で前後へ移り、日付を押すと基準日を選べる。標準の日付列幅は運用画面と同じ116px。日別集計・土日祝の配色・コース札に運用画面の表示部品を使う。11月17日は稼働6人・車1台不足で、小林は希望休。貸出とシフトの時間が変わると、その日で最も車両の余裕が少ない時間帯の台数を表示する。
+- 「月」は年月を、「カスタム」は日付ボタンを開いて開始日と終了日を選び、「適用」。31日を超える範囲は日付のページで切り替える。希望休の履歴は全期間を対象とし、シフト表の出力ではページをまたいで日付を選べる。
+
 過去のシフトの車両訂正は `npm run preview:admin -- admin --port 3238` で起動し、`/preview/admin/shifts?scenario=correction&role=admin` を開く。過去の稼働セルで「車両のみ訂正」を選び、保存後に同じセルの「修正履歴」を開く。本番のシフト画面を使い、配車・履歴は架空データに保存する。
+
+### ドライバーのシフトカレンダー
+
+- 起動は `npm run preview:admin -- admin --port 3249`。URLは `http://127.0.0.1:3249/preview/admin/my-shifts?scenario=normal&role=admin`。
+- 本番の `(user)/shifts/page.tsx` と `DriverShiftCalendar.tsx`、ドライバー用の共通ナビを使う。月のカレンダーから日付を選び、正式コース名・集合時刻・集合場所・車両を確認する。希望休提出も架空データに保存する。
+- normal / empty / long-name / large / loading / error を切り替えられる。本番の認証・DB・通知には接続しない。

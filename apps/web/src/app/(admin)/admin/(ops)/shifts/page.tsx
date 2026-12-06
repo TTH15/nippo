@@ -1,22 +1,19 @@
 "use client";
 
 import { Fragment, useContext, useEffect, useLayoutEffect, useState, useMemo, useCallback, useRef } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { forecastOilChangesByVehicle, type OilForecast } from "@/lib/oil/oilForecast";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faCar,
-  faChevronDown,
+  faCheck,
   faChevronLeft,
   faChevronRight,
-  faDownload,
   faFileImport,
   faGear,
   faOilCan,
   faRotateRight,
-  faUser,
 } from "@fortawesome/free-solid-svg-icons";
-import { isJapanPublicHolidayYmd } from "@/lib/japanHolidays";
+import { DayHeadcount, courseCellSurface, shiftDayTone } from "./ShiftGridPresentation";
 import { reportDateDefaultJST, todayJST } from "@/lib/date";
 import { ShiftWorkspaceContext, useShiftPeriod, useMemoNavigationGuard } from "@/lib/shiftMemo/workspace";
 import { AdminLayout } from "@/lib/components/AdminLayout";
@@ -39,11 +36,11 @@ import {
   VehiclePlate,
   type VehiclePlateData,
 } from "@/lib/components/VehiclePlate";
-import { computeVehicleBalance, duplicateVehicleIds, formatVehicleBalance } from "@/lib/shiftVehicleBalance";
+import { dailyFleetAvailability, duplicateVehicleIds } from "@/lib/shiftVehicleBalance";
 import { summarizeHistory, type ShiftLog } from "@/server/shiftRequests/diff";
 import { cn } from "@/lib/ui/utils";
 import { TimePicker } from "@/lib/ui/time-picker";
-import { Check, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { DatePicker } from "@/lib/components/DatePicker";
 import { ShiftPeriodControl } from "@/lib/components/ShiftPeriodControl";
 import { ShiftDisplayPanel } from "@/lib/components/ShiftDisplayPanel";
@@ -60,10 +57,16 @@ import PendingChangesBar, { PENDING_CHANGES_KEY } from "./PendingChangesBar";
 import ShiftReadinessPanel, { SHIFT_READINESS_KEY } from "./ShiftReadinessPanel";
 import ShiftImportModal, { isImportableShiftFile, mergeImportFiles } from "./ShiftImportModal";
 import PersonalShiftMemoBoard from "./PersonalShiftMemoBoard";
+import { ExternalVehiclePlate } from "./ExternalVehiclePlate";
+import { ExternalVehicleEditor, externalVehicleLabel, type ExternalVehicleFields } from "./ExternalVehicleEditor";
+import { ShiftDateControl } from "./ShiftDateControl";
+import { ShiftRangePages, SHIFT_PAGE_DAYS } from "./ShiftRangePages";
+import { adjacentPeriod, visibleDays, periodTitle, type Period as RangePeriod } from "@/lib/shiftCalendar";
+import { ShiftExportMenu } from "./ShiftExportMenu";
 import { ShiftExportDialog } from "./ShiftExportDialog";
 import { ShiftCorrectionDialog, ShiftCorrectionHistory } from "./ShiftCorrectionDialog";
 import { shiftCorrectionState } from "@/lib/shiftCorrectionPolicy";
-import type { ShiftExportCell, ShiftExportData } from "@/lib/shiftExport/data";
+import { exportDayChrome, exportVehicleKey, type ShiftExportCell, type ShiftExportCourse, type ShiftExportData, type ShiftExportVehicle } from "@/lib/shiftExport/data";
 import { groupShiftExportCourses } from "@/lib/shiftExport/groupCourses";
 import type { SpotJob } from "../spot-jobs/types";
 import { shouldShowCycleBadgesForSelection } from "@repo/core/logic/courseCycle";
@@ -103,6 +106,8 @@ function toTimeInputValue(v: string | null | undefined): string {
   return v ? v.slice(0, 5) : "";
 }
 
+const COURSE_OPTION_CLASS = "inline-flex h-11 max-w-full items-center gap-1 rounded-lg px-2.5";
+
 /** シフト・エクスポートで見せる文言（略記優先・なければ正式名） */
 function courseShiftLabel(course: Course): string {
   const t = course.summary_title?.trim();
@@ -122,32 +127,6 @@ function courseCycleBadge(course: Course, cycleNo: number): string {
 /** 同日×同ドライバーの車両上書き用（ISO日付 と UUID はどちらもハイフンを含むため区切りに | を使う） */
 function driverDayVehicleKey(date: string, driverId: string): string {
   return `${date}|${driverId}`;
-}
-
-/** 一覧・セル用のコンパクトなナンバー表記（プレート縮約） */
-/** 日ヘッダーの「人 N ／ 車 ±N」。人はアイコン＋人数、車は余りを +N（緑）・不足を −N（赤）・ちょうどを 0（灰）で示す。
- *  色だけに頼らず符号も付け、読み上げ・hover には全文を渡す。 */
-function DayHeadcount({ count, balance, size = "sm" }: { count: number; balance?: { surplus: number }; size?: "sm" | "md" }) {
-  const surplus = balance?.surplus ?? 0;
-  const balanceLabel = balance ? formatVehicleBalance(balance) : "";
-  // 日付が主役。人・車は日付と同じ太さ（medium）・一回り小さい文字で、色は不足の赤だけを強く出す
-  const tone = surplus < 0 ? "text-red-600" : surplus > 0 ? "text-emerald-600" : "text-slate-400";
-  const text = size === "md" ? "text-[12px]" : "text-[10.5px]";
-  const icon = size === "md" ? "h-3 w-3 opacity-70" : "h-2.5 w-2.5 opacity-70";
-  return (
-    <span className={`flex items-center justify-center gap-2.5 leading-none mt-1.5 ${text} font-medium tabular-nums`} aria-label={`稼働 ${count} 人${balance ? `、${balanceLabel}` : ""}`}>
-      <span className={`inline-flex items-center gap-1 ${count > 0 ? "text-slate-500" : "text-slate-300"}`} title={`稼働 ${count} 人`}>
-        <FontAwesomeIcon icon={faUser} className={icon} aria-hidden />
-        {count}
-      </span>
-      {balance && (
-        <span className={`inline-flex items-center gap-1 ${tone}`} title={balanceLabel} data-vehicle-balance={surplus}>
-          <FontAwesomeIcon icon={faCar} className={icon} aria-hidden />
-          {surplus > 0 ? `+${surplus}` : surplus < 0 ? `−${-surplus}` : "0"}
-        </span>
-      )}
-    </span>
-  );
 }
 
 /** 同一車両を2人以上に割り当てたナンバーを赤枠で囲う */
@@ -182,80 +161,6 @@ function courseAbbrevTooltip(course: Course): string {
   return times.length ? `${base}\n${times.join("・")}` : base;
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const raw = hex.replace("#", "").trim();
-  if (raw.length !== 6 || !/^[0-9a-fA-F]+$/.test(raw)) {
-    return `rgba(148, 163, 184, ${alpha})`;
-  }
-  const r = parseInt(raw.slice(0, 2), 16);
-  const g = parseInt(raw.slice(2, 4), 16);
-  const b = parseInt(raw.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-/** コース色：背景＋内側フレームで色をはっきり示す */
-function courseCellSurface(hex: string): Pick<CSSProperties, "background" | "boxShadow"> {
-  return {
-    background: hexToRgba(hex, 0.44),
-    boxShadow: `inset 0 0 0 2px ${hexToRgba(hex, 0.72)}`,
-  };
-}
-
-/** 祝日・日曜＝赤系、土曜＝青系（祝日は土曜より優先） */
-function shiftDayTone(dateStr: string, todayStr?: string): { header: string; body: string } {
-  // 「今日」は曜日・祝日より優先してやんわり強調（PC/モバイル共通）。
-  if (todayStr && dateStr.trim() === todayStr) {
-    return {
-      header: "text-amber-900 bg-amber-100/90 font-semibold",
-      body: "bg-amber-50/60",
-    };
-  }
-  if (isJapanPublicHolidayYmd(dateStr)) {
-    return {
-      header: "text-red-700 bg-red-50/90",
-      body: "bg-red-50/[0.14]",
-    };
-  }
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
-  if (!m) return { header: "text-slate-600", body: "" };
-  const local = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0);
-  const w = local.getDay();
-  if (w === 0) {
-    return {
-      header: "text-red-700 bg-red-50/90",
-      body: "bg-red-50/[0.14]",
-    };
-  }
-  if (w === 6) {
-    return {
-      header: "text-blue-800 bg-blue-50/90",
-      body: "bg-blue-50/30",
-    };
-  }
-  return { header: "text-slate-600", body: "" };
-}
-
-function exportDayChrome(dateStr: string): { headBg: string; headColor: string; cellBg?: string } {
-  if (isJapanPublicHolidayYmd(dateStr)) {
-    return {
-      headBg: "#fef2f2",
-      headColor: "#b91c1c",
-      cellBg: "rgba(254, 242, 242, 0.35)",
-    };
-  }
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
-  if (!m) return { headBg: "#f9fafb", headColor: "#6b7280" };
-  const local = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0);
-  const w = local.getDay();
-  if (w === 0) {
-    return { headBg: "#fef2f2", headColor: "#b91c1c", cellBg: "rgba(254, 242, 242, 0.35)" };
-  }
-  if (w === 6) {
-    return { headBg: "#eff6ff", headColor: "#1e40af", cellBg: "rgba(239, 246, 255, 0.45)" };
-  }
-  return { headBg: "#f9fafb", headColor: "#6b7280" };
-}
-
 /**
  * シフトセル編集ポップオーバー内の「車両選択」インライン一覧。
  * 入れ子ポップオーバーを避けるため、車両なし／他社車両／紐づけ／その他を
@@ -264,6 +169,7 @@ function exportDayChrome(dateStr: string): { headBg: string; headColor: string; 
 function VehicleOptionList({
   valueId,
   isExternal,
+  mixed,
   linkedPlates,
   otherPlates,
   takenBy,
@@ -275,6 +181,7 @@ function VehicleOptionList({
   valueId: string | null;
   /** 他社車両を利用フラグ */
   isExternal?: boolean;
+  mixed?: boolean;
   linkedPlates: VehiclePlateData[];
   otherPlates: VehiclePlateData[];
   /** その日すでに他ドライバーが使用中の車両 id → 使用者名 */
@@ -286,7 +193,7 @@ function VehicleOptionList({
   disabled?: boolean;
 }) {
   const row = (v: VehiclePlateData) => {
-    const selected = valueId === v.id;
+    const selected = !mixed && valueId === v.id;
     const isLoaned = loanedIds?.has(v.id) ?? false;
     const isUnavailable = !!v.is_unavailable;
     const unavailableReason = v.unavailable_reason?.trim();
@@ -298,6 +205,7 @@ function VehicleOptionList({
         key={v.id}
         type="button"
         disabled={disabled || isLoaned || (isUnavailable && !selected)}
+        aria-pressed={selected}
         title={
           isLoaned
             ? "貸出中"
@@ -310,18 +218,8 @@ function VehicleOptionList({
               : undefined
         }
         className={cn(
-          // 3状態を「濃さ」で明確に分ける:
-          //   選択中   … そのまま＋枠＋チェック
-          //   選択可能 … そのまま（減光しない。ここを薄くすると使用不可と区別がつかない）
-          //   使用不可 … グレースケール＋減光（黄色いプレートが灰色になるので一目で分かる）
-          "relative w-full rounded-md p-0.5 flex flex-col items-center gap-0.5 transition-all",
-          isLoaned || takenByName
-            ? "grayscale opacity-45"
-            : isUnavailable
-              ? "opacity-55"
-            : selected
-              ? "bg-slate-900/5 ring-2 ring-slate-900"
-              : "hover:bg-slate-50/90",
+          "relative flex w-full min-w-0 flex-col items-center self-start rounded-lg border-2 p-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-sky-700",
+          selected ? "border-slate-900 bg-slate-100" : "border-transparent hover:bg-slate-50",
           (isLoaned || (isUnavailable && !selected)) && "cursor-not-allowed",
         )}
         onClick={() => {
@@ -330,28 +228,19 @@ function VehicleOptionList({
         }}
       >
         {/* プレートは pointer-events-none（親がクリックを持つ）ため、長押しの対象は囲いに置く */}
-        <div className="relative w-full" data-vehicle-plate-id={v.id}>
+        <span className="sr-only">{formatPlateOneLine(v)}</span>
+        <div aria-hidden="true" className={cn("relative w-full", (isLoaned || takenByName) ? "grayscale opacity-45" : isUnavailable && "opacity-55")} data-vehicle-plate-id={v.id}>
           <VehiclePlate vehicle={v} compact className="!max-w-[12rem] w-full min-w-0 pointer-events-none mx-auto" />
-          {selected && (
-            // プレート上に重ねる（プレート自体が黒地で、下の余白だけでは目立たないため）
-            <span className="absolute -right-0.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900 text-white shadow ring-2 ring-white">
-              <Check className="h-2.5 w-2.5" strokeWidth={3} />
-            </span>
-          )}
-          {/* 使用不可の理由はプレートに重ねる。グリッドの上下行でどちらの車両の
-              ラベルか紛れるのを防ぐ（グレースケールの上なので赤が読める）。 */}
-          {(isLoaned || isUnavailable || takenByName) && (
-            <span className="absolute inset-x-0 bottom-0 bg-white/85 px-1 py-0.5 text-[9px] font-bold leading-none text-rose-600">
-              {isLoaned
-                ? "貸出中"
-                : isUnavailable
-                  ? unavailableReason || "一時使用不可"
-                  : `${takenByName} さん使用中`}
-            </span>
-          )}
         </div>
         {selected && (
-          <span className="text-[9px] font-bold text-slate-900 leading-none pb-0.5">選択中</span>
+          <span aria-hidden="true" className="pointer-events-none absolute right-0 top-0 flex size-4 items-center justify-center rounded-bl-md rounded-tr-md bg-slate-900 text-white">
+            <FontAwesomeIcon icon={faCheck} className="size-2.5" />
+          </span>
+        )}
+        {(isLoaned || isUnavailable || takenByName) && (
+          <span className="mt-1 w-full break-words px-0.5 text-center text-[10px] font-semibold leading-tight text-slate-600">
+            {isLoaned ? "貸出中" : isUnavailable ? unavailableReason || "一時使用不可" : `${takenByName} さん使用中`}
+          </span>
         )}
       </button>
     );
@@ -366,13 +255,13 @@ function VehicleOptionList({
           className={cn(
             "flex-1 text-center text-[11px] py-1.5 px-2 rounded-md border transition-colors",
             // 選択中＝濃色（同ファイルの軸/密度トグルと同じ語彙）
-            !valueId && !isExternal
+            !mixed && !valueId && !isExternal
               ? "bg-slate-800 border-slate-800 font-medium text-white"
               : "border-slate-200 text-slate-600 hover:bg-slate-50",
           )}
           onClick={() => onChange(null)}
         >
-          {!valueId && !isExternal ? "✓ 車両なし" : "車両なし"}
+          {!mixed && !valueId && !isExternal ? "✓ 車両なし" : "車両なし"}
         </button>
         {onSelectExternal && (
           <button
@@ -380,27 +269,27 @@ function VehicleOptionList({
             disabled={disabled}
             className={cn(
               "flex-1 text-center text-[11px] py-1.5 px-2 rounded-md border transition-colors",
-              isExternal
+              !mixed && isExternal
                 ? "bg-amber-500 border-amber-500 font-medium text-white"
                 : "border-slate-200 text-slate-600 hover:bg-slate-50",
             )}
             onClick={() => onSelectExternal()}
           >
-            {isExternal ? "✓ 他社車両" : "他社車両"}
+            {!mixed && isExternal ? "✓ 他社車両" : "他社車両"}
           </button>
         )}
       </div>
       {linkedPlates.length > 0 && (
         <div className="flex flex-col gap-0.5">
           <p className="px-1 text-[10px] font-medium text-slate-500">紐づけ車両</p>
-          <div className="grid grid-cols-2 gap-1">{linkedPlates.map((v) => row(v))}</div>
+          <div className="grid grid-cols-2 gap-1 p-0.5">{linkedPlates.map((v) => row(v))}</div>
         </div>
       )}
       {otherPlates.length > 0 && (
         <div className="border-t border-slate-200/80 pt-1.5">
           <p className="px-1 pb-1 text-[10px] font-semibold text-slate-600">その他の車両</p>
           <p className="px-1 pb-1 text-[9px] leading-snug text-slate-500">全社マスタ・未紐づけ含む</p>
-          <div className="grid max-h-52 grid-cols-2 gap-1 overflow-y-auto">{otherPlates.map((v) => row(v))}</div>
+          <div className="grid max-h-52 grid-cols-2 gap-1 overflow-y-auto p-0.5">{otherPlates.map((v) => row(v))}</div>
         </div>
       )}
     </div>
@@ -481,7 +370,7 @@ function getDriverCourseIds(d: Driver): string[] {
   }
   return Array.from(ids);
 }
-type Shift = {
+type Shift = ExternalVehicleFields & {
   id: string;
   shift_date: string;
   course_id: string;
@@ -683,6 +572,9 @@ export default function ShiftsPage() {
   const [requests, setRequests] = useState<ShiftRequest[]>([]);
   const [slots, setSlots] = useState<RequestSlot[]>([]);
   const [autoSaving, setAutoSaving] = useState(0);
+  const cellEditVersion = useRef(0);
+  const needsCellRecovery = useRef(false);
+  const [cellRecoveryVersion, setCellRecoveryVersion] = useState(0);
   // 再取得の競合ガード用ミラー（setTimeout のクロージャから最新値を読むため）
   const autoSavingRef = useRef(0);
   useEffect(() => {
@@ -750,11 +642,10 @@ export default function ShiftsPage() {
     message: string;
     detail?: string;
   } | null>(null);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [shiftExportOpen, setShiftExportOpen] = useState(false);
   // 編集中のセル（date×driverId）。null＝全セル閲覧モード。
   // クリックで開いた1セルだけが編集UI（ポップオーバー）を表示する。
-  const [editingCell, setEditingCell] = useState<{ date: string; driverId: string } | null>(null);
+  const [editingCell, setEditingCell] = useState<{ date: string; driverId: string; enterExternal?: boolean } | null>(null);
   // 未割当セルのポップオーバーを開いている日付（null＝閉）。
   const [unassignedOpenDate, setUnassignedOpenDate] = useState<string | null>(null);
   // 表示軸（A3）: driver=行がドライバー（既定）/ course=行がコースで埋まり具合を俯瞰。
@@ -803,12 +694,29 @@ export default function ShiftsPage() {
   const [offHistory, setOffHistory] = useState<ShiftLog[] | null>(null);
   const [offHistoryLoading, setOffHistoryLoading] = useState(false);
 
+  const [rangeMode, setRangeMode] = useState<RangePeriod>("half");
+  const [rangeAnchor, setRangeAnchor] = useState<string | null>(null);
+  const [customEnd, setCustomEnd] = useState<string | null>(null);
+  const [rangePage, setRangePage] = useState(0);
+  const halfStart = `${yearMonth.year}-${String(yearMonth.month).padStart(2, "0")}-${period === "first" ? "01" : "16"}`;
+  const rangeDays = useMemo(() => visibleDays(rangeAnchor ?? halfStart, rangeMode, customEnd ?? rangeAnchor ?? halfStart),
+    [rangeAnchor, halfStart, rangeMode, customEnd]);
+  const changeRange = (anchor: string, mode: RangePeriod = rangeMode, end?: string) => {
+    if (!canLeaveSharedMemo()) return;
+    setRangeAnchor(anchor);
+    setRangeMode(mode);
+    setCustomEnd(end ?? anchor);
+    setRangePage(0);
+    setYearMonth({ year: Number(anchor.slice(0, 4)), month: Number(anchor.slice(5, 7)) });
+    setPeriod(Number(anchor.slice(8, 10)) <= 15 ? "first" : "second");
+  };
   const displayDates = useMemo(
     () =>
+      workspaceView === "shift" ? rangeDays.slice(rangePage * SHIFT_PAGE_DAYS, (rangePage + 1) * SHIFT_PAGE_DAYS) :
       period === "first"
         ? getFirstHalfDates(yearMonth.year, yearMonth.month)
         : getSecondHalfDates(yearMonth.year, yearMonth.month),
-    [yearMonth.year, yearMonth.month, period],
+    [yearMonth.year, yearMonth.month, period, workspaceView, rangeDays, rangePage],
   );
 
   // 一覧で「今日」をやんわり強調するための基準日（JST）。
@@ -929,7 +837,7 @@ export default function ShiftsPage() {
       setLocalVehicleByDriverDay(new Map());
       setLocalExternalByDriverDay(new Map());
     }
-  }, [shiftsData]);
+  }, [shiftsData, cellRecoveryVersion]);
 
   // 書き込み後などに最新化したいときに呼ぶ（旧 load の代替）。引数(silent)は互換のため受けるが無視。
   const load = useCallback(
@@ -952,7 +860,14 @@ export default function ShiftsPage() {
         scheduleRevalidate(false);
         return;
       }
-      void mutateShifts();
+      const version = cellEditVersion.current;
+      void mutateShifts().then(() => {
+        // 失敗前と再取得結果が同一でも、SWRの比較で楽観表示だけが残らないようにする。
+        if (needsCellRecovery.current && version === cellEditVersion.current && autoSavingRef.current === 0) {
+          needsCellRecovery.current = false;
+          setCellRecoveryVersion(n => n + 1);
+        }
+      });
       // 「通知済みの予定が変わったか」も同じタイミングで見直す。
       // 操作の一つひとつではなく、手が止まってからまとめて評価する
       void mutate(PENDING_CHANGES_KEY);
@@ -1033,6 +948,18 @@ export default function ShiftsPage() {
   /** 前後の期間（半月）へ1ステップ移動。月またぎも自動（8月後半→9月前半 等） */
   const stepPeriod = (dir: 1 | -1, focusDate?: string) => {
     if (!canLeaveSharedMemo()) return;
+    if (workspaceView === "shift") {
+      const next = adjacentPeriod(rangeDays, rangeMode, dir);
+      const length = rangeDays.length;
+      changeRange(next);
+      if (rangeMode === "custom") {
+        const end = new Date(next + "T12:00:00");
+        end.setDate(end.getDate() + length - 1);
+        setCustomEnd(`${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`);
+      }
+      setMobileDate(focusDate ?? null);
+      return;
+    }
     const t = adjacentHalf(yearMonth.year, yearMonth.month, period, dir);
     setYearMonth({ year: t.year, month: t.month });
     setPeriod(t.period);
@@ -1055,7 +982,7 @@ export default function ShiftsPage() {
   // 現期間の取得完了（shiftsData 到着）を待ってから裏で取得し、本命の帯域を奪わない。
   const prefetchedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!shiftsData) return;
+    if (!shiftsData || (workspaceView === "shift" && rangeMode !== "half")) return;
     for (const dir of [1, -1] as const) {
       const dates = halfDates(adjacentHalf(yearMonth.year, yearMonth.month, period, dir));
       const range = `start=${dates[0]}&end=${dates[dates.length - 1]}`;
@@ -1065,7 +992,7 @@ export default function ShiftsPage() {
         void preload(key, swrFetcher);
       }
     }
-  }, [shiftsData, yearMonth.year, yearMonth.month, period]);
+  }, [shiftsData, yearMonth.year, yearMonth.month, period, workspaceView, rangeMode]);
 
   const getCellKey = (date: string, courseId: string, slot: number, cycleNo = 0) => `${date}:${courseId}:${slot}:${cycleNo}`;
 
@@ -1242,22 +1169,6 @@ export default function ShiftsPage() {
     return row?.vehicle_id ?? null;
   };
 
-  /**
-   * その枠についてサーバーが持っている車両。配車の楽観ロックの期待値に使う。
-   * 直前に自分が保存した分は `lastSavedVehicleRef` が覚えているので、
-   * 再取得前に続けて操作しても誤って 409 にならない。
-   */
-  const lastSavedVehicleRef = useRef(new Map<string, string | null>());
-  const vehicleSaveChain = useRef(new Map<string, Promise<unknown>>());
-  const serverVehicleForRow = (date: string, courseId: string, slot: number, cycleNo: number): string | null => {
-    const key = getCellKey(date, courseId, slot, cycleNo);
-    if (lastSavedVehicleRef.current.has(key)) return lastSavedVehicleRef.current.get(key) ?? null;
-    const row = shifts.find(
-      (sh) => sh.shift_date === date && sh.course_id === courseId && (sh.cycle_no ?? 0) === cycleNo && sh.slot === slot,
-    );
-    return row?.vehicle_id ?? null;
-  };
-
   // その日に貸出中の車両 id（date → Set<vehicle_id>）。
   const loanedByDate = useMemo(() => {
     const m = new Map<string, Set<string>>();
@@ -1268,17 +1179,21 @@ export default function ShiftsPage() {
     return m;
   }, [vehicleLoans]);
 
-  // 他社車両フラグの現在値（ローカル上書き優先）。
-  const getCurrentExternalForDriverOnDate = (date: string, driverId: string): boolean => {
-    const dk = driverDayVehicleKey(date, driverId);
-    if (localExternalByDriverDay.has(dk)) return localExternalByDriverDay.get(dk) === true;
+  const shiftsByCell = useMemo(() => new Map(shifts.map(row =>
+    [getCellKey(row.shift_date, row.course_id, row.slot, row.cycle_no ?? 0), row] as const)), [shifts]);
+
+  type Placement = ReturnType<typeof findDriverPlacementsOnDate>[number];
+  const shiftAt = (date: string, p: Placement) =>
+    shiftsByCell.get(getCellKey(date, p.courseId, p.slot, p.cycleNo));
+
+  const representativeShift = (date: string, driverId: string) => {
     const placement = findDriverPlacementOnDate(localShifts, date, driverId);
-    if (!placement) return false;
-    const row = shifts.find(
-      (s) => s.shift_date === date && s.course_id === placement.courseId && (s.cycle_no ?? 0) === placement.cycleNo && s.slot === placement.slot,
-    );
-    return row?.uses_external_vehicle === true;
+    return placement ? shiftAt(date, placement) : undefined;
   };
+
+  const getCurrentExternalForDriverOnDate = (date: string, driverId: string): boolean =>
+    localExternalByDriverDay.get(driverDayVehicleKey(date, driverId)) ??
+    representativeShift(date, driverId)?.uses_external_vehicle === true;
 
   /** その日に車両がすでに割り当てられているドライバー（vehicle_id → driver_id[]） */
   const vehicleHoldersByDate = useMemo(() => {
@@ -1302,20 +1217,23 @@ export default function ShiftsPage() {
 
   // その日の車両の余り・不足（稼働人数の下に出す）。
   // 必要台数は「割り当て済みの車の台数（同じ車を時間帯違いで2人が使う分は1台）＋車未割当で他社車両でもない人数」。
-  const vehicleBalanceByDate = useMemo(() => {
-    const m = new Map<string, ReturnType<typeof computeVehicleBalance>>();
-    for (const date of displayDates) {
-      m.set(date, computeVehicleBalance({
-        fleet: fleetVehicles,
-        loanedIds: loanedByDate.get(date),
-        workingDriverIds: workingDriverIdsByDate.get(date) ?? [],
-        vehicleOf: (driverId) => getCurrentVehicleForDriverOnDate(date, driverId),
-        isExternal: (driverId) => getCurrentExternalForDriverOnDate(date, driverId),
-      }));
+  const fleetAvailabilityByDate = useMemo(() => new Map(displayDates.map(date => {
+    const workingIds = workingDriverIdsByDate.get(date) ?? new Set<string>();
+    const vehiclesByDriver = new Map<string, string[]>();
+    const externalOnly = new Set<string>();
+    for (const id of workingIds) {
+      const key = driverDayVehicleKey(date, id);
+      const rows = findDriverPlacementsOnDate(localShifts, date, id).map(p => shiftAt(date, p));
+      const ids = rows.map(row => localVehicleByDriverDay.has(key) ? localVehicleByDriverDay.get(key) : row?.vehicle_id);
+      vehiclesByDriver.set(id, ids.filter((vid): vid is string => !!vid));
+      if (rows.length && rows.every(row => localExternalByDriverDay.get(key) ?? row?.uses_external_vehicle)) externalOnly.add(id);
     }
-    return m;
+    return [date, dailyFleetAvailability({
+      fleet: fleetVehicles, loanedIds: loanedByDate.get(date), workingDriverIds: workingIds,
+      vehicleOf: id => vehiclesByDriver.get(id), isExternal: id => externalOnly.has(id),
+    })];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayDates, fleetVehicles, loanedByDate, workingDriverIdsByDate, localVehicleByDriverDay, localExternalByDriverDay, localShifts, shifts]);
+  })), [displayDates, fleetVehicles, loanedByDate, workingDriverIdsByDate, localVehicleByDriverDay, localExternalByDriverDay, localShifts, shifts]);
 
   /** その日に2人以上へ割り当てられている車両 id（シフト表のナンバーを赤枠にする） */
   const duplicateVehicleIdsByDate = useMemo(
@@ -1511,17 +1429,12 @@ export default function ShiftsPage() {
       getCurrentVehicleForDriverOnDate(date, driverId) ??
       lastVehicleByDriverDayRef.current.get(vehicleMemoryKey) ??
       null;
-    void persistAssignment(date, courseId, slot, driverId, cycleNo, null).then((ok) => {
-      if (ok && carriedVehicleId && canDispatch) {
-        persistVehicle(date, courseId, slot, carriedVehicleId, false, cycleNo);
-        // UI にも即時反映（再取得を待つと「車両なし」に見える時間ができる）
-        setLocalVehicleByDriverDay((prev) => {
-          const next = new Map(prev);
-          next.set(vehicleMemoryKey, carriedVehicleId);
-          return next;
-        });
-      }
-    });
+    persistAssignment(date, courseId, slot, driverId, cycleNo, null);
+    if (carriedVehicleId && canDispatch) {
+      // 割当と同じ列へ直ちに積む。後から選んだ車両を引き継ぎで上書きしない。
+      persistVehicle(date, courseId, slot, carriedVehicleId, false, cycleNo);
+      setLocalVehicleByDriverDay(prev => new Map(prev).set(vehicleMemoryKey, carriedVehicleId));
+    }
   };
 
   /** ドライバーを指定コースへ追加（他コースの割当は消さない＝複数シフト）。
@@ -1792,143 +1705,79 @@ export default function ShiftsPage() {
     }
   };
 
-  /**
-   * シフト割当1セル分を即時バックグラウンド保存（楽観的・保存ボタン不要）。
-   * 値は呼び出し側が明示指定（setState 直後で state が未反映のため）。
-   * 失敗時は最新状態を再取得して巻き戻す。成功可否を返す（車両引き継ぎの連鎖用）。
-   */
-  // 同じセルへの保存は順番に流す。「外す→別の人を入れる」を投げっぱなしにすると
-  // 到達順が入れ替わり、誰も同時編集していないのに 409 が出る（O-3 の誤検知）。
-  // 先行が失敗したら世代を上げ、待たせていた保存は**古い期待値のまま送らずに捨てる**
-  // （失敗時の load() で盤面が戻るので、そのまま送ると必ず 409 が続く）。
-  const cellSaveQueue = useRef(new Map<string, { chain: Promise<unknown>; generation: number }>());
-
-  const persistAssignment = (
-    date: string,
-    courseId: string,
-    slot: number,
-    driverId: string | null,
-    cycleNo = 0,
-    // 画面で見ていたそのセルの値。サーバーはこれと違っていれば保存せず 409 を返す
-    // （2人が同じセルを触ったときの後勝ちを防ぐ・O-3）
-    expectedDriverId: string | null = null,
-  ): Promise<boolean> => {
-    if (!canWrite) return Promise.resolve(false);
-    const cellKey = getCellKey(date, courseId, slot, cycleNo);
-    const entry = cellSaveQueue.current.get(cellKey) ?? { chain: Promise.resolve(), generation: 0 };
-    const generation = entry.generation;
-    // 待っている間も「保存中」を出す（送信開始まで無表示だと、未送信のまま離脱しうる）
-    setAutoSaving((n) => n + 1);
-    const run = entry.chain
-      .then(async () => {
-        if ((cellSaveQueue.current.get(cellKey)?.generation ?? 0) !== generation) {
-          // 先行が失敗して捨てた分。送らないが、盤面の楽観表示は必ず取り直す
-          scheduleRevalidate(false);
-          return false;
-        }
-        const ok = await sendAssignment(date, courseId, slot, driverId, cycleNo, expectedDriverId);
-        if (!ok) {
-          const current = cellSaveQueue.current.get(cellKey);
-          if (current) cellSaveQueue.current.set(cellKey, { ...current, generation: current.generation + 1 });
-        }
-        return ok;
-      })
-      .finally(() => setAutoSaving((n) => Math.max(0, n - 1)));
-    cellSaveQueue.current.set(cellKey, { chain: run.catch(() => undefined), generation });
-    return run;
-  };
-
-  const sendAssignment = (
-    date: string,
-    courseId: string,
-    slot: number,
-    driverId: string | null,
-    cycleNo: number,
-    expectedDriverId: string | null,
-  ): Promise<boolean> => {
-    return apiFetch("/api/admin/shifts", {
-      method: "POST",
-      body: JSON.stringify({
-        shiftDate: date, courseId, cycleNo, slot, driverId,
-        expectedDriverId, hasExpectation: true,
-      }),
-    })
-      .then(() => {
-        scheduleRevalidate();
-        return true;
-      })
-      .catch((e) => {
-        console.error(e);
-        // 他の人が先に変えていた場合は、通信失敗と区別して伝える
-        const conflict = e instanceof Error && e.message.includes("別の変更が保存されています");
-        setErrorState(
-          conflict
-            ? {
-                title: "別の変更が保存されています",
-                message: "この枠は他の人が先に変更しました。最新の状態に戻します。内容を確認してからやり直してください。",
-              }
-            : {
-                title: "自動保存に失敗しました",
-                message:
-                  "変更をサーバーに保存できませんでした。最新の状態に戻します。\n通信状況を確認のうえ、もう一度お試しください。",
-                detail: e instanceof Error ? e.message : undefined,
-              },
-        );
-        void load({ silent: true });
-        return false;
-      });
-  };
-
-  /**
-   * 車両割当（配車）1セル分を即時保存。独立エンドポイント（can_dispatch ゲート）へ送る。
-   * 失敗時は最新状態を再取得して巻き戻す。
-   */
-  const persistVehicle = (
-    date: string,
-    courseId: string,
-    slot: number,
-    vehicleId: string | null,
-    usesExternal?: boolean,
-    cycleNo = 0,
+  // 担当の解除でも車両は変わるため、同じ枠の割当・配車は同じ順番で保存する。
+  const cellSaveQueue = useRef(new Map<string, Promise<Shift | null>>());
+  const enqueueCellSave = (
+    key: string,
+    kind: "assignment" | "vehicle",
+    save: (previous: Shift | undefined) => Promise<{ shift: Shift }>,
   ) => {
-    if (!canDispatch) return;
-    // 画面が見ている値を、送る前に確定させる（送信が遅れても取り違えない）
-    const expectedVehicleId = serverVehicleForRow(date, courseId, slot, cycleNo);
-    const cellKey = getCellKey(date, courseId, slot, cycleNo);
-    setAutoSaving((n) => n + 1);
-    const previous = vehicleSaveChain.current.get(cellKey) ?? Promise.resolve();
-    const run = previous.then(() => apiFetch("/api/admin/shifts/vehicle", {
-      method: "POST",
-      body: JSON.stringify({
-        shiftDate: date, courseId, cycleNo, slot, vehicleId,
-        usesExternalVehicle: usesExternal ?? false,
-        expectedVehicleId, hasExpectation: true,
-      }),
-    }))
-      .then(() => {
-        // 次の保存はこの値を期待値にする（再取得を待たずに続けて操作できる）
-        lastSavedVehicleRef.current.set(cellKey, usesExternal ? null : vehicleId);
+    const previous = cellSaveQueue.current.get(key);
+    const displayedRow = shiftsByCell.get(key);
+    cellEditVersion.current++;
+    setAutoSaving(n => n + 1);
+    const run = (async () => {
+      const baseline = previous ? await previous : displayedRow;
+      // 先行の保存が失敗した枠だけ、待機中の操作を取り消す。
+      if (baseline === null) return null;
+      try {
+        const { shift } = await save(baseline);
+        setShifts(rows => rows.some(row => row.id === shift.id)
+          ? rows.map(row => row.id === shift.id ? { ...row, ...shift } : row)
+          : [...rows, shift]);
         scheduleRevalidate();
-      })
-      .catch((e) => {
-        console.error(e);
-        // 期待値がずれた＝他の人が先に変えた。取り直して基準を捨てる
-        lastSavedVehicleRef.current.delete(cellKey);
+        return shift;
+      } catch (e) {
         const conflict = e instanceof Error && e.message.includes("別の変更が保存されています");
         setErrorState(conflict ? {
           title: "別の変更が保存されています",
-          message: "この枠の車両は他の人が先に変更しました。最新の状態に戻します。内容を確認してからやり直してください。",
+          message: "この枠が更新されています。最新の内容を確認してから、もう一度変更してください。",
         } : {
-          title: "車両の保存に失敗しました",
-          message:
-            "車両の割当をサーバーに保存できませんでした。最新の状態に戻します。\n通信状況を確認のうえ、もう一度お試しください。",
+          title: kind === "vehicle" ? "車両の保存に失敗しました" : "自動保存に失敗しました",
+          message: "最新の状態を読み込みます。通信状況を確認して、もう一度お試しください。",
           detail: e instanceof Error ? e.message : undefined,
         });
-        void load({ silent: true });
-      })
-      .finally(() => setAutoSaving((n) => Math.max(0, n - 1)));
-    // 同じ枠への配車は順番に流す（到達順が入れ替わると誤って 409 になる）
-    vehicleSaveChain.current.set(cellKey, run.catch(() => undefined));
+        // 他の枠の保存も落ち着いてから、楽観表示を最新データに戻す。
+        needsCellRecovery.current = true;
+        scheduleRevalidate(false);
+        return null;
+      }
+    })();
+    cellSaveQueue.current.set(key, run);
+    void run.finally(() => {
+      if (cellSaveQueue.current.get(key) === run) cellSaveQueue.current.delete(key);
+      setAutoSaving(n => Math.max(0, n - 1));
+    });
+  };
+
+  const persistAssignment = (
+    date: string, courseId: string, slot: number, driverId: string | null,
+    cycleNo = 0, expectedDriverId: string | null = null,
+  ) => {
+    if (!canWrite) return;
+    enqueueCellSave(getCellKey(date, courseId, slot, cycleNo), "assignment", () =>
+      apiFetch<{ shift: Shift }>("/api/admin/shifts", {
+        method: "POST",
+        body: JSON.stringify({
+          shiftDate: date, courseId, cycleNo, slot, driverId,
+          expectedDriverId, hasExpectation: true,
+        }),
+      }));
+  };
+
+  const persistVehicle = (
+    date: string, courseId: string, slot: number, vehicleId: string | null,
+    usesExternal = false, cycleNo = 0,
+  ) => {
+    if (!canDispatch) return;
+    enqueueCellSave(getCellKey(date, courseId, slot, cycleNo), "vehicle", previous =>
+      apiFetch<{ shift: Shift }>("/api/admin/shifts/vehicle", {
+        method: "POST",
+        body: JSON.stringify({
+          shiftDate: date, courseId, cycleNo, slot, vehicleId, usesExternalVehicle: usesExternal,
+          expectedVehicleId: previous?.vehicle_id ?? null, hasExpectation: true,
+        }),
+      }));
   };
 
   /**
@@ -2054,12 +1903,6 @@ export default function ShiftsPage() {
     return assigned;
   };
 
-  const getOffDriverNamesOnDate = (date: string): string[] => {
-    const assignedOnDate = assignedDriverIdsOnDate(date);
-    // エクスポートの「未割当」欄。表の行順（名簿の No. 順）と同じ並びで出す
-    return driversWithCourses.filter((d) => !assignedOnDate.has(d.id)).map((d) => getDisplayName(d));
-  };
-
   /** その日に未割当（いずれのコースにも入っていない）ドライバー実体。名簿と同じ No. 順。 */
   const getUnassignedDriversOnDate = (date: string): Driver[] => {
     const assignedOnDate = assignedDriverIdsOnDate(date);
@@ -2154,6 +1997,14 @@ export default function ShiftsPage() {
 
   const selectMobileDate = (value: Date | undefined) => {
     if (!value) return;
+    const day = `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+    if (workspaceView === "shift") {
+      const index = rangeDays.indexOf(day);
+      if (index < 0) changeRange(day);
+      else setRangePage(Math.floor(index / SHIFT_PAGE_DAYS));
+      setMobileDate(day);
+      return;
+    }
     setYearMonth({ year: value.getFullYear(), month: value.getMonth() + 1 });
     setPeriod(value.getDate() <= 15 ? "first" : "second");
     setMobileDate(`${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`);
@@ -2163,6 +2014,8 @@ export default function ShiftsPage() {
   const gridLeaseGroups = shiftLeaseGroups(driversWithCourses, leaseIndex, displayDates[0] ?? "", leaseFilter, groupByLease);
   const gridDriverRows = gridLeaseGroups.flatMap(group => group.drivers.map((driver, index) => ({ driver, mode: group.mode, groupStart: index === 0, groupSize: group.drivers.length })));
   const gridDriverIds = new Set(gridDriverRows.map(row => row.driver.id));
+
+  const gridWorkingCount = (date: string) => gridDriverRows.filter(({ driver }) => workingDriverIdsByDate.get(date)?.has(driver.id)).length;
 
   const placementMeetingTimes = (date: string, placements: { courseId: string; cycleNo: number; slot: number }[]) =>
     placements.map(p => {
@@ -2209,8 +2062,69 @@ export default function ShiftsPage() {
       });
     // 並べ替えはしない（driversWithCourses = API のシフト専用順をそのまま使う）
 
+  function coursesWithVehicles(date: string, driverId: string, placements: Placement[]) {
+    const entries = placements
+      .map((p) => ({ placement: p, course: courses.find((c) => c.id === p.courseId) }))
+      .filter((e): e is { placement: typeof placements[number]; course: Course } => Boolean(e.course))
+      .sort(
+        (a, b) =>
+          (a.course.sort_order ?? 0) - (b.course.sort_order ?? 0) ||
+          a.placement.cycleNo - b.placement.cycleNo,
+      );
+    const key = driverDayVehicleKey(date, driverId);
+    const vehicleFor = (p: typeof placements[number]): ShiftExportVehicle => {
+      const row = shiftAt(date, p);
+      const vehicleId = localVehicleByDriverDay.has(key) ? localVehicleByDriverDay.get(key) : row?.vehicle_id;
+      if (vehicleId) {
+        const embedded = row?.vehicle_id === vehicleId ? normalizeShiftVehiclesEmbed(row).vehicles : null;
+        return { kind: "fleet", plate: fleetById.get(vehicleId) ?? embedded ?? { id: vehicleId } };
+      }
+      if (localExternalByDriverDay.get(key) ?? row?.uses_external_vehicle) {
+        return { kind: "external", company: row?.external_vehicle_company, number: row?.external_vehicle_number };
+      }
+      return { kind: "none" };
+    };
+    return groupShiftExportCourses(entries.map(({ placement: p, course: c }) => ({
+      vehicle: vehicleFor(p),
+      courseId: c.id,
+      cycleNo: p.cycleNo,
+      label: courseShiftLabel(c),
+      color: c.color,
+      slotLabel: slotLabelById(c.slot_id) ?? undefined,
+      activeCycleNos: activeCourseCycleNos(c),
+      cycleBadge: courseCycleBadge(c, p.cycleNo),
+    })));
+  }
+
+  function mixedVehicles(date: string, driverId: string, placements: Placement[]) {
+    if (placements.length < 2) return null;
+    const groups = coursesWithVehicles(date, driverId, placements);
+    return new Set(groups.map(group => exportVehicleKey(group.vehicle))).size > 1 ? groups : null;
+  }
+
+  function externalPlateFor(date: string, driverId: string) {
+    const row = representativeShift(date, driverId);
+    return <ExternalVehiclePlate company={row?.external_vehicle_company} number={row?.external_vehicle_number} compactMark />;
+  }
+
+  function renderVehicleList(date: string, groups: ShiftExportCourse[]) {
+    return <span className="grid w-full min-w-0 gap-1 text-left text-[11px] leading-tight">
+      {groups.map(({ label, vehicle }, i) => <span className="grid min-w-0 gap-1" key={i}>
+        <strong className="break-words">{label}</strong>
+        {vehicle.kind === "fleet" ? (
+          <span className="block w-full" role="img" aria-label={formatPlateOneLine(vehicle.plate)}>
+            <DuplicateVehicleFrame active={isDuplicateVehicle(date, vehicle.plate.id)} title={DUPLICATE_VEHICLE_TITLE}>
+              <VehiclePlate vehicle={vehicle.plate} compact className="!max-w-none w-full min-w-0 pointer-events-none" />
+            </DuplicateVehicleFrame>
+          </span>
+        ) : vehicle.kind === "none" ? "車両なし" :
+          <ExternalVehiclePlate company={vehicle.company} number={vehicle.number} compactMark />}
+      </span>)}
+    </span>;
+  }
+
   /** 日別ビューの1日分リスト（スワイプのプレビューで前後日も同じ関数で描く） */
-  const renderDayList = (date: string) => {
+  const renderDayList = (date: string, forExport = false) => {
     const allRows = getDayRows(date);
     const rows =
       mobileFilter === "working"
@@ -2252,6 +2166,8 @@ export default function ShiftsPage() {
           {group.drivers.map(({ driver, placements, assignedCourses, plate, isExternal, off }) => {
             const hasAny = placements.length > 0;
             const correctionState = correctionStateFor(date, driver.id);
+            const mixed = display.vehicle && mixedVehicles(date, driver.id, placements);
+            const spotNames = spotJobsByDriverDate.get(`${date}:${driver.id}`)?.map(job => job.title);
             const offOnly = off && !hasAny; // 割当があるのに希望休表示で隠さない（競合を見せる）
             const canOpen = offOnly ? canWrite : canWrite || (canDispatch && hasAny);
             return (
@@ -2279,7 +2195,7 @@ export default function ShiftsPage() {
                 </span> : <span className="w-16 shrink-0 truncate text-sm font-semibold text-slate-900">{getDisplayName(driver)}</span>}
                 {/* 名前・コース・車両を1行に収め、行の高さを揃える */}
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                  {off && !hasAny ? (
+                  {forExport && !hasAny && spotNames?.length ? spotNames.join("・") : off && !hasAny ? (
                     <span className="rounded bg-amber-100 px-2 py-0.5 text-[12px] font-semibold text-amber-800">
                       希望休
                     </span>
@@ -2290,7 +2206,8 @@ export default function ShiftsPage() {
                           希望休と重複
                         </span>
                       )}
-                      {display.shift && Array.from(
+                      {mixed && renderVehicleList(date, mixed)}
+                      {display.shift && !mixed && Array.from(
                         assignedCourses.reduce((groups, item) => {
                           const current = groups.get(item.course.id);
                           if (current) current.placements.push(item.placement);
@@ -2324,11 +2241,11 @@ export default function ShiftsPage() {
                     </>
                   ) : (
                     <span className="text-[12px] text-slate-400">
-                      未割当{canWrite && <span data-export-omit>（タップで割当）</span>}
+                      {forExport ? "休" : "未割当"}{canWrite && <span data-export-omit>（タップで割当）</span>}
                     </span>
                   )}
                 </span>
-                {hasAny && display.vehicle && (
+                {hasAny && display.vehicle && !mixed && (
                   <span
                     className="flex w-[5.5rem] shrink-0 flex-col items-end justify-center gap-0.5"
                     data-mobile-export-plate={plate ? "true" : undefined}
@@ -2354,7 +2271,7 @@ export default function ShiftsPage() {
                         />
                       </DuplicateVehicleFrame>
                     ) : isExternal ? (
-                      <span className="text-[11px] font-semibold text-amber-600">他社車両</span>
+                      externalPlateFor(date, driver.id)
                     ) : (
                       <span className="text-[11px] text-slate-400">車両なし</span>
                     )}
@@ -2383,46 +2300,16 @@ export default function ShiftsPage() {
   // 出力用の素データ。描画（ShiftExportBoard）と画像化（captureShiftImage）で同じものを使う。
   // 旧 shiftPdf.ts はここでプレートを文字列へ潰していたが、実物を描くため車両のまま持つ。
   const buildShiftExportData = (): ShiftExportData => {
-    const rows = driversWithCourses.map((driver) => {
-      const cells: ShiftExportCell[] = displayDates.map((date) => {
-        if (isDriverOffDay(driver.id, date)) return { kind: "off" };
+    const rows = gridDriverRows.map(({ driver }) => {
+      const cells = displayDates.map((date): ShiftExportCell => {
         const placements = findDriverPlacementsOnDate(localShifts, date, driver.id);
-        const entries = placements
-          .map((p) => ({ placement: p, course: courses.find((c) => c.id === p.courseId) }))
-          .filter((e): e is { placement: typeof placements[number]; course: Course } => Boolean(e.course))
-          .sort(
-            (a, b) =>
-              (a.course.sort_order ?? 0) - (b.course.sort_order ?? 0) ||
-              a.placement.cycleNo - b.placement.cycleNo,
-          );
-        if (entries.length === 0) return { kind: "none" };
-        const placement = placements[0] ?? null;
-        const exVid = getCurrentVehicleForDriverOnDate(date, driver.id);
-        const prow = placement
-          ? shifts.find(
-              (s) => s.shift_date === date && s.course_id === placement.courseId && (s.cycle_no ?? 0) === placement.cycleNo && s.slot === placement.slot,
-            )
-          : null;
-        const plate: VehiclePlateData | null = (() => {
-          if (!exVid) return null;
-          const f = fleetById.get(exVid);
-          if (f) return f;
-          return prow?.vehicle_id === exVid ? normalizeShiftVehiclesEmbed(prow).vehicles ?? null : null;
-        })();
-        return {
-          kind: "courses",
-          plate,
-          externalVehicle: prow?.uses_external_vehicle === true,
-          courses: groupShiftExportCourses(entries.map(({ placement: p, course: c }) => ({
-            courseId: c.id,
-            cycleNo: p.cycleNo,
-            label: courseShiftLabel(c),
-            color: c.color,
-            slotLabel: slotLabelById(c.slot_id) ?? undefined,
-            activeCycleNos: activeCourseCycleNos(c),
-            cycleBadge: courseCycleBadge(c, p.cycleNo),
-          }))),
-        };
+        const grouped = coursesWithVehicles(date, driver.id, placements);
+        if (grouped.length === 0) {
+          const jobs = spotJobsByDriverDate.get(`${date}:${driver.id}`);
+          if (jobs?.length) return { kind: "spot", names: jobs.map(job => job.title), requestedOff: isDriverOffDay(driver.id, date) };
+          return { kind: isDriverOffDay(driver.id, date) ? "off" : "rest" };
+        }
+        return { kind: "courses", courses: grouped, requestedOff: isDriverOffDay(driver.id, date) };
       });
       return {
         driverId: driver.id,
@@ -2433,14 +2320,18 @@ export default function ShiftsPage() {
       };
     });
     return {
-      title: `シフト表（${yearMonth.year}年${yearMonth.month}月）`,
+      title: `シフト表（${periodTitle(displayDates)}）`,
       subtitle: "",
       days: displayDates.map((d) => {
         const chrome = exportDayChrome(d);
-        return { iso: d, label: formatDate(d), headBg: chrome.headBg, headColor: chrome.headColor, cellBg: chrome.cellBg };
+        const availability = fleetAvailabilityByDate.get(d)!;
+        return { iso: d, label: formatDate(d), headBg: chrome.headBg, headColor: chrome.headColor, cellBg: chrome.cellBg,
+          workingCount: gridWorkingCount(d), surplus: availability.balance.surplus,
+          freePlates: availability.freeVehicles.map(formatPlateOneLine).sort((a, b) => a.localeCompare(b, "ja")),
+        };
       }),
       rows,
-      unassigned: displayDates.map((d) => getOffDriverNamesOnDate(d).join("、")),
+      unassigned: displayDates.map(date => gridDriverRows.filter(({ driver }) => !workingDriverIdsByDate.get(date)?.has(driver.id)).map(({ driver }) => getDisplayName(driver)).join("、")),
     };
   };
 
@@ -2473,10 +2364,13 @@ export default function ShiftsPage() {
       subtitle: `${mobileFilter === "all" ? "全員" : mobileFilter === "working" ? "稼働" : "未割当"} ${exportRows.length}人 · ${leaseIndex ? leaseFilter === "all" ? "すべての契約" : SHIFT_LEASE_NAMES[leaseFilter] : "契約区分未取得"}`,
     });
   }, [activeMobileDate, mobileFilter, exportRows.length, loading, display, shifts, localShifts, localVehicleByDriverDay, localExternalByDriverDay, spotJobsByDate, leaseIndex, leaseFilter, groupByLease]);
-  const handleMobileDayExport = () => { setExportMenuOpen(false); setImageExportOpen(true); };
+  const handleMobileDayExport = () => { setImageExportOpen(true); };
 
-  const periodControl = (
-          <div role="group" aria-label="表示する年月と期間" data-shared-refresh className={cn("items-center gap-1 [&_button]:!pointer-events-auto", workspaceView === "shift" ? "hidden md:flex" : "flex")}>
+  const periodControl = workspaceView === "shift" ? <ShiftDateControl mode={rangeMode} days={rangeDays}
+    onMode={mode => changeRange(rangeAnchor ?? (displayDates.includes(todayJST()) ? todayJST() : displayDates[0]), mode, mode === "custom" ? rangeDays.at(-1) : undefined)}
+    onDate={day => changeRange(day)} onRange={(start, end) => changeRange(start, "custom", end)}
+    onStep={direction => stepPeriod(direction)} /> : (
+          <div role="group" aria-label="表示する年月と期間" data-shared-refresh className="flex items-center gap-1 [&_button]:!pointer-events-auto">
             {/* PC: 半月単位のステッパー（月またぎも1クリック。8月前半→7月後半 等） */}
             <button
               type="button"
@@ -2523,7 +2417,7 @@ export default function ShiftsPage() {
         onClose={() => setDriverOrderOpen(false)}
       />}
       {imageExportOpen && <>
-        <div aria-hidden="true" inert className="pointer-events-none fixed -left-[10000px] top-0 w-[384px]" ref={imageExportListRef}>{renderDayList(activeMobileDate)}</div>
+        <div aria-hidden="true" inert className="pointer-events-none fixed -left-[10000px] top-0 w-[384px]" ref={imageExportListRef}>{renderDayList(activeMobileDate, true)}</div>
         <ImageExportDialog title="日別配車を画像にする" filename={`dispatch_${activeMobileDate}_${mobileFilter}`} pageCount={1} generate={generateDayImage} onClose={() => setImageExportOpen(false)}>
           <DatePicker ariaLabel="画像にする日付" value={new Date(activeMobileDate + "T12:00:00")} onChange={selectMobileDate} displayFormat="yyyy/M/d（E）" />
           <div role="group" aria-label="画像の対象" className="mt-3 flex overflow-hidden rounded-lg border border-slate-300">
@@ -2534,7 +2428,7 @@ export default function ShiftsPage() {
       {shiftExportOpen && (
         <ShiftExportDialog
           data={buildShiftExportData()}
-          fileBase={`shifts_${yearMonth.year}-${String(yearMonth.month).padStart(2, "0")}_${period}`}
+          fileBase={`shifts_${displayDates[0]}_${displayDates.at(-1)}`}
           formatDate={formatDate}
           onClose={() => setShiftExportOpen(false)}
         />
@@ -2553,44 +2447,7 @@ export default function ShiftsPage() {
           {/* 操作ボタン群（エクスポート／更新／設定）は右寄せにし、狭い幅では折り返す。
               シフト表の AI 取り込みはボタンではなく、画面へのファイルドロップが入口。 */}
           {workspaceView === "shift" && <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-            <div className="relative">
-              {/* スマホは省スペースのためアイコンのみ（PC は従来のラベル付き） */}
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.matchMedia("(max-width: 767px)").matches) {
-                    void handleMobileDayExport();
-                    return;
-                  }
-                  setExportMenuOpen((o) => !o);
-                }}
-                disabled={loading}
-                title="シフトを画像保存・エクスポート"
-                aria-label="シフトを画像保存・エクスポート"
-                className="h-9 w-9 md:w-auto md:px-3 md:py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1"
-              >
-                <FontAwesomeIcon icon={faDownload} className="w-4 h-4" />
-                <span className="hidden md:inline">エクスポート</span>
-                {/* Font Awesomeのdisplay指定と競合しないよう、矢印の表示制御は外側で行う。 */}
-                <span className="hidden md:inline-flex" aria-hidden="true"><FontAwesomeIcon icon={faChevronDown} className="w-3.5 h-3.5" /></span>
-              </button>
-              {exportMenuOpen && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setExportMenuOpen(false)} />
-                  <div className="absolute right-0 z-20 mt-1 w-40 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-                    <p className="px-3 pb-1 pt-0.5 text-[10px] font-medium text-slate-400">保存する内容</p>
-                    <button type="button" onClick={handleMobileDayExport} className="block w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50">日別配車の画像</button>
-                    <button
-                      type="button"
-                      onClick={() => { setExportMenuOpen(false); setShiftExportOpen(true); }}
-                      className="block w-full px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-                    >
-                      シフト表の画像
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
+            <ShiftExportMenu disabled={loading} onSchedule={() => setShiftExportOpen(true)} onDispatch={handleMobileDayExport} />
             <button
               type="button"
               onClick={async () => {
@@ -2644,6 +2501,7 @@ export default function ShiftsPage() {
 
         </div>}
 
+        {workspaceView === "shift" && <ShiftRangePages page={rangePage} count={rangeDays.length} label={periodTitle(displayDates)} onChange={setRangePage} />}
         {workspaceView === "shift" && <ShiftReadinessPanel />}
         {shiftsError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">シフトを読み込めませんでした。<button type="button" onClick={() => void load()} className="ml-2 min-h-11 underline underline-offset-2">再読込</button></p>}
         {workspaceView === "memo" ? (
@@ -2694,7 +2552,7 @@ export default function ShiftsPage() {
                 </button>
                 <div className="min-w-0 text-center">
                   <DatePicker ariaLabel="表示する日付" value={new Date(date + "T12:00:00")} onChange={selectMobileDate} displayFormat="yyyy/M/d（E）" className={cn("h-8 justify-center border-0 bg-transparent px-1 text-xs font-bold shadow-none", isToday && "text-amber-600")} />
-                  <DayHeadcount count={workingCount} balance={vehicleBalanceByDate.get(date)} size="md" />
+                  <DayHeadcount count={workingCount} balance={fleetAvailabilityByDate.get(date)?.balance} size="md" />
                   {leaseFilter !== "all" && leaseIndex && <p className="text-[11px] text-slate-500">全体 {count}人</p>}
                 </div>
                 <button
@@ -2913,7 +2771,7 @@ export default function ShiftsPage() {
                             <span className="line-clamp-2 leading-tight break-words" title={formatDate(date)}>
                               {formatDate(date)}
                             </span>
-                            <DayHeadcount count={count} balance={vehicleBalanceByDate.get(date)} />
+                            <DayHeadcount count={count} balance={fleetAvailabilityByDate.get(date)?.balance} />
                           </th>
                         );
                       })}
@@ -2982,7 +2840,7 @@ export default function ShiftsPage() {
                                       <span className="w-full truncate text-[11px] font-semibold text-slate-800">{driver ? getDisplayName(driver) : "（不明）"}</span>
                                       {showContract && <ShiftLeaseBadge mode={shiftLeaseMode(leaseIndex, a.driverId, date)} />}
                                       {display.meetingTime && times.length > 0 && <span className="text-[10px] text-slate-500">集合 {times.join(" / ")}</span>}
-                                      {display.vehicle && (plate ? <DuplicateVehicleFrame active={isDuplicateVehicle(date, vehicleId)} title={DUPLICATE_VEHICLE_TITLE}><VehiclePlate vehicle={plate} compact className="!max-w-none w-full pointer-events-none" /></DuplicateVehicleFrame> : <span className="text-[10px] text-slate-500">{getCurrentExternalForDriverOnDate(date, a.driverId) ? "他社車両" : "車両なし"}</span>)}
+                                      {display.vehicle && (plate ? <DuplicateVehicleFrame active={isDuplicateVehicle(date, vehicleId)} title={DUPLICATE_VEHICLE_TITLE}><VehiclePlate vehicle={plate} compact className="!max-w-none w-full pointer-events-none" /></DuplicateVehicleFrame> : <span className="text-[10px] text-slate-500">{getCurrentExternalForDriverOnDate(date, a.driverId) ? externalPlateFor(date, a.driverId) : "車両なし"}</span>)}
                                     </span>;
                                   })}
                                   {open > 0 && (
@@ -3013,7 +2871,7 @@ export default function ShiftsPage() {
                     </th>
                     {displayDates.map((date) => {
                       const tone = shiftDayTone(date, today);
-                      const count = gridDriverRows.filter(({ driver }) => findDriverPlacementsOnDate(localShifts, date, driver.id).length > 0).length;
+                      const count = gridWorkingCount(date);
                       const isToday = date.trim() === today;
                       return (
                         <th
@@ -3027,7 +2885,7 @@ export default function ShiftsPage() {
                           <span className="line-clamp-2 leading-tight break-words" title={formatDate(date)}>
                             {formatDate(date)}
                           </span>
-                          <DayHeadcount count={count} balance={vehicleBalanceByDate.get(date)} />
+                          <DayHeadcount count={count} balance={fleetAvailabilityByDate.get(date)?.balance} />
                         </th>
                       );
                     })}
@@ -3071,7 +2929,7 @@ export default function ShiftsPage() {
                             .map(([, group]) => group)
                             .sort((a, b) => (a.course.sort_order ?? 0) - (b.course.sort_order ?? 0));
                           const hasAny = placements.length > 0;
-                          // 車両は「1日1台」前提。代表 placement（先頭コース）で読み書きする
+                          const mixed = display.vehicle && mixedVehicles(date, driver.id, placements);
                           const placement = placements[0] ?? null;
                           const dirty = isDateDriverDirty(date, driver.id);
 
@@ -3285,18 +3143,18 @@ export default function ShiftsPage() {
                                           {!display.shift && !display.vehicle && (!display.meetingTime || placementMeetingTimes(date, placements).length === 0) && <span className="text-center text-[11px] text-slate-500">稼働</span>}
                                           {display.vehicle && (
                                             <span
-                                              className={cn("mt-0.5 flex w-full min-w-0 items-center justify-center", canDispatch && currentVid && "cursor-grab active:cursor-grabbing")}
-                                              draggable={canDispatch && Boolean(currentVid)}
-                                              title={currentVid && canDispatch ? "ドラッグで車両だけコピー" : vehicleTitle}
+                                              className={cn("mt-0.5 flex w-full min-w-0 items-center justify-center", canDispatch && currentVid && !mixed && "cursor-grab active:cursor-grabbing")}
+                                              draggable={canDispatch && !mixed && Boolean(currentVid)}
+                                              title={currentVid && canDispatch && !mixed ? "ドラッグで車両だけコピー" : vehicleTitle}
                                               onDragStart={(e) => {
-                                                if (!canDispatch || !currentVid) return;
+                                                if (!canDispatch || !currentVid || mixed) return;
                                                 e.stopPropagation();
                                                 e.dataTransfer.setData("text/plain", "shift-vehicle-copy");
                                                 e.dataTransfer.effectAllowed = "copy";
                                                 setDragSource({ kind: "vehicle", date, driverId: driver.id, vehicleId: currentVid });
                                               }}
                                             >
-                                              {currentVid && hoverVehiclePlate ? (
+                                              {mixed ? renderVehicleList(date, mixed) : currentVid && hoverVehiclePlate ? (
                                                 <DuplicateVehicleFrame active={isDuplicateVehicle(date, currentVid)} title={DUPLICATE_VEHICLE_TITLE}>
                                                   <VehiclePlate
                                                     vehicle={hoverVehiclePlate}
@@ -3305,7 +3163,7 @@ export default function ShiftsPage() {
                                                   />
                                                 </DuplicateVehicleFrame>
                                               ) : currentExternal ? (
-                                                <span className="py-0.5 text-[10px] font-semibold text-amber-600">他社車両</span>
+                                                externalPlateFor(date, driver.id)
                                               ) : (
                                                 <span className="py-0.5 text-[10px] font-medium text-slate-400">車両なし</span>
                                               )}
@@ -3929,6 +3787,7 @@ export default function ShiftsPage() {
           : null;
         const currentVid = getCurrentVehicleForDriverOnDate(date, driverId);
         const currentExternal = getCurrentExternalForDriverOnDate(date, driverId);
+        const mixed = mixedVehicles(date, driverId, placements);
         const currentPlate: VehiclePlateData | null = (() => {
           if (!currentVid) return null;
           const fromFleet = fleetById.get(currentVid);
@@ -4010,7 +3869,7 @@ export default function ShiftsPage() {
                           <div
                             key={course.id}
                             title={courseAbbrevTooltip(course)}
-                            className="flex h-9 items-center gap-1 rounded-lg px-2.5"
+                            className={COURSE_OPTION_CLASS}
                             style={courseCellSurface(course.color)}
                           >
                             <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-900">
@@ -4052,13 +3911,20 @@ export default function ShiftsPage() {
                         }, new Map<string, { course: Course; cycleNos: number[] }>()),
                       ).map(([, group]) => group);
                       const chip = ({ course, cycleNos }: { course: Course; cycleNos: number[] }) => (
-                        <div key={course.id} className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-2 py-1.5">
-                          <button type="button" onClick={() => addDriverToAllCourseCycles(date, driverId, course.id, cycleNos)} className="rounded px-1 text-[13px] font-medium text-slate-700 hover:bg-slate-200" title={`${courseShiftLabel(course)}の全便を追加`}>
+                        cycleNos.length === 1 && cycleNos[0] === 0 ? (
+                          <button key={course.id} type="button" title={`${courseShiftLabel(course)}を追加`}
+                            onClick={() => addDriverToCourseOnDate(date, driverId, course.id, 0)}
+                            className={cn(COURSE_OPTION_CLASS, "border border-dashed border-slate-300 bg-slate-50 text-[13px] font-medium text-slate-700 hover:border-slate-400 hover:bg-slate-100")}>
+                            <span className="truncate">{courseShiftLabel(course)}</span>
+                          </button>
+                        ) :
+                        <div key={course.id} className={cn(COURSE_OPTION_CLASS, "border border-dashed border-slate-300 bg-slate-50")}>
+                          <button type="button" onClick={() => addDriverToAllCourseCycles(date, driverId, course.id, cycleNos)} className="truncate rounded px-1 text-[13px] font-medium text-slate-700 hover:bg-slate-200" title={`${courseShiftLabel(course)}の全便を追加`}>
                             {courseShiftLabel(course)}
                           </button>
                           {cycleNos.map((cycleNo) => (
                             <button key={cycleNo} type="button" onClick={() => addDriverToCourseOnDate(date, driverId, course.id, cycleNo)} className="rounded-md bg-white px-2 py-1 text-[11px] font-bold text-slate-700 shadow-sm transition-colors hover:bg-slate-200">
-                              ＋{cycleNo ? courseCycleBadge(course, cycleNo) : "追加"}
+                              ＋{courseCycleBadge(course, cycleNo)}
                             </button>
                           ))}
                         </div>
@@ -4121,8 +3987,8 @@ export default function ShiftsPage() {
                                 : "text-slate-400",
                           )}
                         >
-                          {currentExternal
-                            ? "他社車両"
+                          {mixed ? "便別" : currentExternal
+                            ? externalVehicleLabel(prow)
                             : currentPlate
                               ? formatPlateOneLine(currentPlate)
                               : "車両なし"}
@@ -4130,15 +3996,50 @@ export default function ShiftsPage() {
                       </div>
                       <VehicleOptionList
                         valueId={currentVid}
+                        mixed={Boolean(mixed)}
                         isExternal={currentExternal}
                         linkedPlates={linkedPlates}
                         otherPlates={otherPlates}
                         takenBy={takenByMap}
                         loanedIds={loanedByDate.get(date)}
-                        onChange={(id) => setVehicleForDriverOnDate(date, driverId, id)}
-                        onSelectExternal={() => setExternalForDriverOnDate(date, driverId, true)}
+                        onChange={(id) => {
+                          setEditingCell({ date, driverId });
+                          setVehicleForDriverOnDate(date, driverId, id);
+                        }}
+                        onSelectExternal={() => {
+                          setEditingCell({ date, driverId, enterExternal: true });
+                          setExternalForDriverOnDate(date, driverId, true);
+                        }}
                         disabled={!canDispatch}
                       />
+                      {placements.map(p => {
+                        const row = shiftAt(date, p);
+                        if (!row?.uses_external_vehicle || row.driver_id !== driverId) return null;
+                        const course = courses.find(c => c.id === p.courseId);
+                        const label = course ? [courseShiftLabel(course), p.cycleNo ? courseCycleBadge(course, p.cycleNo) : ""].filter(Boolean).join(" ") : "他社車両";
+                        return <ExternalVehicleEditor key={`${row.id}:${!!editingCell.enterExternal}`} startEditing={!!editingCell.enterExternal} row={row} label={label} disabled={!canDispatch || autoSaving > 0}
+                          onSave={async details => {
+                            try {
+                              const { shift } = await apiFetch<{ shift: Shift }>("/api/admin/shifts/vehicle", {
+                                method: "POST",
+                                body: JSON.stringify({ shiftDate: date, courseId: p.courseId, cycleNo: p.cycleNo, slot: p.slot,
+                                  vehicleId: null, usesExternalVehicle: true, expectedVehicleId: null, hasExpectation: true,
+                                  externalDetails: { ...details, shiftId: row.id, driverId } }),
+                              });
+                              setShifts(old => old.map(item => item.id === row.id ? { ...item, ...shift } : item));
+                            } catch (error) {
+                              setErrorState({
+                                title: "会社・番号を保存できませんでした",
+                                message: "最新の配車を確認し、会社・番号を入力し直してください。",
+                                detail: error instanceof Error ? error.message : undefined,
+                              });
+                              throw error;
+                            } finally {
+                              scheduleRevalidate();
+                            }
+                          }} />;
+                      })}
+
                     </div>
                   ) : null}
                 </div>
