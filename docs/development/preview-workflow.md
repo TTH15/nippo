@@ -596,3 +596,7 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 ### 1日の共通車両と乗り替え
 
 `npm run preview:admin -- admin --port 3250` で起動し、`http://127.0.0.1:3250/preview/admin/shifts?scenario=day-vehicle&role=admin` を開く。本番シフトページと日別一覧を再利用。架空の同一ドライバーに「物集女R」「③」を配置し、奇数日は先頭コースの車両だけ未設定、偶数日は2台の明示的な乗り替えにする。スマホ幅でプレートの大きさ、コース追加時の引き継ぎ、車両を保存したコースを外した後も残るコースで同じ車両を使うことを確認する。保存失敗は上部のボタンから試す。本番DB・認証・通知への接続はない。
+
+### 管理シフトのスマホ単日日付
+
+`npm run preview:admin -- admin --port 3251` で起動し、`http://127.0.0.1:3251/preview/admin/shifts?scenario=normal&role=admin` を開く。実ページ・既存のnormal fixture・DatePickerを使う。スマホは単日日付と前日／翌日のみ、PCは週・半月・月・カスタムと範囲のページを表示する。日付を押して月末を選び、翌月・翌年へ1日ずつ進む動作を確認する。期間ぶんの取得・出力・保存処理は従来のまま。本番DB・認証・通知には接続しない。
