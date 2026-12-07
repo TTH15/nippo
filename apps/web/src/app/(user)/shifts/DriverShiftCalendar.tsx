@@ -11,6 +11,7 @@ import { Skeleton } from "@/lib/components/Skeleton";
 import { todayJST } from "@/lib/date";
 import { formatDateSlashWeekdayJP } from "@repo/core/logic/calendar";
 import { cn } from "@/lib/ui/utils";
+import { courseLabelColors } from "@/lib/ui/courseColor";
 
 const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
 const timeLabel = (time?: string | null) => time?.slice(0, 5) || "未設定";
@@ -83,12 +84,9 @@ export function DriverShiftCalendar({ month, onMonthChange, data, loading, error
               className={cn("relative flex min-h-20 min-w-0 flex-col items-center gap-1 bg-white px-0 py-2 text-xs focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500",
                 selection === key && "z-[1] bg-amber-50 ring-2 ring-inset ring-amber-400",
                 date.getDay() === 0 ? "text-red-700" : date.getDay() === 6 ? "text-blue-700" : "text-slate-800")}>
-              <span className={cn("relative flex size-6 items-center justify-center rounded-full text-sm tabular-nums", key === today && "bg-slate-900 font-bold text-white")}>
-                {!loading && !!shifts.length && <span aria-hidden className="absolute -left-2 size-1.5 rounded-full" style={{ backgroundColor: shifts[0].course_color || "#64748b" }} />}
-                {date.getDate()}
-              </span>
+              <span className={cn("flex size-6 items-center justify-center rounded-full text-sm tabular-nums", key === today && "bg-slate-900 font-bold text-white")}>{date.getDate()}</span>
               {loading ? <Skeleton className="mt-1 h-3 w-7" /> : shifts.length ? <>
-                <span className="block w-full min-w-0 truncate text-[11px] tracking-[-0.05em] text-slate-700" title={shifts[0].course_name || "稼働"}>
+                <span className="block w-full min-w-0 truncate rounded-sm text-[11px] tracking-[-0.05em]" style={courseLabelColors(shifts[0].course_color)} title={shifts[0].course_name || "稼働"}>
                   {shifts[0].course_name || "稼働"}
                 </span>
                 <span className="mt-0.5 grid w-full min-w-0 gap-1">

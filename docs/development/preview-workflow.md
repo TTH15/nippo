@@ -608,3 +608,7 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 ### ドライバーのコース名と便数表示
 
 `npm run preview:admin -- admin --port 3255` → `http://127.0.0.1:3255/preview/admin/my-shifts?scenario=long-name&role=admin`。本番のDriverShiftCalendarを再利用し、320pxの4文字・390pxの5文字と複数割当の日を確認する。コース色は日付横に置き、便数合計は表示しない。日付を押した詳細では各便の正式名・時刻・車両を確認できる。本番API・DBへの接続なし。
+
+### ドライバーのコース色の背景
+
+`npm run preview:admin -- admin --port 3257` → `http://127.0.0.1:3257/preview/admin/my-shifts?scenario=course-colors&role=admin`。本番のDriverShiftCalendarに白・黒・黄・高彩度の架空コース色を渡し、日付の点を外した名称背景と文字の読みやすさを確認する。320pxの4文字・390pxの5文字、日付選択・各便の詳細と車両表示も確認。本番API・DBへの接続なし。
