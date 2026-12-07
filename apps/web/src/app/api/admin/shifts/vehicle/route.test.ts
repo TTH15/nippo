@@ -112,6 +112,14 @@ describe("配車の競合検知", () => {
     expect(res.status).toBe(404);
   });
 
+  it("車両が未設定のままでも、担当者が変わった枠には引き継ぎを保存しない", async () => {
+    const filters = mockTables({ previous: { driver_id: "d2", vehicle_id: null, uses_external_vehicle: false }, updated: null });
+    const res = await post({ ...base, vehicleId: NEW_VEHICLE, expectedVehicleId: null, expectedDriverId: "d1", hasExpectation: true });
+    expect(filters).toMatchObject({ vehicle_id: null, driver_id: "d1" });
+    expect(res.status).toBe(409);
+    expect(m.log).not.toHaveBeenCalled();
+  });
+
   it("期待値を送らない古い呼び出しは、条件を付けずに従来どおり保存する", async () => {
     const filters = mockTables({
       previous: { driver_id: "d1", vehicle_id: OLD_VEHICLE, uses_external_vehicle: false },

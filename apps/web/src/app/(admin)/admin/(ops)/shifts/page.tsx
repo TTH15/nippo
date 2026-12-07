@@ -1796,6 +1796,7 @@ export default function ShiftsPage() {
         body: JSON.stringify({
           shiftDate: date, courseId, cycleNo, slot, vehicleId, usesExternalVehicle: usesExternal,
           expectedVehicleId: previous?.vehicle_id ?? null, hasExpectation: true,
+          expectedDriverId: previous?.driver_id ?? null,
         }),
       }));
   };

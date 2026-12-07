@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const {
       shiftDate, courseId, slot, cycleNo, vehicleId, usesExternalVehicle,
-      expectedVehicleId, hasExpectation, externalDetails,
+      expectedVehicleId, expectedDriverId, hasExpectation, externalDetails,
     } = body as {
       shiftDate?: string;
       courseId?: string;
@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
       usesExternalVehicle?: boolean;
       /** 画面で見ていたその枠の車両。違っていれば保存せず 409（O-3 の後勝ち防止） */
       expectedVehicleId?: string | null;
+      expectedDriverId?: string | null;
       hasExpectation?: boolean;
       externalDetails?: {
         company: string; number: string; driverId: string; shiftId: string;
@@ -49,6 +50,10 @@ export async function POST(req: NextRequest) {
 
     if (!isDateOnly(shiftDate) || !isUuid(courseId) || (vehicleId != null && !isUuid(vehicleId))) {
       return NextResponse.json({ error: "shiftDate and courseId are required" }, { status: 400 });
+    }
+    const expectsDriver = Object.prototype.hasOwnProperty.call(body, "expectedDriverId");
+    if (expectsDriver && expectedDriverId !== null && !isUuid(expectedDriverId)) {
+      return NextResponse.json({ error: "対象のドライバーを確認してください。" }, { status: 400 });
     }
 
     if (externalDetails !== undefined && (
@@ -157,6 +162,9 @@ export async function POST(req: NextRequest) {
         ? update.is("vehicle_id", null)
         : update.eq("vehicle_id", expectedVehicleId);
     }
+    if (expectsDriver) {
+      update = expectedDriverId === null ? update.is("driver_id", null) : update.eq("driver_id", expectedDriverId);
+    }
     if (externalDetails) {
       update = update.eq("id", externalDetails.shiftId).eq("driver_id", externalDetails.driverId)
         .eq("uses_external_vehicle", true).is("vehicle_id", null);
@@ -170,7 +178,7 @@ export async function POST(req: NextRequest) {
     if (error) throw error;
     if (!data) {
       // 枠自体はあるのに更新できなかった＝読み込み後に他の人が車両を変えた
-      if ((expects || externalDetails) && prevRow) {
+      if ((expects || expectsDriver || externalDetails) && prevRow) {
         return NextResponse.json(
           { error: "別の変更が保存されています。最新の状態を確認してください。", conflict: true },
           { status: 409 },

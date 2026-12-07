@@ -320,6 +320,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
         row.uses_external_vehicle = false;
       }
       if (hasExpectation && (row.vehicle_id ?? null) !== (expectedVehicleId ?? null)) throw new Error("別の変更が保存されています。最新の状態を確認してください。");
+      if ("expectedDriverId" in body && row.driver_id !== body.expectedDriverId) throw new Error("別の変更が保存されています。最新の状態を確認してください。");
       const details = body.externalDetails as { company: string; number: string; driverId: string; shiftId: string; expectedCompany: string | null; expectedNumber: string | null } | undefined;
       if (details && (!row.uses_external_vehicle || row.id !== details.shiftId || row.driver_id !== details.driverId ||
         (row.external_vehicle_company ?? null) !== details.expectedCompany || (row.external_vehicle_number ?? null) !== details.expectedNumber)) {
