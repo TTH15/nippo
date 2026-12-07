@@ -42,6 +42,16 @@ it("便名を取得できなくても部分希望休を全休へ変換しない"
   const data = await (await GET(request())).json();
   expect(data.rest_days[1].slot_label).toBe("一部の便");
 });
+it("同日の別コースに登録された1台を未設定コースでも返し、別の日へは引き継がない", async () => {
+  const assigned = m.results.shifts.data![0];
+  m.results.shifts.data = [
+    { ...assigned, vehicle_id: null, course_id: "first" },
+    { ...assigned, course_id: "second" },
+    { ...assigned, shift_date: "2026-09-04", vehicle_id: null },
+  ];
+  const data = await (await GET(request())).json();
+  expect(data.shifts.map((s: any) => s.vehicle?.id ?? null)).toEqual(["van", "van", null]);
+});
 it("認可失敗ならDBに触れない", async () => {
   m.auth.mockResolvedValue(NextResponse.json({ error: "unauthorized" }, { status: 401 }));
   expect((await GET(request())).status).toBe(401); expect(m.from).not.toHaveBeenCalled();

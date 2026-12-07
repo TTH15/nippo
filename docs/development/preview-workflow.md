@@ -592,3 +592,7 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 - 起動は `npm run preview:admin -- admin --port 3249`。URLは `http://127.0.0.1:3249/preview/admin/my-shifts?scenario=normal&role=admin`。
 - 本番の `(user)/shifts/page.tsx` と `DriverShiftCalendar.tsx`、ドライバー用の共通ナビを使う。月のカレンダーから日付を選び、正式コース名・集合時刻・集合場所・車両を確認する。希望休提出も架空データに保存する。
 - normal / empty / long-name / large / loading / error を切り替えられる。本番の認証・DB・通知には接続しない。
+
+### 1日の共通車両と乗り替え
+
+`npm run preview:admin -- admin --port 3250` で起動し、`http://127.0.0.1:3250/preview/admin/shifts?scenario=day-vehicle&role=admin` を開く。本番シフトページと日別一覧を再利用。架空の同一ドライバーに「物集女R」「③」を配置し、奇数日は先頭コースの車両だけ未設定、偶数日は2台の明示的な乗り替えにする。スマホ幅でプレートの大きさ、コース追加時の引き継ぎ、車両を保存したコースを外した後も残るコースで同じ車両を使うことを確認する。保存失敗は上部のボタンから試す。本番DB・認証・通知への接続はない。

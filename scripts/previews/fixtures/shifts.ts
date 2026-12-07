@@ -19,6 +19,10 @@ function createData(scenario: string) {
   const drivers = Array.from({ length: ["large", "plate-overlap"].includes(scenario) ? 48 : 6 }, (_, i) => ({ id: id(i + 1), name: names[i % 6], display_name: scenario === "long-name" ? `${names[i % 6]}（配送応援・午前午後兼務）` : null, list_no: i + 1, status: scenario === "period-roster" && i === 2 ? "inactive" : "active", active_from_month: scenario === "period-roster" && i === 0 ? "2026-09" : "2026-01", active_until_month: scenario === "period-roster" && i === 2 ? "2026-08" : null, created_at: "2026-01-01T00:00:00Z", works_as_driver: true, driver_courses: scenario === "period-roster" && i === 2 ? [] : [{ course_id: id(101) }, { course_id: id(102) }] }));
   const courses = [{ id: id(101), name: scenario === "period-roster" ? "過去コース（廃止済）" : "豊中サンプル", archived_at: scenario === "period-roster" ? "2026-09-01" : null, summary_title: scenario === "period-roster" ? "過去コース" : "豊中サンプル", color: "#fbbf24", max_drivers: 4, uses_cycles: true, course_cycles: [{ cycle_no: 1, label: "C1", active: scenario !== "period-roster" }, { cycle_no: 2, label: "C2", active: true }] },
     { id: id(102), name: "吹田サンプル", summary_title: "吹田サンプル", color: "#38bdf8", max_drivers: 4, uses_cycles: false, course_cycles: [] }];
+  if (scenario === "day-vehicle") {
+    Object.assign(courses[0], { name: "物集女R", summary_title: "物集女R", uses_cycles: false, course_cycles: [] });
+    Object.assign(courses[1], { name: "③", summary_title: "③" });
+  }
   // 曜日の必要人数（共有の基準）。豊中C1だけ埋まっていて、残りは未設定
   const baselines = [0, 1, 2, 3, 4, 5, 6].map(weekday => ({
     course_id: id(101), cycle_no: 1, weekday,
@@ -140,6 +144,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
   scenarios: {
     "vehicle-timeline": { label: "時間帯別の配車", description: "シフトと車両貸出を半月表・時間帯で編集" },
     "external-vehicles": { label: "他社車両・休", description: "便別の車両と出力" },
+    "day-vehicle": { label: "1日の共通車両", description: "先頭コース未設定・別コースに1台・明示した乗り替え" },
     "autosave-slow": { label: "シフト保存中", description: "8秒待つ保存でツールバーと状態表示を確認" },
     "settings-loading": { label: "設定だけ読み込み中", description: "シフト提出の設定を開く" },
     "course-add": { label: "日報の追加反映", description: "承認前後の本人シフト" },
@@ -234,13 +239,17 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
           const cycle = lane.id.endsWith("-2") ? 2 : lane.id.endsWith("-1") ? 1 : 0;
           const chosen = lane.routeId === state.courses[0].id ? state.drivers.slice(0, 2) : state.drivers.slice(3, 4);
           assignments[`${lane.id}|${day}`] = chosen.map(person => ({ placementId: `${lane.id}-${day}-${person.id}`, personKey: person.id, driverId: person.id, name: person.display_name || person.name }));
-          const assignedDriverId = lane.routeId === state.courses[0].id ? state.drivers[2].id : state.drivers[3].id;
+          const assignedDriverId = scenario === "day-vehicle" || lane.routeId === state.courses[0].id ? state.drivers[2].id : state.drivers[3].id;
           // 通常シナリオの初日は片便だけ。全便追加と出力の C1 表示を確認できるようにする。
           if (lane.routeId === state.courses[0].id && cycle === 2 && ((scenario === "normal" && day === start) || scenario === "period-roster")) continue;
           // 車両は日付とレーンで回して、4色のプレートが一覧に混ざるようにする
-          const vehicle = state.vehicles.length
+          let vehicle = state.vehicles.length
             ? state.vehicles[(date.getUTCDate() + lanes.indexOf(lane)) % state.vehicles.length]
             : null;
+          if (scenario === "day-vehicle") {
+            const ridingChange = date.getUTCDate() % 2 === 0;
+            vehicle = lane.routeId === state.courses[0].id ? (ridingChange ? state.vehicles[1] : null) : state.vehicles[0];
+          }
           const sample = scenario === "external-vehicles";
           const external = sample && cycle === 2;
           state.shifts.push({ id: `${day}-${lane.id}`, shift_date: day, course_id: lane.routeId, cycle_no: cycle, slot: 1,

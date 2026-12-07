@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { ShiftExportData } from "@/lib/shiftExport/data";
@@ -143,4 +143,68 @@ it("週・月・カスタムの切り替えが本番シフト表の取得期間�
   await waitFor(() => expect(requested.some(key => /shifts\?start=2026-08-01&end=2026-08-31$/.test(key))).toBe(true));
   fireEvent.click(screen.getByRole("button", { name: "カスタム" }));
   expect(screen.getByRole("button", { name: /期間を編集/ })).toBeInTheDocument();
+});
+
+it("先頭コースが未設定でも1日の共通車両を表示・出力し、コース追加時に引き継ぐ", async () => {
+  const store = createFixtureStore(shiftsFixture, { scenario: "day-vehicle", role: "admin" });
+  m.resolve.mockImplementation((key: string) => {
+    const result = store.resolve(key);
+    return result.status === "ok" ? result.data : undefined;
+  });
+  const writes: { key: string; vehicleId?: string | null }[] = [];
+  m.fetch.mockImplementation(async (key: string, init?: RequestInit) => {
+    writes.push({ key, ...JSON.parse(String(init?.body ?? "{}")) });
+    return store.fetch(key, init);
+  });
+  render(<ShiftsPage />);
+  const table = await screen.findByRole("table", { name: "ドライバー別シフト表" });
+  const row = within(table).getByText("鈴木").closest("tr")!;
+  // 8月13日は先頭の物集女Rが未設定、③にだけ車両が保存されている。
+  const cell = within(row).getAllByRole("button")[12];
+  expect(cell).not.toHaveTextContent("車両なし");
+  fireEvent.click(screen.getByRole("button", { name: "シフトを画像保存・エクスポート" }));
+  fireEvent.click(screen.getByRole("button", { name: "シフト表の画像" }));
+  const exported = m.exportData!.rows.find(r => r.name === "鈴木")!.cells[12];
+  expect(exported).toMatchObject({ kind: "courses", courses: [
+    { label: "物集女R", vehicle: { kind: "fleet", plate: { id: "00000000-0000-4000-8000-000000000201" } } },
+    { label: "③", vehicle: { kind: "fleet", plate: { id: "00000000-0000-4000-8000-000000000201" } } },
+  ] });
+  fireEvent.click(cell);
+  fireEvent.click((await screen.findAllByTitle("このコースを外す"))[0]);
+  fireEvent.click(await screen.findByTitle("物集女Rを追加"));
+  await waitFor(() => expect(writes.some(w => w.key === "/api/admin/shifts/vehicle" && w.vehicleId === "00000000-0000-4000-8000-000000000201")).toBe(true));
+});
+
+it.each([false, true])("車両を保存していたコースの解除は、残るコースへの引き継ぎ成功後だけ保存する（失敗=%s）", async fails => {
+  const store = createFixtureStore(shiftsFixture, { scenario: "day-vehicle", role: "admin" });
+  m.resolve.mockImplementation((key: string) => {
+    const result = store.resolve(key);
+    return result.status === "ok" ? result.data : undefined;
+  });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const writes: { key: string; courseId?: string; vehicleId?: string | null; driverId?: string | null }[] = [];
+  m.fetch.mockImplementation(async (key: string, init?: RequestInit) => {
+    if (key.startsWith("/api/admin/shifts")) writes.push({ key, ...JSON.parse(String(init?.body ?? "{}")) });
+    if (key === "/api/admin/shifts/vehicle") {
+      await pending;
+      if (fails) throw new Error("offline");
+    }
+    return store.fetch(key, init);
+  });
+  render(<ShiftsPage />);
+  const table = await screen.findByRole("table", { name: "ドライバー別シフト表" });
+  const row = within(table).getByText("鈴木").closest("tr")!;
+  fireEvent.click(within(row).getAllByRole("button")[12]);
+  fireEvent.click((await screen.findAllByTitle("このコースを外す"))[1]);
+  expect(writes).toEqual([expect.objectContaining({ key: "/api/admin/shifts/vehicle", courseId: "00000000-0000-4000-8000-000000000101", vehicleId: "00000000-0000-4000-8000-000000000201" })]);
+  await act(async () => { release(); });
+  if (fails) {
+    expect(writes).toHaveLength(1);
+    expect(screen.getByText("自動保存に失敗しました")).toBeInTheDocument();
+  } else {
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toMatchObject({ key: "/api/admin/shifts", courseId: "00000000-0000-4000-8000-000000000102", driverId: null });
+    expect(screen.queryByText("自動保存に失敗しました")).not.toBeInTheDocument();
+  }
 });

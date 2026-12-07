@@ -1,6 +1,7 @@
 import type { MeShiftRest } from "@repo/core/types";
 import { effectiveTime } from "@/server/shifts/planVersion";
 import { loadDriverSlots } from "@/server/shiftSlots/config";
+import { resolveShiftDayVehicles } from "@repo/core/logic/shiftDayVehicle";
 import { NextRequest, NextResponse } from "next/server";
 import { requireScopedPermission, isAuthError } from "@/server/auth";
 import { supabase } from "@/server/db/client";
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
       shift_date,
       course_id,
       slot,
-      vehicle_id, cycle_no, uses_external_vehicle, meeting_place, meeting_time, end_time,
+      vehicle_id, cycle_no, uses_external_vehicle, external_vehicle_company, external_vehicle_number, meeting_place, meeting_time, end_time,
       courses ( name, color, summary_title, meeting_place, meeting_time, end_time, course_cycles(cycle_no, label, meeting_place, meeting_time, end_time) )
     `)
     .eq("driver_id", user.driverId)
@@ -73,9 +74,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "DB error" }, { status: 500 });
   }
 
+  const effectiveShifts = resolveShiftDayVehicles((data ?? []).map(row => ({ ...row, driver_id: user.driverId })));
   const vehicleIds = Array.from(
     new Set(
-      (data ?? [])
+      effectiveShifts
         .map((row: any) => row.vehicle_id as string | null)
         .filter((id): id is string => typeof id === "string" && id.length > 0),
     ),
@@ -114,7 +116,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const shifts: MeShift[] = (data ?? []).map((row: any) => {
+  const shifts: MeShift[] = effectiveShifts.map((row: any) => {
     const course = row.courses as { name: string; color?: string | null; summary_title?: string | null; meeting_place?: string | null; meeting_time?: string | null; end_time?: string | null; course_cycles?: { cycle_no: number; label: string | null; meeting_place: string | null; meeting_time: string | null; end_time: string | null }[] } | null;
     const cycle = course?.course_cycles?.find(c => c.cycle_no === row.cycle_no);
     const displayName = (course?.summary_title?.trim() || course?.name) ?? "";
