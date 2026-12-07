@@ -600,3 +600,7 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 ### 管理シフトのスマホ単日日付
 
 `npm run preview:admin -- admin --port 3251` で起動し、`http://127.0.0.1:3251/preview/admin/shifts?scenario=normal&role=admin` を開く。実ページ・既存のnormal fixture・DatePickerを使う。スマホは単日日付と前日／翌日のみ、PCは週・半月・月・カスタムと範囲のページを表示する。日付を押して月末を選び、翌月・翌年へ1日ずつ進む動作を確認する。期間ぶんの取得・出力・保存処理は従来のまま。本番DB・認証・通知には接続しない。
+
+### スマホのシフト取得・描画量
+
+`npm run preview:admin -- admin --port 3253` → `http://127.0.0.1:3253/preview/admin/shifts?scenario=large&role=admin`。本番ページと架空の48人を使い、単日の表示、車両編集後の日送り、期間出力、画面幅切り替えを確認する。初回と先読みの取得範囲はpage.period.test.tsxで検査する。詳しくは[一覧の初期表示と取得範囲](view-loading.md)を参照。本番API・DBには接続しない。

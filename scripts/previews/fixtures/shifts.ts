@@ -228,12 +228,13 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
     if (path === "/api/admin/spot-jobs") return { jobs: [] };
     if (path !== "/api/admin/shifts") return undefined;
     const start = params.get("start")!, end = params.get("end")!;
-    if (!state.seeded.has(start) && start && end) {
-      state.seeded.add(start);
+    if (start && end) {
       const assignments: Record<string, unknown[]> = {};
       const lanes = state.courses.flatMap(course => (course.uses_cycles ? [1, 2] : [0]).map(cycle => ({ id: `base-${course.id}${cycle ? `-${cycle}` : ""}`, routeId: course.id, name: cycle ? `C${cycle}` : course.name, color: course.color, activeWeekdays: [0, 1, 2, 3, 4, 5, 6], requiredCount: 2, custom: false })));
       for (let date = new Date(`${start}T12:00:00Z`); date.toISOString().slice(0, 10) <= end; date.setUTCDate(date.getUTCDate() + 1)) {
         const day = date.toISOString().slice(0, 10);
+        if (state.seeded.has(day)) continue;
+        state.seeded.add(day);
         if (scenario === "empty" || (scenario === "period-roster" && day.slice(0, 7) !== "2026-08")) continue;
         for (const lane of lanes) {
           const cycle = lane.id.endsWith("-2") ? 2 : lane.id.endsWith("-1") ? 1 : 0;

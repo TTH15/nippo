@@ -17,7 +17,7 @@ import ShiftsPage from "./page";
 import { createFixtureStore } from "@/lib/preview/fixtureStore";
 import { shiftsFixture } from "../../../../../../../../scripts/previews/fixtures/shifts";
 
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 beforeEach(() => {
   localStorage.clear();
   vi.setSystemTime(new Date("2026-08-12T12:00:00+09:00"));
@@ -207,4 +207,58 @@ it.each([false, true])("車両を保存していたコースの解除は、残�
     expect(writes[1]).toMatchObject({ key: "/api/admin/shifts", courseId: "00000000-0000-4000-8000-000000000102", driverId: null });
     expect(screen.queryByText("自動保存に失敗しました")).not.toBeInTheDocument();
   }
+});
+
+it("スマホの初回は選択日のみ取得し、非表示のPC表を作らない", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  m.resolve.mockClear();
+  const { preload } = await import("swr");
+  vi.mocked(preload).mockClear();
+  render(<ShiftsPage />);
+  await screen.findByRole("button", { name: "表示する日付" });
+  expect(screen.queryByRole("table", { name: "ドライバー別シフト表" })).not.toBeInTheDocument();
+  const keys = () => m.resolve.mock.calls.map(([key]) => String(key)).filter(key => key.startsWith("/api/admin/shifts?"));
+  expect(new Set(keys())).toEqual(new Set(["/api/admin/shifts?start=2026-08-12&end=2026-08-12"]));
+  expect(preload).not.toHaveBeenCalled();
+  await waitFor(() => expect(preload).toHaveBeenCalled(), { timeout: 2000 });
+  const prefetched = vi.mocked(preload).mock.calls.map(([key]) => String(key));
+  expect(prefetched).toContain("/api/admin/shifts?start=2026-08-11&end=2026-08-11");
+  expect(prefetched).toContain("/api/admin/shifts?start=2026-08-13&end=2026-08-13");
+  expect(prefetched.every(key => new URLSearchParams(key.split("?")[1]).get("start") === new URLSearchParams(key.split("?")[1]).get("end"))).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "次の日" }));
+  await waitFor(() => expect(keys()).toContain("/api/admin/shifts?start=2026-08-13&end=2026-08-13"));
+  expect(screen.getByRole("button", { name: "表示する日付" })).toHaveTextContent("2026/8/13");
+});
+
+it("スマホでも期間出力を開く時だけ半月分を取得し、必要な期間全体を出力へ渡す", async () => {
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  m.resolve.mockClear();
+  render(<ShiftsPage />);
+  await screen.findByRole("button", { name: "表示する日付" });
+  fireEvent.click(screen.getByRole("button", { name: "シフトを画像保存・エクスポート" }));
+  fireEvent.click(screen.getByRole("button", { name: "シフト表の画像" }));
+  await screen.findByTestId("export-preview");
+  expect(m.exportData!.days).toHaveLength(15);
+  expect(m.exportData!.days[0].iso).toBe("2026-08-01");
+  expect(m.exportData!.rows.every(row => row.cells.length === 15)).toBe(true);
+  expect(m.resolve.mock.calls.map(([key]) => key)).toContain("/api/admin/shifts?start=2026-08-01&end=2026-08-15");
+});
+
+it("単日の後に期間を開いてもプレビューが同じ日を二重生成せず、保存を保持する", async () => {
+  const store = createFixtureStore(shiftsFixture, { scenario: "large", role: "admin" });
+  type Result = { shifts: { id: string; vehicle_id: string | null; shift_date: string; course_id: string; cycle_no: number; slot: number }[] };
+  const resolve = (start: string, end: string) => {
+    const r = store.resolve(`/api/admin/shifts?start=${start}&end=${end}`);
+    if (r.status !== "ok") throw new Error("fixture load failed");
+    return r.data as Result;
+  };
+  const day = resolve("2026-08-12", "2026-08-12");
+  const row = day.shifts[0];
+  await store.fetch("/api/admin/shifts/vehicle", { method: "POST", body: JSON.stringify({ shiftDate: row.shift_date, courseId: row.course_id, cycleNo: row.cycle_no, slot: row.slot, vehicleId: null }) });
+  const period = resolve("2026-08-01", "2026-08-15");
+  expect(new Set(period.shifts.map(s => s.id)).size).toBe(period.shifts.length);
+  expect(new Set(period.shifts.map(s => s.shift_date)).size).toBe(15);
+  expect(period.shifts.find(s => s.id === row.id)?.vehicle_id).toBeNull();
+  // 同じ開始日で範囲を広げても、まだない日だけ補う。
+  expect(new Set(resolve("2026-08-01", "2026-08-31").shifts.map(s => s.shift_date)).size).toBe(31);
 });

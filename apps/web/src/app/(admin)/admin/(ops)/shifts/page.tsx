@@ -26,6 +26,8 @@ import { apiFetch, getStoredDriver } from "@/lib/api";
 import { AutoSaveTextInput } from "@/lib/components/AutoSaveTextInput";
 import { useCellCursors, type CellPeer } from "@/lib/realtime/cellCursors";
 import { useApi } from "@/lib/useApi";
+import { useMediaQuery } from "@/lib/hooks/useMediaQuery";
+import { scheduleIdlePrefetch } from "@/lib/idlePrefetch";
 import { preload, mutate } from "swr";
 import { swrFetcher } from "@/lib/swr";
 import { getDisplayName } from "@/lib/displayName";
@@ -493,6 +495,7 @@ function CellPeersBadge({ peers }: { peers?: CellPeer[] }) {
 
 export default function ShiftsPage() {
   const workspaceView = useContext(ShiftWorkspaceContext);
+  const isMobile = useMediaQuery("(max-width: 767px)");
   const [memoMode, setMemoMode] = useState<"personal" | "shared">("personal");
   const [sharedMemoPending, setSharedMemoPending] = useState(false);
   const canLeaveSharedMemo = () => memoMode !== "shared" || !sharedMemoPending
@@ -711,7 +714,7 @@ export default function ShiftsPage() {
     setYearMonth({ year: Number(anchor.slice(0, 4)), month: Number(anchor.slice(5, 7)) });
     setPeriod(Number(anchor.slice(8, 10)) <= 15 ? "first" : "second");
   };
-  const displayDates = useMemo(
+  const periodDates = useMemo(
     () =>
       workspaceView === "shift" ? rangeDays.slice(rangePage * SHIFT_PAGE_DAYS, (rangePage + 1) * SHIFT_PAGE_DAYS) :
       period === "first"
@@ -723,6 +726,19 @@ export default function ShiftsPage() {
   // 一覧で「今日」をやんわり強調するための基準日（JST）。
   const today = todayJST();
 
+  // スマホ日別ビューで表示する日。期間を切り替えたら今日（無ければ先頭日）へ寄せる。
+  const activeMobileDate =
+    mobileDate && periodDates.includes(mobileDate)
+      ? mobileDate
+      : periodDates.includes(today)
+        ? today
+        : periodDates[0] ?? "";
+
+  // スマホは当日だけ取得・集計。期間出力を開く時だけ元の範囲を読む。
+  const displayDates = useMemo(() => isMobile && workspaceView === "shift" && !shiftExportOpen
+    ? [activeMobileDate].filter(Boolean) : periodDates,
+    [isMobile, workspaceView, shiftExportOpen, activeMobileDate, periodDates]);
+
   // 「＋コース」チップの並び順用: 表示期間より前35日の割当実績（API から受領）。
   const [recentAssignments, setRecentAssignments] = useState<
     { driver_id: string; course_id: string; shift_date: string }[]
@@ -731,11 +747,11 @@ export default function ShiftsPage() {
   // SWR で取得をキャッシュし、画面遷移をまたいで保持する（再訪時の点滅をなくす）。
   // キーは期間（start〜end）依存。displayDates が未確定の間は取得しない。
   const shiftsKey = useMemo(() => {
-    if (displayDates.length === 0) return null;
+    if (isMobile === null || displayDates.length === 0) return null;
     const start = displayDates[0];
     const end = displayDates[displayDates.length - 1];
     return `/api/admin/shifts?start=${start}&end=${end}`;
-  }, [displayDates]);
+  }, [displayDates, isMobile]);
 
   const {
     data: shiftsData,
@@ -774,15 +790,16 @@ export default function ShiftsPage() {
   };
 
   // 初回（キャッシュ未取得）のみスケルトン。再訪・キャッシュ済み期間切替では点滅しない。
-  const loading = isInitialLoading;
+  const [appliedShiftsKey, setAppliedShiftsKey] = useState<string | null>(null);
+  const loading = isMobile === null || isInitialLoading || appliedShiftsKey !== shiftsKey;
   const leaseIndex = useMemo(() => indexShiftLeases(shiftsData?.driver_leases), [shiftsData?.driver_leases]);
 
   // 単発案件（同じ期間）。継続（コース）と同格の「仕事」としてグリッド・日別ビューに出す
   // （work-model §4,§8）。migration 129 未適用などで取得に失敗しても、この画面は通常どおり動く。
   const spotJobsKey = useMemo(() => {
-    if (displayDates.length === 0) return null;
+    if (isMobile === null || displayDates.length === 0) return null;
     return `/api/admin/spot-jobs?start=${displayDates[0]}&end=${displayDates[displayDates.length - 1]}`;
-  }, [displayDates]);
+  }, [displayDates, isMobile]);
   const { data: spotJobsData } = useApi<{ jobs: SpotJob[] }>(spotJobsKey, {
     revalidateOnFocus: false,
   });
@@ -815,6 +832,7 @@ export default function ShiftsPage() {
   // 楽観更新（localShifts 等）のオーバーレイはここでクリアし、サーバ最新で置き換える。
   useEffect(() => {
     if (!shiftsData) return;
+    setAppliedShiftsKey(shiftsKey);
     setCourses(shiftsData.courses);
     setDrivers(shiftsData.drivers);
     setShifts((shiftsData.shifts ?? []).map((s) => normalizeShiftVehiclesEmbed(s)));
@@ -838,7 +856,7 @@ export default function ShiftsPage() {
       setLocalVehicleByDriverDay(new Map());
       setLocalExternalByDriverDay(new Map());
     }
-  }, [shiftsData, cellRecoveryVersion]);
+  }, [shiftsData, shiftsKey, cellRecoveryVersion]);
 
   // 書き込み後などに最新化したいときに呼ぶ（旧 load の代替）。引数(silent)は互換のため受けるが無視。
   const load = useCallback(
@@ -978,22 +996,25 @@ export default function ShiftsPage() {
     yearMonth.year,
   );
 
-  // 隣の期間（前後の半月）のデータを先読みして SWR キャッシュを温めておく。
-  // これで期間の境界（15↔16日・月またぎ）を越えてもスケルトンを挟まない。
-  // 現期間の取得完了（shiftsData 到着）を待ってから裏で取得し、本命の帯域を奪わない。
+  // 本文が出てから先読み。スマホでは前後1日だけ、PCは従来の隣の半月。
   const prefetchedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!shiftsData || (workspaceView === "shift" && rangeMode !== "half")) return;
-    for (const dir of [1, -1] as const) {
-      const dates = halfDates(adjacentHalf(yearMonth.year, yearMonth.month, period, dir));
-      const range = `start=${dates[0]}&end=${dates[dates.length - 1]}`;
-      for (const key of [`/api/admin/shifts?${range}`, `/api/admin/spot-jobs?${range}`]) {
-        if (prefetchedRef.current.has(key)) continue;
-        prefetchedRef.current.add(key);
-        void preload(key, swrFetcher);
+    if (!shiftsData || loading || shiftExportOpen || isMobile === null) return;
+    if (!isMobile && workspaceView === "shift" && rangeMode !== "half") return;
+    return scheduleIdlePrefetch(() => {
+      for (const dir of [1, -1] as const) {
+        const dates = isMobile && workspaceView === "shift"
+          ? [adjacentDate(activeMobileDate, dir)]
+          : halfDates(adjacentHalf(yearMonth.year, yearMonth.month, period, dir));
+        const range = `start=${dates[0]}&end=${dates[dates.length - 1]}`;
+        for (const key of [`/api/admin/shifts?${range}`, `/api/admin/spot-jobs?${range}`]) {
+          if (prefetchedRef.current.has(key)) continue;
+          prefetchedRef.current.add(key);
+          void Promise.resolve(preload(key, swrFetcher)).catch(() => { prefetchedRef.current.delete(key); });
+        }
       }
-    }
-  }, [shiftsData, yearMonth.year, yearMonth.month, period, workspaceView, rangeMode]);
+    });
+  }, [shiftsData, loading, shiftExportOpen, isMobile, activeMobileDate, yearMonth.year, yearMonth.month, period, workspaceView, rangeMode]);
 
   const getCellKey = (date: string, courseId: string, slot: number, cycleNo = 0) => `${date}:${courseId}:${slot}:${cycleNo}`;
 
@@ -2008,14 +2029,6 @@ export default function ShiftsPage() {
     return newV !== oldV;
   };
 
-  // スマホ日別ビューで表示する日。期間を切り替えたら今日（無ければ先頭日）へ寄せる。
-  const activeMobileDate =
-    mobileDate && displayDates.includes(mobileDate)
-      ? mobileDate
-      : displayDates.includes(today)
-        ? today
-        : displayDates[0] ?? "";
-
   const selectMobileDate = (value: Date | undefined) => {
     if (!value) return;
     const day = `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
@@ -2458,7 +2471,7 @@ export default function ShiftsPage() {
           </div>
         </ImageExportDialog>
       </>}
-      {shiftExportOpen && (
+      {shiftExportOpen && !loading && !shiftsError && (
         <ShiftExportDialog
           data={buildShiftExportData()}
           fileBase={`shifts_${displayDates[0]}_${displayDates.at(-1)}`}
@@ -2466,6 +2479,10 @@ export default function ShiftsPage() {
           onClose={() => setShiftExportOpen(false)}
         />
       )}
+      {shiftExportOpen && (loading || shiftsError) && <div role="status" className="mb-3 flex items-center gap-3 text-sm text-slate-600">
+        <span>{shiftsError ? "シフト表を読み込めませんでした" : "シフト表を読み込み中"}</span>
+        <button type="button" className="min-h-11 underline underline-offset-2" onClick={() => setShiftExportOpen(false)}>キャンセル</button>
+      </div>}
       <div className="max-w-full">
         {/* ツールバーは PC のみ固定。スマホで固定するのは日付ナビ＋タブだけにして、
             固定領域が画面を占有して一覧が隠れるのを防ぐ */}
@@ -2559,7 +2576,7 @@ export default function ShiftsPage() {
 
         {/* スマホ: 日付ナビと絞り込みタブだけを固定する
             （下までスクロールしても「何日を見ているか」が常に分かる） */}
-        {!loading && activeMobileDate && (() => {
+        {isMobile && !loading && activeMobileDate && (() => {
           const date = activeMobileDate;
           const rows = getDayRows(date);
           const workingCount = rows.filter((r) => r.placements.length > 0).length;
@@ -2678,9 +2695,8 @@ export default function ShiftsPage() {
           </div>
         ) : (
           <div className="space-y-6">
-            {/* スマホ: 日別ビュー。前後日を左右に並べ、スワイプで捲るように移動する
-                （前後日のデータは期間ぶんまとめて取得済みなので追加のリクエストは不要） */}
-            <div className="md:hidden overflow-hidden" style={{ touchAction: "pan-y" }}>
+            {/* スマホ: 当日だけ描画。前後日は選択時に先読みキャッシュから表示する。 */}
+            {isMobile && <div className="md:hidden overflow-hidden" style={{ touchAction: "pan-y" }}>
               <div
                 ref={trackRef}
                 // 幅は 100% のまま子を溢れさせる（translateX の % は自身の幅基準のため、
@@ -2758,10 +2774,10 @@ export default function ShiftsPage() {
                   );
                 })()}
               </div>
-            </div>
+            </div>}
 
-            {/* PC: 従来のグリッド（軸切替つき） */}
-            <div className="hidden md:block space-y-6">
+            {/* PC: スマホでは表のセル自体を作らない。 */}
+            {!isMobile && <div className="hidden md:block space-y-6">
             {viewAxis === "course" ? (
               /* コース軸ビュー（A3）: 行=コース・セル=割当ドライバー。定員割れセルをアンバー強調 */
               <div
@@ -3313,7 +3329,7 @@ export default function ShiftsPage() {
               </table>
             </div>
             )}
-            </div>
+            </div>}
 
             {/* 希望休の一覧/解除は上のグリッドのセルクリック（管理モーダル）に集約。下部の一覧は廃止。 */}
 
