@@ -20,6 +20,7 @@ it("日付を押すと便ごとの正式名・時刻・車両が読める", () =
     vehicle: { ...first.vehicle!, id: "v2", number_prefix: "大阪", number_numeric: "56-78" } };
   open({ shifts: [second, first], rest_days: [] });
   fireEvent.click(screen.getByRole("button", { name: /2026\/12\/07/ }));
+  expect(screen.queryByText("2便")).not.toBeInTheDocument();
   const details = within(screen.getByRole("region", { name: "選択日の予定" }));
   expect(details.getAllByRole("heading", { name: first.course_full_name! })).toHaveLength(2);
   expect(details.getByText("07:30")).toBeInTheDocument();

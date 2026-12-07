@@ -604,3 +604,7 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 ### スマホのシフト取得・描画量
 
 `npm run preview:admin -- admin --port 3253` → `http://127.0.0.1:3253/preview/admin/shifts?scenario=large&role=admin`。本番ページと架空の48人を使い、単日の表示、車両編集後の日送り、期間出力、画面幅切り替えを確認する。初回と先読みの取得範囲はpage.period.test.tsxで検査する。詳しくは[一覧の初期表示と取得範囲](view-loading.md)を参照。本番API・DBには接続しない。
+
+### ドライバーのコース名と便数表示
+
+`npm run preview:admin -- admin --port 3255` → `http://127.0.0.1:3255/preview/admin/my-shifts?scenario=long-name&role=admin`。本番のDriverShiftCalendarを再利用し、320pxの4文字・390pxの5文字と複数割当の日を確認する。コース色は日付横に置き、便数合計は表示しない。日付を押した詳細では各便の正式名・時刻・車両を確認できる。本番API・DBへの接続なし。
