@@ -2030,6 +2030,9 @@ export default function ShiftsPage() {
     setPeriod(value.getDate() <= 15 ? "first" : "second");
     setMobileDate(`${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`);
   };
+  const stepMobileDay = (direction: 1 | -1) => {
+    if (activeMobileDate) selectMobileDate(new Date(adjacentDate(activeMobileDate, direction) + "T12:00:00"));
+  };
 
   // 半月表の区分は期間初日、日別一覧は表示日で判定する。元の名簿・配車候補は保持。
   const gridLeaseGroups = shiftLeaseGroups(driversWithCourses, leaseIndex, displayDates[0] ?? "", leaseFilter, groupByLease);
@@ -2473,7 +2476,7 @@ export default function ShiftsPage() {
         {/* 年月と前後半は同じ操作群に置き、表示項目・軸は共通の開閉パネルへ。 */}
         <h1 className="shrink-0 text-lg font-bold text-slate-900">シフト表</h1>
         <ShiftDisplayPanel toolbar={trigger => <div className="flex min-w-0 flex-1 basis-auto flex-wrap items-center gap-2">
-          {periodControl}
+          <div className="hidden min-w-0 max-w-full md:block">{periodControl}</div>
           {/* 操作ボタン群（エクスポート／更新／設定）は右寄せにし、狭い幅では折り返す。
               シフト表の AI 取り込みはボタンではなく、画面へのファイルドロップが入口。 */}
           {workspaceView === "shift" && <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
@@ -2531,7 +2534,7 @@ export default function ShiftsPage() {
 
         </div>}
 
-        {workspaceView === "shift" && <ShiftRangePages page={rangePage} count={rangeDays.length} label={periodTitle(displayDates)} onChange={setRangePage} />}
+        {workspaceView === "shift" && <div className="hidden md:block"><ShiftRangePages page={rangePage} count={rangeDays.length} label={periodTitle(displayDates)} onChange={setRangePage} /></div>}
         {workspaceView === "shift" && <ShiftReadinessPanel />}
         {shiftsError && <p role="alert" className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">シフトを読み込めませんでした。<button type="button" onClick={() => void load()} className="ml-2 min-h-11 underline underline-offset-2">再読込</button></p>}
         {workspaceView === "memo" ? (
@@ -2558,7 +2561,6 @@ export default function ShiftsPage() {
             （下までスクロールしても「何日を見ているか」が常に分かる） */}
         {!loading && activeMobileDate && (() => {
           const date = activeMobileDate;
-          const idx = displayDates.indexOf(date);
           const rows = getDayRows(date);
           const workingCount = rows.filter((r) => r.placements.length > 0).length;
           const unassignedCount = rows.length - workingCount;
@@ -2572,26 +2574,20 @@ export default function ShiftsPage() {
               <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    idx > 0 ? setMobileDate(displayDates[idx - 1]) : stepPeriod(-1, adjacentDate(date, -1))
-                  }
+                  onClick={() => stepMobileDay(-1)}
                   className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 bg-white text-slate-600 active:bg-slate-100"
                   aria-label="前の日"
                 >
                   <FontAwesomeIcon icon={faChevronLeft} className="h-4 w-4" />
                 </button>
                 <div className="min-w-0 text-center">
-                  <DatePicker ariaLabel="表示する日付" value={new Date(date + "T12:00:00")} onChange={selectMobileDate} displayFormat="yyyy/M/d（E）" className={cn("h-8 justify-center border-0 bg-transparent px-1 text-xs font-bold shadow-none", isToday && "text-amber-600")} />
+                  <DatePicker ariaLabel="表示する日付" value={new Date(date + "T12:00:00")} onChange={selectMobileDate} displayFormat="yyyy/M/d（E）" className={cn("h-11 justify-center border-0 bg-transparent px-1 text-xs font-bold shadow-none", isToday && "text-amber-600")} />
                   <DayHeadcount count={workingCount} balance={fleetAvailabilityByDate.get(date)?.balance} size="md" />
                   {leaseFilter !== "all" && leaseIndex && <p className="text-[11px] text-slate-500">全体 {count}人</p>}
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    idx < displayDates.length - 1
-                      ? setMobileDate(displayDates[idx + 1])
-                      : stepPeriod(1, adjacentDate(date, 1))
-                  }
+                  onClick={() => stepMobileDay(1)}
                   className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 bg-white text-slate-600 active:bg-slate-100"
                   aria-label="次の日"
                 >
@@ -2695,14 +2691,7 @@ export default function ShiftsPage() {
                   const dir = pendingDirRef.current;
                   if (!dir || !activeMobileDate) return;
                   pendingDirRef.current = 0;
-                  const i = displayDates.indexOf(activeMobileDate);
-                  const target = displayDates[i + dir];
-                  if (target) {
-                    setMobileDate(target); // 中央への戻しは useLayoutEffect が行う
-                  } else {
-                    // 期間の境界を越えて隣の期間へ（15日→16日、月末→翌月1日）
-                    stepPeriod(dir, adjacentDate(activeMobileDate, dir));
-                  }
+                  stepMobileDay(dir); // 中央への戻しは useLayoutEffect が行う
                 }}
                 onTouchStart={(e) => {
                   if (pendingDirRef.current) return; // 収束アニメ中は受け付けない
@@ -2755,7 +2744,7 @@ export default function ShiftsPage() {
                         renderDayList(d)
                       ) : (
                         <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-400">
-                          {dir === 1 ? `${nextHalfLabel}へ…` : `${prevHalfLabel}へ…`}
+                          {formatDateSlashWeekdayJP(adjacentDate(date, dir ?? 1))}へ…
                         </div>
                       )}
                     </div>
