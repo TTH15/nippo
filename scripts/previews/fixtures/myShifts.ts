@@ -63,7 +63,8 @@ export const myShiftsFixture: PreviewFixture<MyShiftsFixtureState> = {
               meeting_place: "豊中センター 南側入口", vehicle: { id: "sample-van", number_prefix: "京都",
                 number_class: "480", number_hiragana: "り", number_numeric: "12-34", plate_color: "black", manufacturer: "サンプル", brand: "軽バン" } };
             if (scenario === "long-name") {
-              base.course_full_name = "豊中・吹田・箕面エリア 午前午後の集荷配送コース";
+              base.course_name = day % 3 === 0 ? "物集女R" : day % 2 === 0 ? "吹田集配" : "河原町七条";
+              base.course_full_name = `${base.course_name} 午前午後の集荷配送コース（サンプル）`;
               base.meeting_place = "大阪府豊中市サンプル町1丁目 サンプル配送センター第2倉庫 南側の来客用入口";
             }
             shifts.push(base);

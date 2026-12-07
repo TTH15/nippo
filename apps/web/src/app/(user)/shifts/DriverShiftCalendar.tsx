@@ -61,7 +61,7 @@ export function DriverShiftCalendar({ month, onMonthChange, data, loading, error
       シフトを取得できませんでした。
       <button type="button" className="ml-2 min-h-11 font-semibold underline" onClick={onRetry}>再読み込み</button>
     </div> : <>
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="-mx-2 overflow-hidden rounded-xl border border-slate-200 bg-white sm:mx-0">
         <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50">
           {weekdays.map((day, i) => <span key={day} className={cn("py-2 text-center text-xs font-medium", i === 0 ? "text-red-700" : i === 6 ? "text-blue-700" : "text-slate-500")}>{day}</span>)}
         </div>
@@ -80,16 +80,17 @@ export function DriverShiftCalendar({ month, onMonthChange, data, loading, error
             const label = formatDateSlashWeekdayJP(key) + "、" + (shifts.length ? shifts.map(s => [s.course_name, s.cycle_label].filter(Boolean).join(" ")).join("、") : rest);
             return <button key={key} type="button" aria-label={label} aria-pressed={selection === key} disabled={loading}
               onClick={() => setSelection(key)}
-              className={cn("relative flex min-h-20 min-w-0 flex-col items-center gap-1 bg-white px-0.5 py-2 text-xs focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500",
+              className={cn("relative flex min-h-20 min-w-0 flex-col items-center gap-1 bg-white px-0 py-2 text-xs focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500",
                 selection === key && "z-[1] bg-amber-50 ring-2 ring-inset ring-amber-400",
                 date.getDay() === 0 ? "text-red-700" : date.getDay() === 6 ? "text-blue-700" : "text-slate-800")}>
-              <span className={cn("flex size-6 items-center justify-center rounded-full text-sm tabular-nums", key === today && "bg-slate-900 font-bold text-white")}>{date.getDate()}</span>
+              <span className={cn("relative flex size-6 items-center justify-center rounded-full text-sm tabular-nums", key === today && "bg-slate-900 font-bold text-white")}>
+                {!loading && !!shifts.length && <span aria-hidden className="absolute -left-2 size-1.5 rounded-full" style={{ backgroundColor: shifts[0].course_color || "#64748b" }} />}
+                {date.getDate()}
+              </span>
               {loading ? <Skeleton className="mt-1 h-3 w-7" /> : shifts.length ? <>
-                <span className="flex w-full min-w-0 items-center justify-center gap-1 text-slate-700">
-                  <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: shifts[0].course_color || "#64748b" }} />
-                  <span className="truncate text-[11px]">{shifts[0].course_name || "稼働"}</span>
+                <span className="block w-full min-w-0 truncate text-[11px] tracking-[-0.05em] text-slate-700" title={shifts[0].course_name || "稼働"}>
+                  {shifts[0].course_name || "稼働"}
                 </span>
-                {shifts.length > 1 && <span className="text-[10px] text-slate-500">{shifts.length}便</span>}
                 <span className="mt-0.5 grid w-full min-w-0 gap-1">
                   {[...vehicles].map(([vehicleKey, { shift, cycles }]) => <span key={vehicleKey} className="block min-w-0">
                     {vehicles.size > 1 && <span className="block truncate text-[9px] leading-4 text-slate-500">{cycles.join("・")}</span>}
@@ -115,7 +116,7 @@ export function DriverShiftCalendar({ month, onMonthChange, data, loading, error
       {loading ? <Skeleton className="h-44 w-full rounded-xl" /> : <section aria-label="選択日の予定" className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-bold text-slate-900">{formatDateSlashWeekdayJP(selection)}</h2>
-          <span className="text-xs text-slate-500">{dayShifts.length ? dayShifts.length + "便" : restSummary(selection)}</span>
+          {!dayShifts.length && <span className="text-xs text-slate-500">{restSummary(selection)}</span>}
         </div>
         {selectedRests.map((rest, i) => <p key={i} className="mb-3 text-sm font-semibold text-amber-800">
           {rest.kind === "requested" ? "希望休" : "休"}{rest.slot_label ? "（" + rest.slot_label + "）" : ""}
