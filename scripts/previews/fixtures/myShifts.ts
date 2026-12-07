@@ -44,6 +44,7 @@ export const myShiftsFixture: PreviewFixture<MyShiftsFixtureState> = {
   scenarios: {
     normal: { label: "通常", description: "複数便・希望休・車両なしを確認" },
     "long-name": { label: "長いコース名", description: "長い名称と集合場所を確認" },
+    "course-colors": { label: "コース色", description: "白・黒・黄・高彩度の色と文字の読みやすさを確認" },
     empty: { label: "未登録", description: "稼働の割当が無い月" },
     large: { label: "複数便", description: "一日に複数の便がある月" },
     none: { label: "予定なし", description: "確認する予定が無い" },
@@ -62,10 +63,13 @@ export const myShiftsFixture: PreviewFixture<MyShiftsFixtureState> = {
               course_color: "#f59e0b", slot: 1, cycle_label: "C1", meeting_time: "07:30", end_time: "12:30",
               meeting_place: "豊中センター 南側入口", vehicle: { id: "sample-van", number_prefix: "京都",
                 number_class: "480", number_hiragana: "り", number_numeric: "12-34", plate_color: "black", manufacturer: "サンプル", brand: "軽バン" } };
-            if (scenario === "long-name") {
+            if (["long-name", "course-colors"].includes(scenario)) {
               base.course_name = day % 3 === 0 ? "物集女R" : day % 2 === 0 ? "吹田集配" : "河原町七条";
               base.course_full_name = `${base.course_name} 午前午後の集荷配送コース（サンプル）`;
               base.meeting_place = "大阪府豊中市サンプル町1丁目 サンプル配送センター第2倉庫 南側の来客用入口";
+            }
+            if (scenario === "course-colors") {
+              base.course_color = ["#2563eb", "#ffffff", "#000000", "#ffff00", "#7c3aed", "#ef4444", "#00ff00"][day % 7];
             }
             shifts.push(base);
             if (day % 3 === 0 || scenario === "large") shifts.push({ ...base, slot: 2, cycle_label: "C2", meeting_time: "13:00", end_time: "18:00",
