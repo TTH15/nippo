@@ -58,6 +58,7 @@ import ShiftReadinessPanel, { SHIFT_READINESS_KEY } from "./ShiftReadinessPanel"
 import ShiftImportModal, { isImportableShiftFile, mergeImportFiles } from "./ShiftImportModal";
 import PersonalShiftMemoBoard from "./PersonalShiftMemoBoard";
 import { ExternalVehiclePlate } from "./ExternalVehiclePlate";
+import { resolveShiftDayVehicles } from "@repo/core/logic/shiftDayVehicle";
 import { ExternalVehicleEditor, externalVehicleLabel, type ExternalVehicleFields } from "./ExternalVehicleEditor";
 import { ShiftDateControl } from "./ShiftDateControl";
 import { ShiftRangePages, SHIFT_PAGE_DAYS } from "./ShiftRangePages";
@@ -1157,16 +1158,8 @@ export default function ShiftsPage() {
   const getCurrentVehicleForDriverOnDate = (date: string, driverId: string): string | null => {
     const dk = driverDayVehicleKey(date, driverId);
     if (localVehicleByDriverDay.has(dk)) return localVehicleByDriverDay.get(dk) ?? null;
-    const placement = findDriverPlacementOnDate(localShifts, date, driverId);
-    if (!placement) return null;
-    const row = shifts.find(
-      (s) =>
-        s.shift_date === date &&
-        s.course_id === placement.courseId &&
-        (s.cycle_no ?? 0) === placement.cycleNo &&
-        s.slot === placement.slot,
-    );
-    return row?.vehicle_id ?? null;
+    const placements = findDriverPlacementsOnDate(localShifts, date, driverId);
+    return placements.map(p => displayShiftAt(date, p)).find(row => row?.vehicle_id)?.vehicle_id ?? null;
   };
 
   // その日に貸出中の車両 id（date → Set<vehicle_id>）。
@@ -1185,10 +1178,15 @@ export default function ShiftsPage() {
   type Placement = ReturnType<typeof findDriverPlacementsOnDate>[number];
   const shiftAt = (date: string, p: Placement) =>
     shiftsByCell.get(getCellKey(date, p.courseId, p.slot, p.cycleNo));
+  // 保存の比較には元の行を使い、表示はドライバーごとの1日の配車で解決する。
+  const effectiveShiftsByCell = useMemo(() => new Map(resolveShiftDayVehicles(shifts).map(row =>
+    [getCellKey(row.shift_date, row.course_id, row.slot, row.cycle_no ?? 0), row] as const)), [shifts]);
+  const displayShiftAt = (date: string, p: Placement) =>
+    effectiveShiftsByCell.get(getCellKey(date, p.courseId, p.slot, p.cycleNo));
 
   const representativeShift = (date: string, driverId: string) => {
     const placement = findDriverPlacementOnDate(localShifts, date, driverId);
-    return placement ? shiftAt(date, placement) : undefined;
+    return placement ? displayShiftAt(date, placement) : undefined;
   };
 
   const getCurrentExternalForDriverOnDate = (date: string, driverId: string): boolean =>
@@ -1223,7 +1221,7 @@ export default function ShiftsPage() {
     const externalOnly = new Set<string>();
     for (const id of workingIds) {
       const key = driverDayVehicleKey(date, id);
-      const rows = findDriverPlacementsOnDate(localShifts, date, id).map(p => shiftAt(date, p));
+      const rows = findDriverPlacementsOnDate(localShifts, date, id).map(p => displayShiftAt(date, p));
       const ids = rows.map(row => localVehicleByDriverDay.has(key) ? localVehicleByDriverDay.get(key) : row?.vehicle_id);
       vehiclesByDriver.set(id, ids.filter((vid): vid is string => !!vid));
       if (rows.length && rows.every(row => localExternalByDriverDay.get(key) ?? row?.uses_external_vehicle)) externalOnly.add(id);
@@ -1261,6 +1259,8 @@ export default function ShiftsPage() {
   // 実際の割り当て反映（競合チェックは呼び出し側）。
   const applyVehicleForDriverOnDate = (date: string, driverId: string, vehicleId: string | null) => {
     const dk = driverDayVehicleKey(date, driverId);
+    if (vehicleId) lastVehicleByDriverDayRef.current.set(dk, vehicleId);
+    else lastVehicleByDriverDayRef.current.delete(dk);
     setLocalVehicleByDriverDay((prev) => new Map(prev).set(dk, vehicleId));
     // 車両を選んだら他社車両フラグは解除する。
     setLocalExternalByDriverDay((prev) => new Map(prev).set(dk, false));
@@ -1371,6 +1371,7 @@ export default function ShiftsPage() {
   const setExternalForDriverOnDate = (date: string, driverId: string, external: boolean) => {
     if (!canDispatch) return;
     const dk = driverDayVehicleKey(date, driverId);
+    if (external) lastVehicleByDriverDayRef.current.delete(dk);
     setLocalExternalByDriverDay((prev) => new Map(prev).set(dk, external));
     if (external) setLocalVehicleByDriverDay((prev) => new Map(prev).set(dk, null));
     for (const p of findDriverPlacementsOnDate(localShifts, date, driverId)) {
@@ -1425,10 +1426,14 @@ export default function ShiftsPage() {
     // 割当を即時保存し、既存の当日車両は配車権限がある場合のみ新しい行へ引き継ぐ（車両は1日1台）。
     // 現在車両が無い場合でも、直前にコースを外した時の車両が残っていれば引き継ぐ
     const vehicleMemoryKey = driverDayVehicleKey(date, driverId);
+    const existingPlacements = findDriverPlacementsOnDate(localShifts, date, driverId);
+    const assignments = coursesWithVehicles(date, driverId, existingPlacements)
+      .map(group => group.vehicle).filter(vehicle => vehicle.kind !== "none");
+    const hasOneVehicle = new Set(assignments.map(exportVehicleKey)).size <= 1;
     const carriedVehicleId =
-      getCurrentVehicleForDriverOnDate(date, driverId) ??
-      lastVehicleByDriverDayRef.current.get(vehicleMemoryKey) ??
-      null;
+      (localVehicleByDriverDay.has(vehicleMemoryKey) || hasOneVehicle
+        ? getCurrentVehicleForDriverOnDate(date, driverId) : null) ??
+      (existingPlacements.length === 0 ? lastVehicleByDriverDayRef.current.get(vehicleMemoryKey) ?? null : null);
     persistAssignment(date, courseId, slot, driverId, cycleNo, null);
     if (carriedVehicleId && canDispatch) {
       // 割当と同じ列へ直ちに積む。後から選んだ車両を引き継ぎで上書きしない。
@@ -1535,6 +1540,17 @@ export default function ShiftsPage() {
     }
     // このコースで当該ドライバーが入っているスロット（保存対象）
     const cleared = placements.filter((p) => p.courseId === courseId && (cycleNo == null || p.cycleNo === cycleNo));
+    const remaining = placements.filter(p => !cleared.includes(p));
+    const vehicleId = getCurrentVehicleForDriverOnDate(date, driverId);
+    const dayVehicles = coursesWithVehicles(date, driverId, placements).map(group => group.vehicle);
+    const singleFleet = vehicleId && dayVehicles.every(vehicle => vehicle.kind === "fleet" && vehicle.plate.id === vehicleId);
+    // 唯一の保存元のコースを外しても、その日の残りの稼働へ車両を残す。
+    // 引き継ぎが保存できた後に担当を解除し、途中失敗で車両情報を失わないようにする。
+    const preserveVehicle = canDispatch && singleFleet && remaining.length
+      ? Promise.all(remaining.filter(p => !shiftAt(date, p)?.vehicle_id).map(p =>
+          persistVehicle(date, p.courseId, p.slot, vehicleId, false, p.cycleNo)))
+      : undefined;
+    if (preserveVehicle) setLocalVehicleByDriverDay(prev => new Map(prev).set(driverDayVehicleKey(date, driverId), vehicleId));
     setLocalShifts((prev) => {
       const next = new Map(prev);
       for (const placement of cleared) {
@@ -1551,7 +1567,7 @@ export default function ShiftsPage() {
     }
     // 外したセルを即時保存（driverId=null。車両はサーバー側で連動クリア）
     for (const placement of cleared) {
-      void persistAssignment(date, courseId, placement.slot, null, placement.cycleNo, driverId);
+      void persistAssignment(date, courseId, placement.slot, null, placement.cycleNo, driverId, preserveVehicle);
     }
   };
 
@@ -1748,21 +1764,25 @@ export default function ShiftsPage() {
       if (cellSaveQueue.current.get(key) === run) cellSaveQueue.current.delete(key);
       setAutoSaving(n => Math.max(0, n - 1));
     });
+    return run;
   };
 
   const persistAssignment = (
     date: string, courseId: string, slot: number, driverId: string | null,
     cycleNo = 0, expectedDriverId: string | null = null,
+    beforeSave?: Promise<(Shift | null | undefined)[]>,
   ) => {
     if (!canWrite) return;
-    enqueueCellSave(getCellKey(date, courseId, slot, cycleNo), "assignment", () =>
-      apiFetch<{ shift: Shift }>("/api/admin/shifts", {
+    return enqueueCellSave(getCellKey(date, courseId, slot, cycleNo), "assignment", async () => {
+      if (beforeSave && (await beforeSave).some(row => !row)) throw new Error("車両を引き継げなかったため、コースの解除を中止しました。");
+      return apiFetch<{ shift: Shift }>("/api/admin/shifts", {
         method: "POST",
         body: JSON.stringify({
           shiftDate: date, courseId, cycleNo, slot, driverId,
           expectedDriverId, hasExpectation: true,
         }),
-      }));
+      });
+    });
   };
 
   const persistVehicle = (
@@ -1770,12 +1790,13 @@ export default function ShiftsPage() {
     usesExternal = false, cycleNo = 0,
   ) => {
     if (!canDispatch) return;
-    enqueueCellSave(getCellKey(date, courseId, slot, cycleNo), "vehicle", previous =>
+    return enqueueCellSave(getCellKey(date, courseId, slot, cycleNo), "vehicle", previous =>
       apiFetch<{ shift: Shift }>("/api/admin/shifts/vehicle", {
         method: "POST",
         body: JSON.stringify({
           shiftDate: date, courseId, cycleNo, slot, vehicleId, usesExternalVehicle: usesExternal,
           expectedVehicleId: previous?.vehicle_id ?? null, hasExpectation: true,
+          expectedDriverId: previous?.driver_id ?? null,
         }),
       }));
   };
@@ -2073,7 +2094,7 @@ export default function ShiftsPage() {
       );
     const key = driverDayVehicleKey(date, driverId);
     const vehicleFor = (p: typeof placements[number]): ShiftExportVehicle => {
-      const row = shiftAt(date, p);
+      const row = displayShiftAt(date, p);
       const vehicleId = localVehicleByDriverDay.has(key) ? localVehicleByDriverDay.get(key) : row?.vehicle_id;
       if (vehicleId) {
         const embedded = row?.vehicle_id === vehicleId ? normalizeShiftVehiclesEmbed(row).vehicles : null;
@@ -2107,18 +2128,27 @@ export default function ShiftsPage() {
     return <ExternalVehiclePlate company={row?.external_vehicle_company} number={row?.external_vehicle_number} compactMark />;
   }
 
-  function renderVehicleList(date: string, groups: ShiftExportCourse[]) {
+  function renderVehicleList(date: string, groups: ShiftExportCourse[], mobile = false) {
     return <span className="grid w-full min-w-0 gap-1 text-left text-[11px] leading-tight">
-      {groups.map(({ label, vehicle }, i) => <span className="grid min-w-0 gap-1" key={i}>
-        <strong className="break-words">{label}</strong>
+      {groups.map(({ label, vehicle }, i) => <span className={mobile ? "flex min-w-0 items-center justify-between gap-2" : "grid min-w-0 gap-1"} key={i}>
+        <strong className="min-w-0 break-words">{label}</strong>
+        <span className={mobile ? "block w-[5.5rem] shrink-0" : "block w-full min-w-0"}>
         {vehicle.kind === "fleet" ? (
-          <span className="block w-full" role="img" aria-label={formatPlateOneLine(vehicle.plate)}>
+          <span className="block w-full" role="img" aria-label={formatPlateOneLine(vehicle.plate)}
+            data-mobile-export-plate={mobile ? "true" : undefined}
+            data-mobile-export-plate-id={vehicle.plate.id}
+            data-mobile-export-plate-color={vehicle.plate.plate_color ?? "black"}
+            data-mobile-export-plate-region={vehicle.plate.number_prefix}
+            data-mobile-export-plate-class={vehicle.plate.number_class}
+            data-mobile-export-plate-kana={vehicle.plate.number_hiragana}
+            data-mobile-export-plate-number={vehicle.plate.number_numeric}>
             <DuplicateVehicleFrame active={isDuplicateVehicle(date, vehicle.plate.id)} title={DUPLICATE_VEHICLE_TITLE}>
               <VehiclePlate vehicle={vehicle.plate} compact className="!max-w-none w-full min-w-0 pointer-events-none" />
             </DuplicateVehicleFrame>
           </span>
         ) : vehicle.kind === "none" ? "車両なし" :
           <ExternalVehiclePlate company={vehicle.company} number={vehicle.number} compactMark />}
+        </span>
       </span>)}
     </span>;
   }
@@ -2206,7 +2236,7 @@ export default function ShiftsPage() {
                           希望休と重複
                         </span>
                       )}
-                      {mixed && renderVehicleList(date, mixed)}
+                      {mixed && renderVehicleList(date, mixed, true)}
                       {display.shift && !mixed && Array.from(
                         assignedCourses.reduce((groups, item) => {
                           const current = groups.get(item.course.id);
