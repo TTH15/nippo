@@ -115,7 +115,7 @@ if (productionPageEntries.has(feature)) {
   if (liveImports.length) throw new Error(`Live service was bundled into the ${feature} preview: ${liveImports.join(", ")}`);
 }
 const config = loadConfig(path.join(root, "apps/web/tailwind.config.ts"));
-const css = await postcss([tailwind({ ...config, content: [path.join(source, "**/*.{ts,tsx}")] })])
+const css = await postcss([tailwind({ ...config, content: [path.join(source, "**/*.{ts,tsx}"), path.join(root, "scripts/previews/**/*.{ts,tsx}")] })])
   .process(await readFile(path.join(source, "app/globals.css"), "utf8"), { from: undefined });
 await writeFile(path.join(output, "style.css"), css.css);
 const appMeta = devicePreview ? '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="ハコ虎プレビュー">' : "";

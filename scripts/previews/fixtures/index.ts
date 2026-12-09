@@ -1,3 +1,4 @@
+import { submitScreenFixture } from "./submitScreen";
 import SalesPage from "@/app/(admin)/admin/(analytics)/sales/page";
 import { salesFixture } from "./sales";
 import InvoicePreviewPage from "@/app/(admin)/admin/(accounting)/invoices/[id]/preview/page";
@@ -79,7 +80,7 @@ import RecordFormsPage from "@/app/(admin)/admin/(ops)/record-forms/page";
 import MiscReportsPage from "@/app/(admin)/admin/(ops)/misc-reports/page";
 import OtherReportsPage from "@/app/(admin)/admin/(ops)/misc-reports/others/page";
 import { utilityLoadingFixture } from "./loadingAudit";
-import { carriersFixture, deliveryFixture, eventsFixture, notificationsFixture, driverNotificationsFixture, rewardsFixture, adjustmentsFixture, submitScreenFixture } from "./loadingAudit";
+import { carriersFixture, deliveryFixture, eventsFixture, notificationsFixture, driverNotificationsFixture, rewardsFixture, adjustmentsFixture } from "./loadingAudit";
 
 export type PreviewPageEntry = {
   /** URLの末尾（/preview/admin/<slug>） */
@@ -92,6 +93,7 @@ export type PreviewPageEntry = {
 const entry = <S,>(slug: string, fixture: PreviewFixture<S>, Page: ComponentType): PreviewPageEntry => ({ slug, fixture: fixture as PreviewFixture<any>, Page });
 
 export const PREVIEW_PAGES: PreviewPageEntry[] = [
+  entry("submit-screen", submitScreenFixture, SubmitScreenPage),
   entry("attendance", { ...utilityLoadingFixture, id: "attendance", title: "勤怠", pathname: "/admin/attendance" }, AttendancePage),
   entry("counterparties", { ...utilityLoadingFixture, id: "counterparties", title: "取引先", pathname: "/admin/counterparties" }, CounterpartiesPage),
   entry("records", { ...utilityLoadingFixture, id: "records", title: "記録・報告", pathname: "/admin/records" }, RecordsPage),
@@ -109,7 +111,6 @@ export const PREVIEW_PAGES: PreviewPageEntry[] = [
   entry("driver-notifications", driverNotificationsFixture, DriverNotificationsPreview),
   entry("rewards", rewardsFixture, RewardsPreview),
   entry("adjustments", adjustmentsFixture, AdjustmentsPage),
-  entry("submit-screen", submitScreenFixture, SubmitScreenPage),
   entry("sales", salesFixture, SalesPage),
   entry("driver-report", reportFixture, ReportPreview),
   entry("organization", organizationFixture, OrganizationPage),
