@@ -1,14 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useId, useRef } from "react";
+import type { ReactNode } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faChevronDown, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { SortableList } from "@/lib/components/SortableList";
+import { SmoothCollapse } from "@/lib/components/SmoothCollapse";
+import { CheckboxField } from "@/lib/components/CheckboxField";
+import { BLOCK_LABEL, blockTitle, driverChoices, rankingName, type DriverCandidate } from "@/lib/submitScreenBuilder";
 import { AdminLayout } from "@/lib/components/AdminLayout";
 import { Skeleton } from "@/lib/components/Skeleton";
 import { ErrorDialog } from "@/lib/components/ErrorDialog";
 import { PostSubmitView } from "@/lib/components/PostSubmitView";
-import { apiFetch, getStoredDriver } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { hasCapability } from "@/lib/capabilities";
-import { getDisplayName } from "@/lib/displayName";
 import { CustomSelect } from "@/lib/components/CustomSelect";
 import { DatePicker } from "@/lib/components/DatePicker";
 import type { SubmitBlock, ResolvedBlock, BlockType, MetricField } from "@/lib/submitScreenBlocks";
@@ -26,7 +32,7 @@ const dateToYmd = (d: Date | undefined): string | null => {
 type FieldRow = { id: string; field_key: string; label: string; group_label: string | null };
 type UnitRow = { id: string; name: string; code: string | null; fields: FieldRow[] };
 type CarrierRow = { id: string; name: string; units: UnitRow[] };
-type DriverRow = { id: string; name: string; display_name: string | null };
+type DriverRow = DriverCandidate;
 type EventRow = { id: string; name: string; status: string; starts_on: string | null; ends_on: string | null };
 type FormNotice = {
   enabled: boolean;
@@ -51,14 +57,6 @@ type Config = {
 const fkid = (unitId: string, fieldKey: string) => `${unitId}|${fieldKey}`;
 const newId = () =>
   typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `b${Math.floor(performance.now())}`;
-
-const BLOCK_LABEL: Record<BlockType, string> = {
-  greeting: "あいさつ",
-  today_reward: "今日の報酬",
-  event_points: "イベント・チームポイント",
-  personal_count: "個人の個数",
-  personal_ranking: "個人ランキング",
-};
 
 // blocks 未設定なら従来フラット設定から既定ブロックを導出（サーバと同じ方針）。
 function defaultBlocks(c: Config): SubmitBlock[] {
@@ -107,10 +105,10 @@ function makeBlock(type: BlockType): SubmitBlock {
 }
 
 // 設定ブロック → サンプルデータでプレビュー描画用に解決。
-// 実在ドライバー名を使ってよりリアルに見せる（数値はサンプル）。
-function previewResolve(blocks: SubmitBlock[], driverNames: string[]): ResolvedBlock[] {
-  const names = driverNames.length >= 3 ? driverNames : [...driverNames, "佐藤", "鈴木", "田中"];
-  const [n1, n2, n3] = names;
+// 名前は設定候補、数値は見本。実際のランキング集計は本人向けAPIが行う。
+function previewResolve(blocks: SubmitBlock[], drivers: DriverRow[]): ResolvedBlock[] {
+  const names = drivers.map(d => d.name);
+  const n1 = names[0] || "見本ドライバー";
   const out: ResolvedBlock[] = [];
   for (const b of blocks) {
     if (!b.enabled) continue;
@@ -136,20 +134,19 @@ function previewResolve(blocks: SubmitBlock[], driverNames: string[]): ResolvedB
       });
     else if (b.type === "personal_count")
       out.push({ id: b.id, type: "personal_count", label: b.label || "今月の個数", value: 1510 });
-    else if (b.type === "personal_ranking")
+    else if (b.type === "personal_ranking") {
+      const targets = drivers.filter(d => !b.targetDriverIds.length || b.targetDriverIds.includes(d.id));
+      const ranking = targets.slice(0, 3).map((d, i) => ({ rank: i + 1, name: rankingName(d, drivers), value: [1820, 1510, 1390][i], isMe: false }));
       out.push({
         id: b.id,
         type: "personal_ranking",
         label: b.label || "個人ランキング",
         configured: b.metricFields.length > 0,
-        ranking: [
-          { rank: 1, name: n1, value: 1820, isMe: false },
-          { rank: 2, name: n2, value: 1510, isMe: true },
-          { rank: 3, name: n3, value: 1390, isMe: false },
-        ],
-        myRank: { rank: 2, name: n2, value: 1510, isMe: true },
-        total: 12,
+        ranking,
+        myRank: ranking.find(d => d.isMe) ?? null,
+        total: targets.length,
       });
+    }
   }
   return out;
 }
@@ -157,6 +154,16 @@ function previewResolve(blocks: SubmitBlock[], driverNames: string[]): ResolvedB
 export default function SubmitScreenBuilderPage() {
   const [canWrite, setCanWrite] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const editRevision = useRef(0);
+  const markEdited = () => { editRevision.current += 1; setDirty(true); };
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  useEffect(() => {
+    const end = () => setDraggingId(null);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); };
+  }, []);
   const [drivers, setDrivers] = useState<DriverRow[]>([]);
   const [carriers, setCarriers] = useState<CarrierRow[]>([]);
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -179,26 +186,18 @@ export default function SubmitScreenBuilderPage() {
   const loading = isInitialLoading;
 
   useEffect(() => {
-    if (!screenData) return;
+    if (!screenData || dirty || saving) return;
     setBaseConfig(screenData.config);
+    setDirty(false);
     setDrivers(screenData.drivers ?? []);
     setCarriers(screenData.carriers ?? []);
     setEvents(screenData.events ?? []);
     setBlocks(
-      screenData.config.blocks && screenData.config.blocks.length > 0
+      screenData.config.blocks !== null
         ? screenData.config.blocks
         : defaultBlocks(screenData.config),
     );
-  }, [screenData]);
-
-  useEffect(() => {
-    if (screenError) {
-      setError({
-        title: "読み込みに失敗しました",
-        message: screenError instanceof Error ? screenError.message : "もう一度お試しください。",
-      });
-    }
-  }, [screenError]);
+  }, [screenData, dirty, saving]);
 
   // 書き込み後の再取得（旧 load の代替）。
   const load = useCallback(() => mutateScreen(), [mutateScreen]);
@@ -208,41 +207,42 @@ export default function SubmitScreenBuilderPage() {
   }, []);
 
   const preview = useMemo(
-    () => previewResolve(blocks, drivers.map((d) => getDisplayName(d))),
+    () => previewResolve(blocks, drivers),
     [blocks, drivers],
   );
 
-  const update = (id: string, patch: Partial<SubmitBlock>) =>
-    setBlocks((bs) => bs.map((b) => (b.id === id ? ({ ...b, ...patch } as SubmitBlock) : b)));
-  const move = (id: string, dir: -1 | 1) =>
-    setBlocks((bs) => {
-      const i = bs.findIndex((b) => b.id === id);
-      const j = i + dir;
-      if (i < 0 || j < 0 || j >= bs.length) return bs;
-      const copy = [...bs];
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-      return copy;
-    });
-  const remove = (id: string) => setBlocks((bs) => bs.filter((b) => b.id !== id));
+  const reorder = (next: SubmitBlock[]) => { setBlocks(next); markEdited(); };
+  const update = (id: string, patch: Partial<SubmitBlock>) => {
+    markEdited();
+    setBlocks(bs => bs.map(b => b.id === id ? ({ ...b, ...patch } as SubmitBlock) : b));
+  };
+  const remove = (id: string) => { markEdited(); setBlocks(bs => bs.filter(b => b.id !== id)); };
   const add = (type: BlockType) => {
     const b = makeBlock(type);
-    setBlocks((bs) => [...bs, b]);
-    setExpandedId(b.id);
+    markEdited(); setBlocks(bs => [...bs, b]); setExpandedId(b.id);
   };
+  const movingIndex = blocks.findIndex(b => b.id === draggingId);
+  const movingBlock = blocks[movingIndex];
 
   const notice = baseConfig?.formNotice ?? null;
-  const updateNotice = (patch: Partial<FormNotice>) =>
-    setBaseConfig((c) => (c ? { ...c, formNotice: { ...c.formNotice, ...patch } } : c));
+  const updateNotice = (patch: Partial<FormNotice>) => {
+    markEdited(); setBaseConfig(c => c ? { ...c, formNotice: { ...c.formNotice, ...patch } } : c);
+  };
 
   const save = async () => {
     if (!baseConfig || !canWrite) return;
+    const revision = editRevision.current;
+    const submitted = { ...baseConfig, blocks };
     setSaving(true);
     try {
-      await apiFetch("/api/admin/submit-screen", {
+      const saved = await apiFetch<{ config: Config }>("/api/admin/submit-screen", {
         method: "PUT",
-        body: JSON.stringify({ ...baseConfig, blocks }),
+        body: JSON.stringify(submitted),
       });
-      void load();
+      // 保存応答をキャッシュへ反映してから未保存状態を解除する。
+      // 通信中の追加編集は、保存前のデータや応答で巻き戻さない。
+      await mutateScreen(current => current ? { ...current, config: saved.config } : current, { revalidate: false });
+      if (editRevision.current === revision) setDirty(false);
     } catch (e) {
       setError({ title: "保存に失敗しました", message: e instanceof Error ? e.message : "もう一度お試しください。" });
     } finally {
@@ -256,15 +256,13 @@ export default function SubmitScreenBuilderPage() {
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900">送信後画面の設定</h1>
-            <p className="text-xs text-slate-500 mt-1">
-              日報送信後に出る画面を「ブロック」で組み立てます。左で構成、右が実画面プレビューです。
-            </p>
+            <p role="status" className="mt-1 text-xs text-slate-500">{dirty ? "未保存" : "保存済み"}</p>
           </div>
           {canWrite && (
             <button
               type="button"
               onClick={save}
-              disabled={saving || loading}
+              disabled={saving || loading || !!screenError || !baseConfig || !dirty}
               className="shrink-0 px-5 py-2 bg-slate-800 text-white text-sm font-medium rounded-lg hover:bg-slate-900 disabled:opacity-50"
             >
               {saving ? "保存中..." : "保存"}
@@ -272,7 +270,7 @@ export default function SubmitScreenBuilderPage() {
           )}
         </div>
 
-        {!loading && notice && (
+        {!loading && !screenError && notice && (
           <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -281,19 +279,11 @@ export default function SubmitScreenBuilderPage() {
                   ドライバーの日報入力画面の上部に、指定期間だけ注意メッセージを表示します。
                 </p>
               </div>
-              <label className="inline-flex shrink-0 items-center gap-2 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={notice.enabled}
-                  disabled={!canWrite}
-                  onChange={(e) => updateNotice({ enabled: e.target.checked })}
-                  className="h-4 w-4 accent-slate-800"
-                />
-                表示する
-              </label>
+              <CheckboxField label="表示する" checked={notice.enabled} disabled={!canWrite}
+                onCheckedChange={enabled => updateNotice({ enabled })} className="shrink-0" />
             </div>
 
-            <div className={notice.enabled ? "mt-3 space-y-3" : "mt-3 space-y-3 opacity-50"}>
+            <SmoothCollapse open={notice.enabled}><div className="mt-3 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1">メッセージ</label>
                 <textarea
@@ -353,11 +343,14 @@ export default function SubmitScreenBuilderPage() {
               <p className="text-[11px] text-slate-400">
                 日付を空にすると、その側は無期限になります（両方空＝表示中はずっと表示）。終了日は当日を含みます。
               </p>
-            </div>
+            </div></SmoothCollapse>
           </div>
         )}
 
-        {loading ? (
+        {screenError ? <div role="alert" className="rounded-xl border border-red-200 bg-white p-4 text-sm text-red-700">
+          設定を読み込めませんでした。
+          <button type="button" onClick={() => void load()} className="ml-2 min-h-11 font-semibold underline">再読み込み</button>
+        </div> : loading ? (
           <div className="grid gap-4 lg:grid-cols-2">
             <Skeleton className="h-80 w-full" />
             <Skeleton className="h-80 w-full" />
@@ -366,23 +359,24 @@ export default function SubmitScreenBuilderPage() {
           <div className="grid gap-5 lg:grid-cols-2 items-start">
             {/* 左: ブロック一覧 */}
             <div className="space-y-2">
-              {blocks.map((b, i) => (
-                <BlockRow
-                  key={b.id}
-                  block={b}
-                  index={i}
-                  count={blocks.length}
-                  expanded={expandedId === b.id}
-                  canWrite={canWrite}
-                  carriers={carriers}
-                  drivers={drivers}
-                  events={events}
-                  onToggleExpand={() => setExpandedId((x) => (x === b.id ? null : b.id))}
-                  onUpdate={(patch) => update(b.id, patch)}
-                  onMove={(d) => move(b.id, d)}
-                  onRemove={() => remove(b.id)}
-                />
-              ))}
+              {movingBlock && <div role="status" className="sticky top-2 z-30 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-slate-800">
+                {blockTitle(movingBlock)} → {movingIndex + 1}番目{movingIndex > 0 ? `（${blockTitle(blocks[movingIndex - 1])}の後）` : "（先頭）"}
+              </div>}
+              {(() => {
+                const row = (b: SubmitBlock, handle?: ReactNode) => <BlockRow key={b.id} block={b}
+                  index={blocks.findIndex(item => item.id === b.id)} expanded={expandedId === b.id} canWrite={canWrite}
+                  carriers={carriers} drivers={drivers} events={events} handle={handle}
+                  onToggleExpand={() => setExpandedId(x => x === b.id ? null : b.id)}
+                  onUpdate={patch => update(b.id, patch)} onRemove={() => remove(b.id)}
+                  onHandleStart={() => setDraggingId(b.id)} onHandleKey={key => {
+                    if (key === "Escape" || key === "Tab") setDraggingId(null);
+                    else if (key === " " || key === "Enter") setDraggingId(current => current === b.id ? null : b.id);
+                  }} />;
+                return canWrite ? <SortableList items={blocks} onReorder={reorder} getLabel={blockTitle} label="送信後画面の表示順"
+                  className="space-y-3" itemClassName={b => `${expandedId === b.id ? "border-slate-300" : ""} ${movingIndex >= 0 && blocks[movingIndex + 1]?.id === b.id ? "before:absolute before:-top-2 before:inset-x-0 before:h-0.5 before:bg-amber-500" : ""}`}>
+                  {(b, handle) => row(b, handle)}
+                </SortableList> : <div className="space-y-3">{blocks.map(b => <div key={b.id} className="rounded-xl border border-slate-200 bg-white">{row(b)}</div>)}</div>;
+              })()}
 
               {canWrite && (
                 <div className="rounded-lg border border-dashed border-slate-300 p-3">
@@ -406,7 +400,7 @@ export default function SubmitScreenBuilderPage() {
             {/* 右: ライブプレビュー */}
             <div className="lg:sticky lg:top-4">
               <div className="text-[11px] font-medium text-slate-500 mb-1.5">プレビュー（サンプルデータ）</div>
-              <div className="rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden">
+              <div className="rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
                 {preview.length > 0 ? (
                   <PostSubmitView data={{ blocks: preview }} onClose={() => {}} />
                 ) : (
@@ -422,248 +416,169 @@ export default function SubmitScreenBuilderPage() {
   );
 }
 
-function BlockRow({
-  block,
-  index,
-  count,
-  expanded,
-  canWrite,
-  carriers,
-  drivers,
-  events,
-  onToggleExpand,
-  onUpdate,
-  onMove,
-  onRemove,
-}: {
-  block: SubmitBlock;
-  index: number;
-  count: number;
-  expanded: boolean;
-  canWrite: boolean;
-  carriers: CarrierRow[];
-  drivers: DriverRow[];
-  events: EventRow[];
-  onToggleExpand: () => void;
-  onUpdate: (patch: Partial<SubmitBlock>) => void;
-  onMove: (dir: -1 | 1) => void;
-  onRemove: () => void;
+function BlockRow({ block, index, expanded, canWrite, carriers, drivers, events, handle, onToggleExpand, onUpdate, onRemove, onHandleStart, onHandleKey }: {
+  block: SubmitBlock; index: number; expanded: boolean; canWrite: boolean; carriers: CarrierRow[]; drivers: DriverRow[]; events: EventRow[];
+  handle?: ReactNode; onToggleExpand(): void; onUpdate(patch: Partial<SubmitBlock>): void; onRemove(): void;
+  onHandleStart(): void; onHandleKey(key: string): void;
 }) {
   const hasConfig = block.type !== "today_reward";
-  return (
-    <div className={`rounded-lg border bg-white ${block.enabled ? "border-slate-200" : "border-slate-200 opacity-60"}`}>
-      <div className="flex items-center gap-2 p-3">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={block.enabled}
-          disabled={!canWrite}
-          onClick={() => onUpdate({ enabled: !block.enabled })}
-          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${block.enabled ? "bg-emerald-600" : "bg-slate-300"}`}
-        >
-          <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${block.enabled ? "translate-x-4" : "translate-x-1"}`} />
-        </button>
-        <span className="text-sm font-medium text-slate-800 flex-1 min-w-0 truncate">{BLOCK_LABEL[block.type]}</span>
-        {canWrite && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button type="button" onClick={() => onMove(-1)} disabled={index === 0} aria-label="上へ" className="h-9 w-9 rounded-lg border border-slate-200 text-slate-500 disabled:opacity-30 hover:bg-slate-50">↑</button>
-            <button type="button" onClick={() => onMove(1)} disabled={index === count - 1} aria-label="下へ" className="h-9 w-9 rounded-lg border border-slate-200 text-slate-500 disabled:opacity-30 hover:bg-slate-50">↓</button>
-            {hasConfig && (
-              <button type="button" onClick={onToggleExpand} className="h-9 px-3 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-50">
-                {expanded ? "閉じる" : "設定"}
-              </button>
-            )}
-            <button type="button" onClick={onRemove} aria-label="削除" className="h-9 w-9 rounded-lg border border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-200">×</button>
-          </div>
-        )}
+  const configId = useId();
+  const title = blockTitle(block);
+  return <div data-block-id={block.id}>
+    <div data-block-header className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-1 gap-y-1 p-2 sm:grid-cols-[44px_minmax(0,1fr)_44px_64px_36px]">
+      <span className="flex size-11 items-center justify-center" onPointerDownCapture={handle ? onHandleStart : undefined} onKeyDownCapture={handle ? event => onHandleKey(event.key) : undefined}>{handle}</span>
+      <div className="flex min-h-11 min-w-0 flex-col justify-center px-1">
+        <h2 className={`text-balance break-words text-sm font-semibold ${block.enabled ? "text-slate-900" : "text-slate-500"}`}>{index + 1}. {title}</h2>
+        {title !== BLOCK_LABEL[block.type] && <p className="mt-0.5 text-[11px] text-slate-500">{BLOCK_LABEL[block.type]}</p>}
       </div>
-
-      {expanded && hasConfig && (
-        <div className="border-t border-slate-100 p-3">
-          <BlockConfig block={block} carriers={carriers} drivers={drivers} events={events} canWrite={canWrite} onUpdate={onUpdate} />
+      <div data-block-actions className="col-start-2 flex items-center justify-end gap-1 sm:contents">
+        <button type="button" role="switch" aria-label={`${title}を表示`} aria-checked={block.enabled} disabled={!canWrite}
+          onClick={() => onUpdate({ enabled: !block.enabled })} className="flex size-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-default">
+          <span className={`inline-flex h-5 w-9 items-center rounded-full ${block.enabled ? "bg-slate-800" : "bg-slate-300"}`}>
+            <span className={`size-4 rounded-full bg-white transition-transform ${block.enabled ? "translate-x-[18px]" : "translate-x-0.5"}`} />
+          </span>
+        </button>
+        <div className="h-11 w-16 shrink-0">
+          {hasConfig && <button type="button" onClick={onToggleExpand} aria-label={`${title}の設定`} aria-expanded={expanded} aria-controls={configId}
+            className={`flex h-11 w-16 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${expanded ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
+            設定<FontAwesomeIcon icon={faChevronDown} className={`size-2.5 transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}/>
+          </button>}
         </div>
-      )}
+        <div className="h-11 w-9 shrink-0">
+          {canWrite && <button type="button" onClick={onRemove} aria-label={`${title}を削除`} className="flex h-11 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"><FontAwesomeIcon icon={faXmark}/></button>}
+        </div>
+      </div>
     </div>
-  );
+    <SmoothCollapse id={configId} open={expanded && hasConfig}>
+      <div className="border-t border-slate-200 px-4 py-5"><BlockConfig block={block} carriers={carriers} drivers={drivers} events={events} canWrite={canWrite} onUpdate={onUpdate}/></div>
+    </SmoothCollapse>
+  </div>;
 }
 
-function BlockConfig({
-  block,
-  carriers,
-  drivers,
-  events,
-  canWrite,
-  onUpdate,
-}: {
-  block: SubmitBlock;
-  carriers: CarrierRow[];
-  drivers: DriverRow[];
-  events: EventRow[];
-  canWrite: boolean;
+const configInput = "min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-400 disabled:bg-slate-50";
+const configLabel = "mb-2 block text-xs font-semibold text-slate-700";
+
+function BlockConfig({ block, carriers, drivers, events, canWrite, onUpdate }: {
+  block: SubmitBlock; carriers: CarrierRow[]; drivers: DriverRow[]; events: EventRow[]; canWrite: boolean;
   onUpdate: (patch: Partial<SubmitBlock>) => void;
 }) {
+  const fieldId = useId();
   if (block.type === "greeting") {
-    return (
-      <div className="space-y-2">
-        <input
-          value={block.title}
-          onChange={(e) => onUpdate({ title: e.target.value })}
-          disabled={!canWrite}
-          placeholder="見出し（例：お疲れさまでした）"
-          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-400"
-        />
-        <textarea
-          value={block.message}
-          onChange={(e) => onUpdate({ message: e.target.value })}
-          disabled={!canWrite}
-          rows={2}
-          placeholder="補足メッセージ（任意）"
-          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
-        />
+    return <div className="space-y-5">
+      <div>
+        <label htmlFor={`${fieldId}-title`} className={configLabel}>見出し</label>
+        <input id={`${fieldId}-title`} value={block.title} onChange={e => onUpdate({ title: e.target.value })} disabled={!canWrite}
+          placeholder="お疲れさまでした！" className={configInput}/>
       </div>
-    );
+      <div>
+        <label htmlFor={`${fieldId}-message`} className={configLabel}>メッセージ <span className="font-normal text-slate-500">（任意）</span></label>
+        <textarea id={`${fieldId}-message`} value={block.message} onChange={e => onUpdate({ message: e.target.value })} disabled={!canWrite} rows={3} className={`${configInput} resize-y`}/>
+      </div>
+    </div>;
   }
   if (block.type === "event_points") {
-    return (
-      <div className="space-y-3">
-        <div className="flex gap-2">
-          {(["auto", "event"] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              disabled={!canWrite}
-              onClick={() => onUpdate({ source: s })}
-              className={`flex-1 py-1.5 rounded-md text-xs font-medium border ${block.source === s ? "bg-slate-800 text-white border-slate-800" : "bg-white text-slate-600 border-slate-200"}`}
-            >
-              {s === "auto" ? "開催中を自動" : "イベント指定"}
-            </button>
-          ))}
+    return <div className="space-y-5">
+      <div>
+        <h3 className={configLabel}>表示するイベント</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {(["auto", "event"] as const).map(source => <button key={source} type="button" disabled={!canWrite}
+            onClick={() => onUpdate({ source })} aria-pressed={block.source === source}
+            className={`min-h-11 rounded-lg border px-3 py-2 text-xs font-medium ${block.source === source ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
+            {source === "auto" ? "開催中を自動" : "イベント指定"}
+          </button>)}
         </div>
-        {block.source === "event" && (
-          <CustomSelect
-            value={block.eventId ?? ""}
-            onChange={(v) => onUpdate({ eventId: v || null })}
-            disabled={!canWrite}
-            clearable={false}
-            placeholder="イベントを選択…"
-            options={events.map((ev) => ({
-              value: ev.id,
-              label: `${ev.name}（${ev.status === "active" ? "開催中" : ev.status === "closed" ? "終了" : "下書き"}）`,
-            }))}
-          />
-        )}
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            checked={block.showRanking}
-            disabled={!canWrite}
-            onChange={(e) => onUpdate({ showRanking: e.target.checked })}
-            className="h-4 w-4 rounded border-slate-300"
-          />
-          チーム順位表も表示する（順位・他チーム・個人MVP）
-        </label>
+        <SmoothCollapse open={block.source === "event"}>
+          <div className="pt-3"><CustomSelect value={block.eventId ?? ""} onChange={v => onUpdate({ eventId: v || null })}
+            disabled={!canWrite} clearable={false} placeholder="イベントを選択"
+            options={events.map(ev => ({ value: ev.id, label: `${ev.name}（${ev.status === "active" ? "開催中" : ev.status === "closed" ? "終了" : "下書き"}）` }))}/></div>
+        </SmoothCollapse>
       </div>
-    );
+      <div className="border-t border-slate-200 pt-4"><CheckboxField label="チーム順位表も表示" checked={block.showRanking} disabled={!canWrite} onCheckedChange={showRanking => onUpdate({ showRanking })}/></div>
+    </div>;
   }
   if (block.type === "personal_count" || block.type === "personal_ranking") {
-    const mf = block.metricFields;
     const toggleField = (unitId: string, fieldKey: string) => {
-      const exists = mf.some((f) => f.unitId === unitId && f.fieldKey === fieldKey);
-      onUpdate({
-        metricFields: exists
-          ? mf.filter((f) => !(f.unitId === unitId && f.fieldKey === fieldKey))
-          : [...mf, { unitId, fieldKey }],
-      });
+      const exists = block.metricFields.some(f => f.unitId === unitId && f.fieldKey === fieldKey);
+      onUpdate({ metricFields: exists ? block.metricFields.filter(f => !(f.unitId === unitId && f.fieldKey === fieldKey)) : [...block.metricFields, { unitId, fieldKey }] });
     };
-    const toggleCarrier = (id: string) =>
-      onUpdate({ carrierIds: block.carrierIds.includes(id) ? block.carrierIds.filter((x) => x !== id) : [...block.carrierIds, id] });
-    const toggleDriver = (id: string) =>
-      onUpdate({ targetDriverIds: block.targetDriverIds.includes(id) ? block.targetDriverIds.filter((x) => x !== id) : [...block.targetDriverIds, id] });
-    return (
-      <div className="space-y-3">
-        <input
-          value={block.label}
-          onChange={(e) => onUpdate({ label: e.target.value })}
-          disabled={!canWrite}
-          placeholder="ラベル（例：今月の完了個数）"
-          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-400"
-        />
-        <div>
-          <div className="text-[11px] font-medium text-slate-600 mb-1">集計する報告項目（合計・今月）</div>
-          <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
-            {carriers.map((c) => (
-              <div key={c.id} className="px-2.5 py-1.5">
-                <div className="text-[11px] font-semibold text-slate-700 mb-1">{c.name}</div>
-                {c.units.map((u) => (
-                  <div key={u.id} className="mb-1 last:mb-0">
-                    <div className="text-[10px] text-slate-400">{u.name || u.code}</div>
-                    <div className="flex flex-wrap gap-1 mt-0.5">
-                      {u.fields.map((f) => {
-                        const on = mf.some((x) => fkid(x.unitId, x.fieldKey) === fkid(u.id, f.field_key));
-                        return (
-                          <button
-                            key={f.id}
-                            type="button"
-                            disabled={!canWrite}
-                            onClick={() => toggleField(u.id, f.field_key)}
-                            className={`px-2.5 py-1.5 rounded-md text-[11px] border ${on ? "bg-slate-800 text-white border-slate-800" : "bg-white text-slate-600 border-slate-200"}`}
-                          >
-                            {f.group_label ? `${f.group_label} ` : ""}
-                            {f.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div className="text-[11px] font-medium text-slate-600 mb-1">対象キャリア（未選択=全部・例: ヤマトのみ）</div>
-          <div className="flex flex-wrap gap-1.5">
-            {carriers.map((c) => {
-              const on = block.carrierIds.includes(c.id);
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  disabled={!canWrite}
-                  onClick={() => toggleCarrier(c.id)}
-                  className={`px-3 py-1.5 rounded-md text-[11px] border ${on ? "bg-slate-800 text-white border-slate-800" : "bg-white text-slate-600 border-slate-200"}`}
-                >
-                  {c.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        {block.type === "personal_ranking" && (
-          <div>
-            <div className="text-[11px] font-medium text-slate-600 mb-1">
-              対象ドライバー（{block.targetDriverIds.length === 0 ? "全員" : `${block.targetDriverIds.length}名`}）
-            </div>
-            <div className="max-h-32 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1">
-              {drivers.map((d) => {
-                const on = block.targetDriverIds.includes(d.id);
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    disabled={!canWrite}
-                    onClick={() => toggleDriver(d.id)}
-                    className={`px-2.5 py-1.5 rounded-md text-[11px] border text-left ${on ? "bg-slate-800 text-white border-slate-800" : "bg-white text-slate-600 border-slate-200"}`}
-                  >
-                    {getDisplayName(d)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+    return <div className="space-y-6">
+      <div>
+        <label htmlFor={`${fieldId}-label`} className={configLabel}>表示名</label>
+        <input id={`${fieldId}-label`} value={block.label} onChange={e => onUpdate({ label: e.target.value })} disabled={!canWrite}
+          placeholder="例：宅急便" className={configInput}/>
       </div>
-    );
+      <section aria-label="集計の設定" className="border-t border-slate-200 pt-5">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">集計</h3><span className="text-xs text-slate-500">今月の合計</span>
+        </div>
+        <fieldset className="mb-5 min-w-0">
+          <legend className={configLabel}>対象キャリア <span className="font-normal text-slate-500">（未選択はすべて）</span></legend>
+          <div className="flex flex-wrap gap-x-2 gap-y-1">
+            {carriers.map(c => <CheckboxField key={c.id} label={c.name} checked={block.carrierIds.includes(c.id)} disabled={!canWrite}
+              onCheckedChange={() => onUpdate({ carrierIds: block.carrierIds.includes(c.id) ? block.carrierIds.filter(id => id !== c.id) : [...block.carrierIds, c.id] })}/>)}
+          </div>
+        </fieldset>
+        <h4 className={configLabel}>報告項目</h4>
+        <div className="divide-y divide-slate-200">
+          {carriers.map(c => <fieldset key={c.id} className="min-w-0 py-3 first:pt-0 last:pb-0">
+            <legend className="float-left mb-2 w-full text-xs font-semibold text-slate-700">{c.name}</legend>
+            <div className="clear-both space-y-2">
+              {c.units.map(u => <div key={u.id} className="grid grid-cols-1 items-start gap-x-3 sm:grid-cols-[88px_minmax(0,1fr)]">
+                <span className="pt-3 text-xs text-slate-500">{u.name || u.code}</span>
+                <div className="flex flex-wrap gap-x-1">
+                  {u.fields.map(f => <CheckboxField key={f.id} label={`${f.group_label ? `${f.group_label} ` : ""}${f.label}`}
+                    checked={block.metricFields.some(x => fkid(x.unitId, x.fieldKey) === fkid(u.id, f.field_key))} disabled={!canWrite}
+                    onCheckedChange={() => toggleField(u.id, f.field_key)}/>)}
+                </div>
+              </div>)}
+            </div>
+          </fieldset>)}
+        </div>
+        {!carriers.length && <p className="text-sm text-slate-500">報告項目がありません</p>}
+      </section>
+      {block.type === "personal_ranking" && <DriverPicker drivers={drivers} selected={block.targetDriverIds} disabled={!canWrite}
+        onToggle={id => onUpdate({ targetDriverIds: block.targetDriverIds.includes(id) ? block.targetDriverIds.filter(x => x !== id) : [...block.targetDriverIds, id] })}
+        onAll={() => onUpdate({ targetDriverIds: [] })}/>}
+    </div>;
   }
   return null;
+}
+
+function DriverPicker({ drivers, selected, disabled, onToggle, onAll }: {
+  drivers: DriverRow[]; selected: string[]; disabled: boolean; onToggle(id: string): void; onAll(): void;
+}) {
+  const [search, setSearch] = useState("");
+  const [showEnded, setShowEnded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const pickerId = useId();
+  const options = driverChoices(drivers);
+  const selectedOptions = options.filter(d => selected.includes(d.id));
+  const visible = options.filter(d => (showEnded || d.status !== "inactive" || selected.includes(d.id)) && `${d.label} ${d.detail}`.toLowerCase().includes(search.trim().toLowerCase()));
+  return <section aria-label="対象ドライバー" className="border-t border-slate-200 pt-4">
+    <div className="flex items-center justify-between gap-3">
+      <h3 className="text-sm font-semibold text-slate-900">対象ドライバー <span className="ml-1 text-xs font-normal text-slate-500">{selected.length ? `${selected.length}人` : "全員"}</span></h3>
+      <button type="button" onClick={() => setEditing(value => !value)} aria-label="対象ドライバーを変更" aria-expanded={editing} aria-controls={pickerId}
+        className={`flex h-11 w-16 shrink-0 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${editing ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
+        変更<FontAwesomeIcon icon={faChevronDown} className={`size-2.5 transition-transform motion-reduce:transition-none ${editing ? "rotate-180" : ""}`}/>
+      </button>
+    </div>
+    {!editing && selected.length > 0 && <p className="mt-2 text-xs leading-6 text-slate-600">
+      {selectedOptions.slice(0, 3).map(d => `${d.label}（${d.detail}）`).join("、")}{selected.length > 3 ? ` ほか${selected.length - 3}人` : ""}
+    </p>}
+    <SmoothCollapse id={pickerId} open={editing}>
+      <div className="space-y-3 pt-3">
+        <input type="search" aria-label="対象ドライバーを検索" placeholder="氏名・表示名・No.で検索" value={search} onChange={event => setSearch(event.target.value)} className={configInput}/>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CheckboxField label="稼働終了も表示" checked={showEnded} onCheckedChange={setShowEnded}/>
+          <button type="button" onClick={onAll} disabled={disabled} aria-pressed={!selected.length} className="min-h-11 px-2 text-xs font-medium text-slate-700 underline underline-offset-4">全員を対象</button>
+        </div>
+        <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+          <div className="divide-y divide-slate-100">
+            {visible.map(d => <CheckboxField key={d.id} label={d.label} description={d.detail} className="px-1 py-0.5" checked={selected.includes(d.id)} disabled={disabled} onCheckedChange={() => onToggle(d.id)}/>)}
+          </div>
+          {!visible.length && <p className="p-4 text-sm text-slate-500">該当するドライバーはいません</p>}
+        </div>
+      </div>
+    </SmoothCollapse>
+  </section>;
 }

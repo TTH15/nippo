@@ -612,3 +612,7 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 ### ドライバーのコース色の背景
 
 `npm run preview:admin -- admin --port 3257` → `http://127.0.0.1:3257/preview/admin/my-shifts?scenario=course-colors&role=admin`。本番のDriverShiftCalendarに白・黒・黄・高彩度の架空コース色を渡し、日付の点を外した名称背景と文字の読みやすさを確認する。320pxの4文字・390pxの5文字、日付選択・各便の詳細と車両表示も確認。本番API・DBへの接続なし。
+
+### 送信後画面の設定
+
+`npm run preview:admin -- admin --port 3268` → `http://127.0.0.1:3268/preview/admin/submit-screen?scenario=normal&role=admin`。本番ページそのものを使い、共通SortableListのD&D、移動先、固定列のトグル・設定ボタン、集計のグループ、対象者の検索・選択を確認する。右側は共通PostSubmitView。normal / empty / large / loading / errorと3権限に対応。保存・失敗復帰は架空fixture内だけで動き、DB・本番認証へは接続しない。初期案の複製ページと比較用ルートは本番統合時に撤去した。詳細は[scripts/previews/submit-screen/README.md](../../scripts/previews/submit-screen/README.md)。
