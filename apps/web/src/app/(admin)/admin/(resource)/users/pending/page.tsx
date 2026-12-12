@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useId, type ReactNode } from "react";
 import useSWR from "swr";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faXmark, faUserPlus, faIdCard, faCopy, faLink, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faXmark, faUserPlus, faIdCard, faCopy, faLink, faWandMagicSparkles, faChevronDown } from "@fortawesome/free-solid-svg-icons";
 import { AdminLayout } from "@/lib/components/AdminLayout";
+import { SmoothCollapse } from "@/lib/components/SmoothCollapse";
 import { Skeleton } from "@/lib/components/Skeleton";
 import { ConfirmDialog } from "@/lib/components/ConfirmDialog";
 import { ErrorDialog } from "@/lib/components/ErrorDialog";
@@ -335,9 +336,10 @@ export default function PendingApprovalPage() {
     swrFetcher,
     { revalidateOnFocus: false },
   );
-  // 使用済み・失効は表示しない（成果は承認待ちリスト側に現れる。履歴は DB に永続）。
-  // 期限切れは「送ったのに使われなかった＝再発行する」の手掛かりとして残す。
-  const invites = (invitesRes?.invites ?? []).filter((i) => i.status === "active" || i.status === "expired");
+  const invites = (invitesRes?.invites ?? []).filter(i => i.status === "active");
+  const inviteHistory = (invitesRes?.invites ?? []).filter(i => i.status !== "active");
+  const [showInviteHistory, setShowInviteHistory] = useState(false);
+  const inviteHistoryId = useId();
   const [inviteName, setInviteName] = useState("");
   const [inviteCreating, setInviteCreating] = useState(false);
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
@@ -378,9 +380,9 @@ export default function PendingApprovalPage() {
   const revokeInvite = async (inv: Invite) => {
     try {
       await apiFetch(`/api/admin/invites/${inv.id}`, { method: "DELETE" });
-      // 失効した行は一覧に出ないため、キャッシュから外すだけで整合する。
+      // 失効した招待も履歴へ残し、再取得後と表示を揃える。
       await mutateInvites(
-        (prev) => ({ invites: (prev?.invites ?? []).filter((i) => i.id !== inv.id) }),
+        (prev) => ({ invites: (prev?.invites ?? []).map(i => i.id === inv.id ? { ...i, status: "revoked" as const } : i) }),
         { revalidate: false },
       );
     } catch (e) {
@@ -593,7 +595,7 @@ export default function PendingApprovalPage() {
           {/* 招待の発行は右上に小さく。主役は下の承認待ちリスト */}
           <button
             type="button"
-            onClick={() => setInviteModalOpen(true)}
+            onClick={() => { setShowInviteHistory(false); setInviteModalOpen(true); }}
             className="inline-flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
           >
             <FontAwesomeIcon icon={faLink} className="h-3 w-3" />
@@ -742,7 +744,7 @@ export default function PendingApprovalPage() {
             </div>
           )}
           {invites.length === 0 ? (
-            <p className="text-sm text-slate-400 py-3 text-center">発行済みの招待はありません</p>
+            <p className="text-sm text-slate-400 py-3 text-center">有効な招待はありません</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {invites.map((inv) => (
@@ -750,9 +752,7 @@ export default function PendingApprovalPage() {
                   <div className="min-w-0">
                     <p className="text-sm text-slate-900 truncate">{inv.name || "（メモなし）"}</p>
                     <p className="text-xs text-slate-500">
-                      {inv.status === "active"
-                        ? `有効 ・ ${new Date(inv.expiresAt).toLocaleDateString("ja-JP")} まで`
-                        : "期限切れ"}
+                      {`有効 ・ ${new Date(inv.expiresAt).toLocaleDateString("ja-JP")} まで`}
                     </p>
                   </div>
                   {inv.status === "active" && (
@@ -790,6 +790,24 @@ export default function PendingApprovalPage() {
               ))}
             </ul>
           )}
+          {inviteHistory.length > 0 && <div className="mt-3 border-t border-slate-200 pt-2">
+            <button type="button" onClick={() => setShowInviteHistory(open => !open)} aria-expanded={showInviteHistory} aria-controls={inviteHistoryId}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2 text-xs font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+              履歴（{inviteHistory.length}件）
+              <FontAwesomeIcon icon={faChevronDown} className={`size-3 transition-transform motion-reduce:transition-none ${showInviteHistory ? "rotate-180" : ""}`}/>
+            </button>
+            <SmoothCollapse id={inviteHistoryId} open={showInviteHistory}>
+              <ul aria-label="招待履歴" className="divide-y divide-slate-100">
+                {inviteHistory.map(inv => <li key={inv.id} className="flex items-start justify-between gap-3 px-2 py-3">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm text-slate-700">{inv.name || "（メモなし）"}</p>
+                    <p className="mt-1 text-xs text-slate-500">発行日 {new Date(inv.createdAt).toLocaleDateString("ja-JP")}</p>
+                  </div>
+                  <span className="shrink-0 text-xs text-slate-500">{inv.status === "expired" ? "期限切れ" : inv.status === "used" ? "使用済み" : "失効済み"}</span>
+                </li>)}
+              </ul>
+            </SmoothCollapse>
+          </div>}
         </section>
             </div>
           </div>

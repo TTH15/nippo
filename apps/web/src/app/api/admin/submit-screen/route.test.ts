@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-const m = vi.hoisted(() => ({ from: vi.fn(), permission: vi.fn(), load: vi.fn(), save: vi.fn(), queries: new Map<string, { select: ReturnType<typeof vi.fn>; eq: ReturnType<typeof vi.fn> }>() }));
+const m = vi.hoisted(() => ({ from: vi.fn(), permission: vi.fn(), load: vi.fn(), save: vi.fn(), queries: new Map<string, { select: ReturnType<typeof vi.fn>; eq: ReturnType<typeof vi.fn>; neq: ReturnType<typeof vi.fn> }>() }));
 vi.mock("@/server/auth", () => ({ requirePermission: m.permission, isAuthError: (value: unknown) => value instanceof NextResponse }));
 vi.mock("@/server/db/tenant", () => ({ resolveOrgId: async () => "own-org" }));
 vi.mock("@/server/db/client", () => ({ supabase: { from: m.from } }));
@@ -22,7 +22,7 @@ beforeEach(() => {
       { id: "first", name: "前原 翔", display_name: "前原", list_no: 5, status: "active" },
       { id: "ended", name: "前原 翔", display_name: "前原", list_no: 16, status: "inactive" },
     ] : [];
-    const q = { select: vi.fn(() => q), eq: vi.fn(() => q), order: vi.fn(() => q), in: vi.fn(() => q),
+    const q = { neq: vi.fn(() => q), select: vi.fn(() => q), eq: vi.fn(() => q), order: vi.fn(() => q), in: vi.fn(() => q),
       then: (done: (value: { data: typeof rows }) => unknown) => Promise.resolve({ data: rows }).then(done) };
     m.queries.set(table, q);
     return q;
@@ -35,6 +35,7 @@ it("自社の候補に番号と稼働状況を返し、終了した別IDも落�
   expect(m.permission).toHaveBeenCalledWith(expect.anything(), "can_view_org_settings");
   expect(m.load).toHaveBeenCalledWith(expect.anything(), "own-org");
   expect(m.queries.get("drivers")?.select).toHaveBeenCalledWith("id, name, display_name, list_no, status");
+  expect(m.queries.get("drivers")?.neq).toHaveBeenCalledWith("status", "rejected");
   expect(m.queries.get("drivers")?.eq.mock.calls).toEqual([["org_id", "own-org"], ["works_as_driver", true]]);
 });
 it("保存した順番と個別の対象ID、空配列の全員指定を維持する", async () => {

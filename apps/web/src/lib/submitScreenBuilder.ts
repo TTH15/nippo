@@ -11,7 +11,7 @@ export function blockTitle(block: SubmitBlock) {
 }
 export function driverChoices(drivers: DriverCandidate[]) {
   // 同じ名前でも別の登録を勝手に統合しない。APIから同じIDが重複した場合だけ除く。
-  return [...new Map(drivers.map(driver => [driver.id, driver])).values()].map(driver => ({
+  return [...new Map(drivers.map(driver => [driver.id, driver])).values()].filter(driver => driver.status !== "rejected").map(driver => ({
     ...driver,
     label: driver.name.trim() || getDisplayName(driver) || "名前未設定",
     detail: [getDisplayName(driver) && driver.name && !driver.name.includes(getDisplayName(driver)) ? `表示名 ${getDisplayName(driver)}` : "",

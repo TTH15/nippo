@@ -207,7 +207,7 @@ export default function SubmitScreenBuilderPage() {
   }, []);
 
   const preview = useMemo(
-    () => previewResolve(blocks, drivers),
+    () => previewResolve(blocks, driverChoices(drivers)),
     [blocks, drivers],
   );
 

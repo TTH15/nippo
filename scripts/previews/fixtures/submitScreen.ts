@@ -10,6 +10,7 @@ const drivers: DriverCandidate[] = [
   { id: "sample-e", name: "前原 翔", display_name: "前原", list_no: 5, status: "active" },
   { id: "sample-f", name: "前原 翔", display_name: "前原", list_no: 16, status: "inactive" },
   { id: "sample-g", name: "吉田 拓海", display_name: "吉田", list_no: 7, status: "active" },
+  { id: "sample-rejected", name: "前原 翔", display_name: null, list_no: null, status: "rejected" },
   { id: "sample-h", name: "渡辺 悠斗", display_name: "渡辺", list_no: 8, status: "active" },
 ];
 const rank = (id: string, label: string, unitId: string, targetDriverIds: string[]): SubmitBlock => ({
@@ -47,7 +48,7 @@ export const submitScreenFixture: PreviewFixture<ReturnType<typeof createData>> 
     empty: { label: "未設定", description: "ブロックを追加して組み立てる" },
     large: { label: "多数の候補", description: "80人の候補を検索する" } },
   createState: ({ scenario }) => createData(scenario),
-  read(state, { path }) { if (path === "/api/admin/submit-screen") return structuredClone(state); return undefined; },
+  read(state, { path }) { if (path === "/api/admin/submit-screen") return structuredClone({ ...state, drivers: state.drivers.filter(d => d.status !== "rejected") }); return undefined; },
   write(state, { path, method, body }, { role }) {
     if (path !== "/api/admin/submit-screen" || method !== "PUT") return undefined;
     if (role !== "admin") throw new Error("この操作の権限がありません。");

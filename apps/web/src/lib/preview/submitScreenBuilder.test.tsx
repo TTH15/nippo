@@ -95,3 +95,29 @@ it("保存通信中の追加編集を古い保存応答で巻き戻さない", a
   const result = store.resolve("/api/admin/submit-screen");
   expect(result.status === "ok" && (result.data as { config: { blocks: { id: string; label?: string }[] } }).config.blocks.find(b => b.id === "rank-parcel")?.label).toBe("通信中の追加編集");
 });
+
+it("却下済みが古い取得結果に残っていても候補と画面見本に出さず、保存済みの対象IDは維持する", async () => {
+  const active = { id: "active", name: "見本 申請者", display_name: null, status: "active", list_no: 4 };
+  const rejected = { ...active, id: "rejected", status: "rejected", list_no: null };
+  expect(driverChoices([active, rejected]).map(d => d.id)).toEqual(["active"]);
+  const read = m.resolve.getMockImplementation()!;
+  const cache = new WeakMap<object, unknown>();
+  m.resolve.mockImplementation((key: string) => {
+    const data = read(key);
+    if (!data) return data;
+    if (!cache.has(data)) cache.set(data, { ...data, drivers: [{ ...rejected, name: "却下の見本" }, ...data.drivers],
+      config: { ...data.config, blocks: data.config.blocks.map((block: { id: string; targetDriverIds?: string[] }) => block.id === "rank-post" ? { ...block, targetDriverIds: Array.from(new Set([...block.targetDriverIds!, "rejected"])) } : block) } });
+    return cache.get(data);
+  });
+  render(<Builder/>);
+  fireEvent.click(await screen.findByRole("button", { name: "ネコポスの設定" }));
+  fireEvent.click(screen.getByRole("button", { name: "対象ドライバーを変更" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "稼働終了も表示" }));
+  expect(screen.queryByRole("checkbox", { name: /^却下の見本/ })).not.toBeInTheDocument();
+  expect(screen.queryByText("却下の見本")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole("textbox", { name: "表示名" }), { target: { value: "確認用" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(screen.queryByText("未保存", { exact: true })).not.toBeInTheDocument());
+  const result = store.resolve("/api/admin/submit-screen");
+  expect(result.status === "ok" && (result.data as { config: { blocks: { id: string; targetDriverIds?: string[] }[] } }).config.blocks.find(b => b.id === "rank-post")?.targetDriverIds).toEqual(["sample-b", "sample-e", "sample-f", "rejected"]);
+});

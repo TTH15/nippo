@@ -8,6 +8,7 @@ type State = { drivers: Driver[]; invites: Invite[] };
 export const usersPendingFixture: PreviewFixture<State> = {
   id: "users-pending", title: "参加承認", pathname: "/admin/users/pending",
   scenarios: {
+    "expired-invites": { label: "期限切れの招待", description: "有効な招待はなく、期限切れは履歴だけに残る" },
     "kyc-loading": { label: "本人確認の読み込み中" },
     normal: { label: "通常", description: "架空の参加申請" },
     empty: { label: "申請なし", description: "申請・招待のない状態" },
@@ -16,7 +17,13 @@ export const usersPendingFixture: PreviewFixture<State> = {
   createState: ({ scenario }) => ({ drivers: scenario === "empty" ? [] : ["申請サンプル 一郎", "申請サンプル 二郎"].map((name, i) => ({
     id: `pending-${i}`, name: scenario === "long-name" ? `${name}・長い表示名の確認用` : name,
     nameKana: "シンセイサンプル", phone: null, status: "pending", created_at: null, hasLicensePhoto: scenario === "kyc-loading", hasFacePhoto: scenario === "kyc-loading",
-  })), invites: [] }),
+  })), invites: scenario === "empty" ? [] : [
+    ...(scenario === "expired-invites" ? [] : [{ id: "invite-active", name: "有効な招待見本", token: "preview-only-active", status: "active", createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString() }]),
+    ...["expired", ...(scenario === "expired-invites" ? [] : ["used", "revoked"])].map(status => ({
+      id: `invite-${status}`, name: `${status === "expired" ? "期限切れ" : status === "used" ? "使用済み" : "失効済み"}の招待見本`, token: `preview-only-${status}`, status,
+      createdAt: new Date(Date.now() - 14 * 86400_000).toISOString(), expiresAt: new Date(Date.now() - 7 * 86400_000).toISOString(),
+    })),
+  ] }),
   isPending: (_state, { path }, { scenario }) => scenario === "kyc-loading" && /\/users\/[^/]+\/kyc$/.test(path),
   read: (state, { path, params }, { scenario }) => {
     if (path === "/api/admin/users") return { drivers: params.get("stage") === "kyc" && scenario !== "kyc-loading" ? [] : state.drivers, total: state.drivers.length };
@@ -33,7 +40,7 @@ export const usersPendingFixture: PreviewFixture<State> = {
       state.invites.push(invite); return { invite };
     }
     const inviteId = path.match(/^\/api\/admin\/invites\/([^/]+)$/)?.[1];
-    if (inviteId && method === "DELETE") { state.invites = state.invites.filter(i => i.id !== inviteId); return { ok: true }; }
+    if (inviteId && method === "DELETE") { state.invites = state.invites.map(i => i.id === inviteId ? { ...i, status: "revoked" } : i); return { ok: true }; }
     return undefined;
   },
 };
