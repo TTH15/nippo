@@ -616,3 +616,7 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 ### 送信後画面の設定
 
 `npm run preview:admin -- admin --port 3268` → `http://127.0.0.1:3268/preview/admin/submit-screen?scenario=normal&role=admin`。本番ページそのものを使い、共通SortableListのD&D、移動先、固定列のトグル・設定ボタン、集計のグループ、対象者の検索・選択を確認する。右側は共通PostSubmitView。normal / empty / large / loading / errorと3権限に対応。保存・失敗復帰は架空fixture内だけで動き、DB・本番認証へは接続しない。初期案の複製ページと比較用ルートは本番統合時に撤去した。詳細は[scripts/previews/submit-screen/README.md](../../scripts/previews/submit-screen/README.md)。
+
+### 却下済み候補と過去の招待
+
+`npm run preview:admin -- admin --port 3269`。`/preview/admin/submit-screen?scenario=normal&role=admin`は同名の却下済み登録を含むfixtureから候補を絞り、稼働終了者の選択維持も確認する。`/preview/admin/users-pending?scenario=expired-invites&role=admin`は期限切れだけが残る状態で、通常表示には有効な招待だけ、履歴には過去の招待を表示。normalには有効・期限切れ・使用済み・失効済みを用意し、発行・失効・失敗復帰と各権限を操作できる。実際の2ページを再利用し、保存は架空fixtureのメモリ内のみ。DBや本番の招待には接続しない。
