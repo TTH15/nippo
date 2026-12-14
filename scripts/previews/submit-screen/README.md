@@ -7,7 +7,7 @@
 `npm run preview:admin -- admin --port 3268`
 
 - `http://127.0.0.1:3268/preview/admin/submit-screen?scenario=normal&role=admin`
-- 状態：`normal` / `empty` / `large` / `loading` / `error`。権限：`admin` / `accounting` / `viewer`。
+- 状態：`normal` / `empty` / `large` / `save-error` / `loading` / `error`。権限：`admin` / `accounting` / `viewer`。
 - AdminLayout・PostSubmitView・SortableList・SmoothCollapse・CheckboxField・CustomSelect・DatePickerを再利用する。fixture以外のDB・認証・通知には接続せず、保存はメモリ内のみ。再読込で初期化される。
 
 ## 操作と確認点
@@ -16,6 +16,7 @@
 - ランキングは設定した名称で区別し、候補は氏名・No.・稼働状況で区別する。別IDを名前だけで統合しない。終了者は通常隠すが選択済みなら残す。未選択の全員指定や集計範囲の意味は維持する。
 - 設定中の対象者一覧は「変更」で展開。検索・終了者表示・全員指定・候補選択を試せる。
 - 保存失敗時も入力を維持し、閉じて再保存できる。通信中の追加編集も保存応答で巻き戻さない。取得エラーは「再読み込み」、閲覧専用では保存・並べ替え・削除を出さない。
+- `save-error`では最初の保存だけ失敗する。対象ドライバーを追加し、保存失敗後の選択・未保存表示を確認してから再保存する。本番DBには接続しない。
 
 ## 本番化の境界
 

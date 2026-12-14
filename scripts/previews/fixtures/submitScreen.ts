@@ -25,6 +25,7 @@ function createData(scenario: string) {
     rank("rank-post", "ネコポス", "unit-post", ["sample-b", "sample-e", "sample-f"]),
   ];
   return {
+    saveAttempts: 0,
     config: { thanksTitle: "お疲れさまでした！", thanksMessage: "", rankingSource: "auto", linkedEventId: null,
       metricLabel: "完了個数", metricFields: [], targetDriverIds: [], teamRankingVisibleToDrivers: false,
       blocks: scenario === "empty" ? [] : scenario === "large" ? blocks.map(block => block.type === "personal_ranking" ? { ...block, targetDriverIds: [] } : block) : blocks,
@@ -46,12 +47,14 @@ export const submitScreenFixture: PreviewFixture<ReturnType<typeof createData>> 
   id: "submit-screen", title: "送信後画面の設定", pathname: "/admin/submit-screen",
   scenarios: { normal: { label: "通常", description: "ドラッグ並べ替え・2つのランキング・同名の候補" },
     empty: { label: "未設定", description: "ブロックを追加して組み立てる" },
-    large: { label: "多数の候補", description: "80人の候補を検索する" } },
+    large: { label: "多数の候補", description: "80人の候補を検索する" },
+    "save-error": { label: "保存失敗と再試行", description: "最初の保存だけ失敗し、編集を残して再保存する" } },
   createState: ({ scenario }) => createData(scenario),
   read(state, { path }) { if (path === "/api/admin/submit-screen") return structuredClone({ ...state, drivers: state.drivers.filter(d => d.status !== "rejected") }); return undefined; },
-  write(state, { path, method, body }, { role }) {
+  write(state, { path, method, body }, { role, scenario }) {
     if (path !== "/api/admin/submit-screen" || method !== "PUT") return undefined;
     if (role !== "admin") throw new Error("この操作の権限がありません。");
+    if (scenario === "save-error" && state.saveAttempts++ === 0) throw new Error("保存できませんでした。もう一度保存してください。");
     state.config = { ...state.config, ...body, blocks: structuredClone(body.blocks as SubmitBlock[]) };
     return { ok: true, config: state.config };
   },

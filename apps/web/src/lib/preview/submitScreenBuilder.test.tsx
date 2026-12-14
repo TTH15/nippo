@@ -76,6 +76,29 @@ it("保存失敗時に編集を残し、再保存できる", async () => {
   await waitFor(() => expect(screen.queryByText("未保存", { exact: true })).not.toBeInTheDocument());
 });
 
+it("ランキング対象の追加はDB保存失敗後も残り、再保存して取得し直せる", async () => {
+  store = createFixtureStore(submitScreenFixture, { scenario: "save-error", role: "admin" });
+  render(<Builder/>);
+  fireEvent.click(await screen.findByRole("button", { name: "宅急便の設定" }));
+  const picker = within(screen.getByRole("region", { name: "対象ドライバー" }));
+  fireEvent.click(picker.getByRole("button", { name: "対象ドライバーを変更" }));
+  fireEvent.click(picker.getByRole("checkbox", { name: /^吉田 拓海/ }));
+  const savedTargets = () => {
+    const result = store.resolve("/api/admin/submit-screen");
+    if (result.status !== "ok") throw new Error("Fixture could not be read");
+    return (result.data as { config: { blocks: { id: string; targetDriverIds?: string[] }[] } }).config.blocks.find(b => b.id === "rank-parcel")?.targetDriverIds;
+  };
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await screen.findByText("保存できませんでした。もう一度保存してください。");
+  expect(picker.getByRole("checkbox", { name: /^吉田 拓海/ })).toBeChecked();
+  expect(savedTargets()).toEqual(["sample-a", "sample-c"]);
+  expect(screen.getByText("未保存", { exact: true })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(screen.queryByText("未保存", { exact: true })).not.toBeInTheDocument());
+  expect(savedTargets()).toEqual(["sample-a", "sample-c", "sample-g"]);
+});
+
 it("保存通信中の追加編集を古い保存応答で巻き戻さない", async () => {
   let finish!: () => Promise<void>;
   m.fetch.mockImplementationOnce((key: string, init?: RequestInit) => new Promise(resolve => {

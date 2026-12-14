@@ -164,12 +164,13 @@ export async function saveSubmitScreenConfig(
   orgId: string,
   cfg: SubmitScreenConfig,
 ): Promise<void> {
-  const { data: existing } = await supabase
+  const { data: existing, error: lookupError } = await supabase
     .from("submit_screen_config")
     .select("id")
     .eq("org_id", orgId)
     .limit(1)
     .maybeSingle();
+  if (lookupError) throw lookupError;
   const row = {
     org_id: orgId,
     metric_label: cfg.metricLabel,
@@ -190,9 +191,11 @@ export async function saveSubmitScreenConfig(
     form_notice_end: cfg.formNotice.endDate,
     updated_at: new Date().toISOString(),
   };
-  if (existing?.id) {
-    await supabase.from("submit_screen_config").update(row).eq("id", existing.id).eq("org_id", orgId);
-  } else {
-    await supabase.from("submit_screen_config").insert(row); // tenant-scope-ok: row に org_id を含む
-  }
+  // 書き込みは既定で行を返さないため、成功応答だけで保存済みと判定しない。
+  // single で更新0件も検知し、画面の未保存状態を解除させない。
+  const { data: saved, error: saveError } = existing?.id
+    ? await supabase.from("submit_screen_config").update(row).eq("id", existing.id).eq("org_id", orgId).select("id").single()
+    : await supabase.from("submit_screen_config").insert(row).select("id").single(); // tenant-scope-ok: row に org_id を含む
+  if (saveError) throw saveError;
+  if (!saved?.id) throw new Error("Submit screen configuration was not saved");
 }

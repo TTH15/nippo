@@ -104,8 +104,8 @@ export async function PUT(req: NextRequest) {
   } catch (e) {
     console.error(e);
     return NextResponse.json(
-      { error: "保存に失敗しました（migration 061/067/081 未適用の可能性）" },
-      { status: 500 },
+      { error: "保存できませんでした。もう一度保存してください。" },
+      { status: 503 },
     );
   }
 

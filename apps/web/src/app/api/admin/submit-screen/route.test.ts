@@ -57,3 +57,15 @@ it("権限がない要求では候補取得・保存を行わない", async () =
   expect(m.load).not.toHaveBeenCalled();
   expect(m.save).not.toHaveBeenCalled();
 });
+
+it("DB保存失敗を成功扱いせず、内部エラーを画面へ漏らさない", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    m.save.mockRejectedValueOnce(new Error("private database error"));
+    const result = await PUT(new NextRequest("http://localhost/api/admin/submit-screen", { method: "PUT", body: "{}" }));
+    expect(result.status).toBe(503);
+    expect(await result.json()).toEqual({ error: "保存できませんでした。もう一度保存してください。" });
+  } finally {
+    log.mockRestore();
+  }
+});
