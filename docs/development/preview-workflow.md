@@ -622,3 +622,8 @@ npx tsx scripts/db/bank-cleanup-review.ts --input <同じ読取JSON> --out-dir <
 保存失敗の回帰確認は `npm run preview:admin -- admin --port 3270` → `/preview/admin/submit-screen?scenario=save-error&role=admin`。本番の設定ページと共通エラーモーダルを使い、最初の保存を失敗させ、対象者の選択保持・未保存状態・再保存を確認する。320/390/1440pxで横はみ出しなし。架空fixtureのメモリ保存のみで、本番DB・認証・通知には接続しない。
 
 `npm run preview:admin -- admin --port 3269`。`/preview/admin/submit-screen?scenario=normal&role=admin`は同名の却下済み登録を含むfixtureから候補を絞り、稼働終了者の選択維持も確認する。`/preview/admin/users-pending?scenario=expired-invites&role=admin`は期限切れだけが残る状態で、通常表示には有効な招待だけ、履歴には過去の招待を表示。normalには有効・期限切れ・使用済み・失効済みを用意し、発行・失効・失敗復帰と各権限を操作できる。実際の2ページを再利用し、保存は架空fixtureのメモリ内のみ。DBや本番の招待には接続しない。
+
+### 共有メモの独立した編集権限
+
+- `npm run preview:admin -- admin --port 3272` → `/preview/admin/shift-memos?scenario=memo-dispatch&role=admin`。本番 `shifts/page.tsx` と `PersonalShiftMemoBoard.tsx` を再利用し、架空の配車担当で共有メモの編集・自動保存・更新後の保持と、正式シフトへの反映が表示されないことを確認する。`role=viewer` では「閲覧のみ」となり編集しない。
+- `/preview/admin/roles?scenario=normal&role=admin` の配車担当で「シフト＝閲覧のみ」「共有メモの編集＝編集可能」を独立して設定する。fixtureだけを更新し、本番認証・DB・通知には接続しない。

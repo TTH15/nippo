@@ -5,10 +5,10 @@ import { sharedMemoError } from "./memoSaveErrors";
 import { apiFetch } from "@/lib/api";
 import { boardChanges, SharedBoardSession, type Board, type BoardChange } from "./sharedBoardSync";
 
-type Reply = { board: Board | null; revision: number };
+type Reply = { board: Board | null; revision: number; canEdit?: boolean };
 const PATH = "/api/admin/shifts/memo/board";
 const CONFLICT = "同じ箇所に別の変更があります。入力は残っています";
-type View = { ready: boolean; pending: boolean; saving: boolean; slow: boolean; syncing: boolean; error: string | null; conflict: boolean };
+type View = { ready: boolean; pending: boolean; saving: boolean; slow: boolean; syncing: boolean; error: string | null; conflict: boolean; canEdit: boolean };
 type Draft = { base: Board; local: Board; conflicts?: SharedBoardSession["conflicts"] };
 
 export function useSharedBoard(opts: {
@@ -22,7 +22,7 @@ export function useSharedBoard(opts: {
   const sessionRef = useRef<SharedBoardSession | null>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
   const scheduleRef = useRef<() => void>(() => {});
-  const [view, setView] = useState<View>({ ready: false, pending: false, saving: false, slow: false, syncing: false, error: null, conflict: false });
+  const [view, setView] = useState<View>({ ready: false, pending: false, saving: false, slow: false, syncing: false, error: null, conflict: false, canEdit: opts.canEdit });
   const serialized = JSON.stringify(opts.board);
 
   useEffect(() => {
@@ -38,6 +38,7 @@ export function useSharedBoard(opts: {
     let slow = false;
     let slowTimer: ReturnType<typeof setTimeout> | undefined;
     let ready = false;
+    let canEdit = optsRef.current.canEdit;
     const draftKey = `hakotora_shared_shift_memo_draft_v1:${opts.identity}`;
     let draft: Draft | null = null;
     try {
@@ -48,7 +49,7 @@ export function useSharedBoard(opts: {
     const publish = (syncing = !!refreshing) => {
       if (!active) return;
       const pending = session.pending;
-      setView({ ready, pending, saving: !!session.flight, slow, syncing, error: session.conflicts.length ? CONFLICT : error && pending ? error + "入力は残っています。" : error, conflict: !!session.conflicts.length });
+      setView({ ready, pending, saving: !!session.flight, slow, syncing, canEdit, error: session.conflicts.length ? CONFLICT : error && pending ? error + "入力は残っています。" : error, conflict: !!session.conflicts.length });
       optsRef.current.onPendingChange?.(pending);
       try {
         if (pending) sessionStorage.setItem(draftKey, JSON.stringify({ base: session.canonical, local: session.local,
@@ -61,7 +62,7 @@ export function useSharedBoard(opts: {
 
     const schedule = () => {
       clearTimeout(savingTimer);
-      if (!active || !optsRef.current.canEdit || !session.ready || session.flight || session.uncertain || session.conflicts.length || !session.changes.length) return;
+      if (!active || !canEdit || !session.ready || session.flight || session.uncertain || session.conflicts.length || !session.changes.length) return;
       savingTimer = setTimeout(() => { void save(); }, session.changes.every(change => change.field === "notes") ? 400 : 80);
     };
     const accept = (reply: Reply, acknowledged?: Board) => {
@@ -76,6 +77,8 @@ export function useSharedBoard(opts: {
         try {
           const reply = await apiFetch<Reply>(PATH);
           if (!active) return;
+          // ログイン時のキャッシュより、共有メモ取得時の最新権限を優先する。
+          if (typeof reply.canEdit === "boolean") canEdit = reply.canEdit;
           if (draft) {
             session.canonical = draft.base;
             session.local = draft.local;
@@ -106,7 +109,7 @@ export function useSharedBoard(opts: {
       return task;
     };
     const save = async () => {
-      if (!active || !optsRef.current.canEdit) return;
+      if (!active || !canEdit) return;
       const flight = session.startSave();
       if (!flight) return;
       slow = false;
@@ -146,7 +149,7 @@ export function useSharedBoard(opts: {
     };
     refreshRef.current = refresh;
     scheduleRef.current = schedule;
-    setView({ ready: false, pending: false, saving: false, slow: false, syncing: true, error: null, conflict: false });
+    setView({ ready: false, pending: false, saving: false, slow: false, syncing: true, error: null, conflict: false, canEdit });
     void refresh();
     const recover = () => { if (document.visibilityState !== "hidden") void refresh(); };
     const warn = (event: BeforeUnloadEvent) => { if (session.pending) { event.preventDefault(); event.returnValue = ""; } };

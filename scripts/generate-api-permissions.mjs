@@ -158,7 +158,13 @@ writeOrCheck(output, doc);
 writeOrCheck(catalogOutput, JSON.stringify(rows, null, 2) + "\n");
 const roleExports = {};
 const compiledRoleCatalog = ts.transpileModule(capabilitiesSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-new Function("exports", compiledRoleCatalog)(roleExports);
+const financialExports = {};
+const financialSource = fs.readFileSync(path.resolve("apps/web/src/lib/financialCapabilities.ts"), "utf8");
+new Function("exports", ts.transpileModule(financialSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(financialExports);
+new Function("exports", "require", compiledRoleCatalog)(roleExports, (name) => {
+  if (name === "@/lib/financialCapabilities") return financialExports;
+  throw new Error(`Unexpected role catalog dependency: ${name}`);
+});
 writeOrCheck(roleCatalogOutput, JSON.stringify({
   capabilities: roleExports.CAPABILITIES,
   defaultRoleCapabilities: roleExports.DEFAULT_ROLE_CAPABILITIES,

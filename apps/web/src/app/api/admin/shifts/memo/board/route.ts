@@ -1,6 +1,6 @@
 import { isMemoBackground, isMemoBackgroundKey, readBackgroundColors } from "@/lib/shiftMemo/board";
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthError, requirePermission } from "@/server/auth";
+import { hasCapabilityCached, isAuthError, requirePermission } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 import { BOARD_MAP_FIELDS, BOARD_VALUE_FIELDS, type BoardChange } from "@/lib/shiftMemo/sharedBoardSync";
@@ -17,11 +17,12 @@ export async function GET(req: NextRequest) {
     console.error("[shared shift memo] load error", error);
     return NextResponse.json({ error: "共有メモを読み込めませんでした" }, { status: 503 });
   }
-  return NextResponse.json({ board: data?.board ?? null, revision: data?.revision ?? 0, updatedAt: data?.updated_at ?? null }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
+  const canEdit = await hasCapabilityCached(user, "can_edit_shift_memos");
+  return NextResponse.json({ board: data?.board ?? null, revision: data?.revision ?? 0, updatedAt: data?.updated_at ?? null, canEdit }, { headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 }
 
 export async function PATCH(req: NextRequest) {
-  const user = await requirePermission(req, "can_manage_shifts");
+  const user = await requirePermission(req, "can_edit_shift_memos");
   if (isAuthError(user)) return user;
   const body = await req.json().catch(() => null);
   const initialBoard = body?.initialBoard;

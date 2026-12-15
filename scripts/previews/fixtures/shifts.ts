@@ -142,6 +142,7 @@ function readinessResponse(state: ShiftsFixtureState, scenario: string) {
 export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
   id: "shifts", title: "シフト・シフトメモ", pathname: "/admin/shifts",
   scenarios: {
+    "memo-dispatch": { label: "配車担当の共有メモ", description: "共有メモの編集可・正式シフトの編集不可" },
     "vehicle-timeline": { label: "時間帯別の配車", description: "シフトと車両貸出を半月表・時間帯で編集" },
     "external-vehicles": { label: "他社車両・休", description: "便別の車両と出力" },
     "day-vehicle": { label: "1日の共通車両", description: "先頭コース未設定・別コースに1台・明示した乗り替え" },
@@ -149,7 +150,12 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
     "settings-loading": { label: "設定だけ読み込み中", description: "シフト提出の設定を開く" },
     "course-add": { label: "日報の追加反映", description: "承認前後の本人シフト" },
     finalization: { label: "午前3時の確定", description: "確定したセルだけグレー" }, correction: { label: "確定と修正", description: "承認済みと過去のシフトの確定解除" }, "period-roster": { label: "過去の所属", description: "8月は終了者（担当解除済）を表示、9月開始の人は非表示" },  "memo-read": { label: "メモ画像の読み取り", description: "読み取り中・中止・未設定・休みとの重なりを確認" }, "plate-overlap": { label: "警告の重なり", description: "オイル/使用不可と日付・固定列の縦横スクロール" }, "memo-colors": { label: "メモの稼働日数・色", description: "同日の重複配置と曜日・日付の色、コンパクト出力" }, normal: { label: "通常", description: "個人・共有メモを切り替え" }, empty: { label: "未設定", description: "ドライバー・配置なし" }, "long-name": { label: "長い名前", description: "長い名前の配置" }, large: { label: "多数", description: "48人の名簿" }, transfer: { label: "メモ受け渡し", description: "自作枠・未登録の名前札・別コースへの反映" }, conflict: { label: "同時変更", description: "セル編集とメモ反映の両方で後勝ちを止める" }, "shared-live": { label: "2タブ共同", description: "別タブとの参加・更新を試す" }, "shared-missed": { label: "通知なしの2タブ", description: "通知を止めて定期取得で復旧" }, "shared-slow": { label: "遅い保存", description: "保存中の追加編集を保持" }, "shared-lost-response": { label: "保存応答の喪失", description: "保存済み正本を再取得して照合" }, "shared-peers": { label: "共同編集者", description: "共有メモの参加者表示" }, "shared-disjoint": { label: "別の箇所", description: "他の人の変更も残す" }, "shared-conflict": { label: "共有メモ競合", description: "同じ箇所の変更を検出" }, "shared-permission": { label: "共有メモの編集権限なし", description: "入力後に編集権限エラーを確認" }, "shared-save-error": { label: "共有メモ保存失敗", description: "保存失敗から再試行" }, "save-error": { label: "反映失敗", description: "最初の反映で失敗し、再確認後に成功" }, unmapped: { label: "名前の対応", description: "未登録の名前札はメモだけに残し、任意で登録ドライバーへ合わせる" }, readiness: { label: "未解決あり", description: "不足・未確認・原本不一致・期限切れの一覧" }, "readiness-light": { label: "未解決（期限内）", description: "期限切れなし・基準未設定だけの状態" }, "readiness-many": { label: "未解決が多数", description: "40件・長いコース名で高さと折り返しを見る" } },
-  createState: ({ scenario, driver }) => {
+  createState: ({ scenario, driver, role }) => {
+    if (scenario === "memo-dispatch" && role === "admin") {
+      driver.name = "サンプル配車担当";
+      driver.role = "CUSTOM_DISPATCH";
+      driver.capabilities = ["can_view_shifts", "can_dispatch", "can_edit_shift_memos", "can_view_members", "can_view_vehicles"];
+    }
     // 本番利用者の保存キーには触れない。シナリオを開くたびに架空メモを初期化する。
     if (typeof localStorage !== "undefined") {
       const key = `hakotora_personal_shift_memo_v1:${driver.id}`;
@@ -204,7 +210,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
         const live = loadLiveBoard();
         if (live) { state.sharedBoard = live.board; state.sharedRevision = live.revision; }
       }
-      return { board: state.sharedBoard, revision: state.sharedRevision };
+      return { board: state.sharedBoard, revision: state.sharedRevision, canEdit: driver.capabilities.includes("can_edit_shift_memos") };
     }
     if (path === "/api/admin/invoice-addresses") return { addresses: [] };
     if (path === "/api/admin/shifts/vehicle") return { companies: scenario === "empty" ? [] : ["サンプル物流", "見本運送"] };
@@ -278,7 +284,11 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
     const courses = scenario === "period-roster" ? state.courses.filter(c => !c.archived_at || assignedCourses.has(c.id)) : state.courses;
     return { courses, drivers, shifts, requests: ["memo-colors","memo-read","external-vehicles"].includes(scenario) ? [{ driver_id:id(6),request_date:start,slot_id:null }] : [], slots: [], vehicles: state.vehicles, vehicle_driver_links: [], vehicle_loans: [], recent_assignments: [], driver_leases: state.driverLeases };
   },
-  write(state, request, { role, scenario }) {
+  write(state, request, { role, scenario, driver }) {
+    if (scenario === "memo-dispatch" && request.path.startsWith("/api/admin/shifts")
+      && !["/api/admin/shifts/memo/board", "/api/admin/shifts/vehicle"].includes(request.path)) {
+      throw new Error("この操作の権限がありません。");
+    }
     const { path, body } = request;
     const flow = writeReportFlow(request, scenario, role); if (flow !== undefined) return flow;
     const record = (driverId: string,date: string,title: string,detail = "") => state.history.push({ id: String(state.revision++), at: new Date().toISOString(), actor: "見本管理者", driverId,date,title,detail });
@@ -354,7 +364,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
       ], warnings: ["『臨時コース』の読み込み先を確認してください"] };
     }
     if (path === "/api/admin/shifts/memo/board") {
-      if (role !== "admin") throw new Error("この操作の権限がありません。");
+      if (!driver.capabilities.includes("can_edit_shift_memos")) throw new Error("この操作の権限がありません。");
       if (["shared-live", "shared-missed"].includes(scenario)) {
         const live = loadLiveBoard();
         if (live) { state.sharedBoard = live.board; state.sharedRevision = live.revision; }

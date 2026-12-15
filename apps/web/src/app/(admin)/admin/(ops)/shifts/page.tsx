@@ -497,6 +497,7 @@ export default function ShiftsPage() {
   const workspaceView = useContext(ShiftWorkspaceContext);
   const isMobile = useMediaQuery("(max-width: 767px)");
   const [memoMode, setMemoMode] = useState<"personal" | "shared">("personal");
+  const [canEditSharedMemo, setCanEditSharedMemo] = useState(false);
   const [sharedMemoPending, setSharedMemoPending] = useState(false);
   const canLeaveSharedMemo = () => memoMode !== "shared" || !sharedMemoPending
     || window.confirm("共有メモに保存前の変更があります。破棄して切り替えますか？");
@@ -927,6 +928,7 @@ export default function ShiftsPage() {
 
   useEffect(() => {
     setCanWrite(hasCapability("can_manage_shifts"));
+    setCanEditSharedMemo(hasCapability("can_edit_shift_memos"));
     setCanDispatch(hasCapability("can_dispatch"));
     setCanManageVehicles(hasCapability("can_manage_vehicles"));
     setCanManageCourses(hasCapability("can_manage_courses"));
@@ -2560,7 +2562,7 @@ export default function ShiftsPage() {
             key={`${memoMode}:${displayDates[0] ?? ""}:${displayDates.at(-1) ?? ""}`}
             mode={memoMode}
             toolbarLeading={<><h1 className="shrink-0 text-base font-bold text-slate-900 md:text-lg">シフトメモ</h1>{periodControl}{memoModeControl}</>}
-            canEdit={memoMode === "personal" || canWrite}
+            canEdit={memoMode === "personal" || canEditSharedMemo}
             onPendingChange={setSharedMemoPending}
             dates={displayDates}
             courses={courses}

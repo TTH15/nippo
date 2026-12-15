@@ -1,8 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { CAPABILITIES, DEFAULT_ROLE_CAPABILITIES, PERMISSION_ROWS, type Capability } from "./capabilities";
+import { CAPABILITIES, DEFAULT_ROLE_CAPABILITIES, PERMISSION_ROWS, expandCapabilities, type Capability } from "./capabilities";
 
 // 認可カタログと system 既定束の不変条件。migration 092 の seed と一致していること。
 describe("capability catalog", () => {
+  it("共有メモの編集と正式シフト・配車の権限を独立して設定できる", () => {
+    const memo = expandCapabilities(["can_edit_shift_memos"]);
+    expect(memo.has("can_manage_shifts")).toBe(false);
+    expect(memo.has("can_dispatch")).toBe(false);
+    expect(expandCapabilities(["can_manage_shifts", "can_dispatch"]).has("can_edit_shift_memos")).toBe(false);
+    expect(PERMISSION_ROWS.find(row => row.key === "shift_memos")).toMatchObject({ kind: "binary", capability: "can_edit_shift_memos" });
+  });
   it("capability に重複が無い", () => {
     expect(new Set(CAPABILITIES).size).toBe(CAPABILITIES.length);
   });

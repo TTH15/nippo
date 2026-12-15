@@ -20,6 +20,7 @@
 | `can_edit_reports` | 日報の代理入力・修正 | ○ | — | — | — |
 | `can_view_shifts` | シフトの閲覧 | ○ | ○ | ○ | — |
 | `can_manage_shifts` | シフトの管理（確定・希望休） | ○ | — | — | — |
+| `can_edit_shift_memos` | 共有メモの編集 | ○ | — | — | — |
 | `can_dispatch` | 配車（車両割当） | ○ | — | — | — |
 | `can_view_rewards` | 報酬・給与の閲覧 | ○ | ○ | ○ | — |
 | `can_manage_rewards` | 報酬の管理（単価・締め） | ○ | ○ | — | — |
@@ -226,9 +227,9 @@
 | GET | `/api/admin/shifts/import/batches` | 直近の取り込みバッチ一覧（取り消し UI 用） | can_manage_shifts |
 | POST | `/api/admin/shifts/import/batches/[id]/revert` | 取り込みバッチの取り消し | can_manage_shifts |
 | GET | `/api/admin/shifts/memo` | シフト・memoの取得 | can_view_shifts |
-| PUT | `/api/admin/shifts/memo` | シフト・memoの更新 | can_manage_shifts |
+| PUT | `/api/admin/shifts/memo` | シフト・memoの更新 | can_edit_shift_memos |
 | GET | `/api/admin/shifts/memo/board` | シフト・memo・boardの取得 | can_view_shifts |
-| PATCH | `/api/admin/shifts/memo/board` | シフト・memo・boardの一部更新 | can_manage_shifts |
+| PATCH | `/api/admin/shifts/memo/board` | シフト・memo・boardの一部更新 | can_edit_shift_memos |
 | POST | `/api/admin/shifts/memo/read` | シフト・memo・readの作成・送信 | can_manage_shifts |
 | POST | `/api/admin/shifts/memo/reflect` | シフト・memo・reflectの作成・送信 | can_manage_shifts |
 | GET | `/api/admin/shifts/pending-changes` | シフト・pending changesの取得 | can_manage_shifts |

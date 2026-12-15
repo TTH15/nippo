@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-const m = vi.hoisted(() => ({ auth: vi.fn(), rpc: vi.fn(), from: vi.fn() }));
-vi.mock("@/server/auth", () => ({ requirePermission: m.auth, isAuthError: (user: unknown) => user instanceof Response }));
+const m = vi.hoisted(() => ({ auth: vi.fn(), canEdit: vi.fn(), rpc: vi.fn(), from: vi.fn() }));
+vi.mock("@/server/auth", () => ({ requirePermission: m.auth, hasCapabilityCached: m.canEdit, isAuthError: (user: unknown) => user instanceof Response }));
 vi.mock("@/server/db/tenant", () => ({ resolveOrgId: () => "org-a" }));
 vi.mock("@/server/db/client", () => ({ supabase: { rpc: m.rpc, from: m.from } }));
 import { GET, PATCH } from "./route";
@@ -10,12 +10,13 @@ const changes = [{ field: "notes", key: "lane|2026-10-11", expected: null, value
 const request = (body?: unknown) => new NextRequest("http://localhost/api/admin/shifts/memo/board?orgId=org-b", body === undefined ? undefined : { method: "PATCH", body: JSON.stringify(body) });
 beforeEach(() => {
   vi.clearAllMocks(); m.auth.mockResolvedValue({ orgId: "org-a", driverId: "actor-a" });
+  m.canEdit.mockResolvedValue(true);
   m.rpc.mockResolvedValue({ data: { saved: true, revision: 1, board: {} }, error: null });
 });
 it("PATCH uses authenticated actor and organization", async () => {
   const response = await PATCH(request({ initialBoard: null, changes, orgId: "org-b", actorId: "actor-b" }));
   expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(m.auth).toHaveBeenCalledWith(expect.anything(), "can_manage_shifts");
+  expect(m.auth).toHaveBeenCalledWith(expect.anything(), "can_edit_shift_memos");
   expect(m.rpc).toHaveBeenCalledWith("save_shared_shift_memo_board", { p_org_id: "org-a", p_actor_id: "actor-a", p_initial_board: null, p_changes: changes });
 });
 it("GET only loads authenticated organization and prevents response caching", async () => {
@@ -23,6 +24,15 @@ it("GET only loads authenticated organization and prevents response caching", as
   m.from.mockReturnValue(query); const response = await GET(request());
   expect(eq).toHaveBeenCalledWith("org_id", "org-a"); expect(m.auth).toHaveBeenCalledWith(expect.anything(), "can_view_shifts");
   expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect((await response.json()).canEdit).toBe(true);
+});
+it("閲覧者へ現在の編集不可を返し、書き込みは行わない", async () => {
+  m.canEdit.mockResolvedValue(false);
+  const query: any = { select: () => query, eq: () => query, maybeSingle: () => ({ data: { revision: 3, board: {} }, error: null }) };
+  m.from.mockReturnValue(query);
+  expect((await (await GET(request())).json()).canEdit).toBe(false);
+  expect(m.canEdit).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-a" }), "can_edit_shift_memos");
+  expect(m.rpc).not.toHaveBeenCalled();
 });
 it.each([401, 403])("denial %i never accesses DB", async status => {
   m.auth.mockResolvedValue(NextResponse.json({ error: "denied" }, { status }));
