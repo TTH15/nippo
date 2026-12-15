@@ -16,7 +16,7 @@ export type PreviewRoleDefinition = {
 };
 
 const ALL_CAPABILITIES = [
-  "can_access_records", "can_approve_members", "can_dispatch", "can_edit_reports",
+  "can_access_records", "can_approve_members", "can_dispatch", "can_edit_reports", "can_edit_shift_memos",
   "can_manage_billing", "can_manage_carriers", "can_manage_courses", "can_manage_members",
   "can_manage_org_settings", "can_manage_record_forms", "can_manage_report_kinds", "can_manage_rewards",
   "can_manage_shifts", "can_manage_submit_screen", "can_manage_vehicles", "can_send_notifications",

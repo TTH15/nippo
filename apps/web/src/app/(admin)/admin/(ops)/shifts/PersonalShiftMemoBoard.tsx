@@ -343,7 +343,7 @@ export default function PersonalShiftMemoBoard({
   storageNamespace,
   toolbarLeading,
   mode = "personal",
-  canEdit = true,
+  canEdit: initialCanEdit = true,
   onPendingChange,
   canReflect = false,
   onReflected,
@@ -680,10 +680,12 @@ export default function PersonalShiftMemoBoard({
     setDayWidth(board.widths?.day ?? 76); setLaneWidth(board.widths?.lane ?? 190); setDetailWidth(board.widths?.detail ?? 330);
   }, [normalizeBoard]);
   const shared = useSharedBoard({
-    enabled: mode === "shared", identity: [viewerId, getStoredDriver()?.companyCode, getStoredDriver()?.officeCode].filter(Boolean).join(":"), board: currentBoard() as unknown as Board, canEdit,
+    enabled: mode === "shared", identity: [viewerId, getStoredDriver()?.companyCode, getStoredDriver()?.officeCode].filter(Boolean).join(":"), board: currentBoard() as unknown as Board, canEdit: initialCanEdit,
     normalize: normalizeBoard, apply: applyBoard, onPendingChange,
     announceRevision: cursors.announceRevision, connected: cursors.connected, remoteRevision,
   });
+  const canEdit = mode === "shared" ? shared.canEdit : initialCanEdit;
+  const readOnlyMemo = mode === "shared" && !canEdit && !(canReflect && reflectOpen);
   const boardHydrated = mode === "shared" ? shared.ready : hydrated;
   const displaySaveError = mode === "shared" ? shared.error : saveError;
 
@@ -1513,11 +1515,11 @@ export default function PersonalShiftMemoBoard({
       onDropCapture={dropMemoFile}
       onFocusCapture={(event) => { if (mode === "shared" && !(event.target as Element).closest("[data-shared-cell], #shift-memo-notes")) cursors.reportCell(null); }}
       onBlurCapture={(event) => { if (mode === "shared" && !event.currentTarget.contains(event.relatedTarget as Node | null)) cursors.reportCell(null); }}
-      onClickCapture={(event) => { if (mode === "shared" && !canEdit && !(event.target as Element).closest("[data-shared-refresh]")) { event.preventDefault(); event.stopPropagation(); } }}
-      onKeyDownCapture={(event) => { if (mode === "shared" && !canEdit && (event.key === "Enter" || event.key === " ") && !(event.target as Element).closest("[data-shared-refresh]")) { event.preventDefault(); event.stopPropagation(); } }}
-      onBeforeInputCapture={(event) => { if (mode === "shared" && !canEdit) event.preventDefault(); }}
-      onDragStartCapture={(event) => { if (mode === "shared" && !canEdit) event.preventDefault(); }}
-      className={cn("space-y-2 pb-8 text-slate-900", mode === "shared" && !canEdit && "[&_button]:pointer-events-none [&_input]:pointer-events-none [&_textarea]:pointer-events-none")}>
+      onClickCapture={(event) => { if (readOnlyMemo && !(event.target as Element).closest("[data-shared-refresh]")) { event.preventDefault(); event.stopPropagation(); } }}
+      onKeyDownCapture={(event) => { if (readOnlyMemo && (event.key === "Enter" || event.key === " ") && !(event.target as Element).closest("[data-shared-refresh]")) { event.preventDefault(); event.stopPropagation(); } }}
+      onBeforeInputCapture={(event) => { if (readOnlyMemo) event.preventDefault(); }}
+      onDragStartCapture={(event) => { if (readOnlyMemo) event.preventDefault(); }}
+      className={cn("space-y-2 pb-8 text-slate-900", readOnlyMemo && "[&_button]:pointer-events-none [&_input]:pointer-events-none [&_textarea]:pointer-events-none")}>
       <p className="sr-only" aria-live="polite">{liveMessage}</p>
       {mode === "shared" && shared.conflict && <section role="region" aria-label="共有メモの変更を確認" className="break-words rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-slate-700">
         <p>別の変更と重なっています。更新しても入力は残ります。今回の変更をまとめて選んでください。</p>
@@ -1532,11 +1534,12 @@ export default function PersonalShiftMemoBoard({
       </section>}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 bg-slate-50 py-1">
         {toolbarLeading}
+        {mode === "shared" && shared.ready && !canEdit && <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500"><FontAwesomeIcon icon={faLock} className="h-3 w-3" />閲覧のみ</span>}
         {!toolbarLeading && <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
           <FontAwesomeIcon icon={faLock} className="h-3 w-3" />{mode === "shared" ? "共有メモ" : "個人メモ"}
         </span>}
         {mode === "shared" && cursors.peers.length > 0 && <span className="text-[11px] text-slate-600">参加中: {cursors.peers.map((peer) => peer.name).join("、")}</span>}
-        {canReflect && onReflected && <button type="button" disabled={!boardHydrated || exportMode} onClick={() => setReflectOpen(true)} className="min-h-11 rounded-lg bg-slate-900 px-2.5 text-[11px] font-bold text-white hover:bg-slate-700 disabled:opacity-40">シフトへ反映</button>}
+        {canReflect && onReflected && <button type="button" data-shared-refresh style={{ pointerEvents: "auto" }} disabled={!boardHydrated || exportMode} onClick={() => setReflectOpen(true)} className="min-h-11 rounded-lg bg-slate-900 px-2.5 text-[11px] font-bold text-white hover:bg-slate-700 disabled:opacity-40">シフトへ反映</button>}
         {mode === "personal" && <>
           <input ref={transferInputRef} type="file" accept=".json,application/json,.png,image/png,.pdf,application/pdf" className="sr-only" aria-label="読み込むシフトメモを選ぶ" onChange={(event) => void receiveMemoData(event.target.files?.[0])}/>
           {backupAvailable && <button type="button" onClick={() => setRestorePending(true)} className="min-h-11 px-2 text-[11px] font-semibold text-slate-600 underline underline-offset-2">読み込み前に戻す</button>}

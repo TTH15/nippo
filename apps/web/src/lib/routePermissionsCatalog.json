@@ -1035,7 +1035,7 @@
     "method": "PUT",
     "endpoint": "/api/admin/shifts/memo",
     "description": "シフト・memoの更新",
-    "guard": "can_manage_shifts"
+    "guard": "can_edit_shift_memos"
   },
   {
     "method": "GET",
@@ -1047,7 +1047,7 @@
     "method": "PATCH",
     "endpoint": "/api/admin/shifts/memo/board",
     "description": "シフト・memo・boardの一部更新",
-    "guard": "can_manage_shifts"
+    "guard": "can_edit_shift_memos"
   },
   {
     "method": "POST",

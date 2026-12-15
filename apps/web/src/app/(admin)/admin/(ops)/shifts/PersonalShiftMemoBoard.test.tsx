@@ -137,7 +137,7 @@ it.each([
 // 遅延を制御し、本体の入力・保存・pending通知まで通す。
 describe("共有メモの保存と同期", () => {
   const board = (notes: Record<string, string> = {}) => ({ version: 1, lanes: [lane], laneOrder: [lane.id], hiddenLaneIds: [], routeOrder: [], hiddenRouteIds: [], assignments: {} as Record<string, typeof people>, extraPeople: [] as string[], hiddenPeople: {} as Record<string, true>, notes, dayOverrides: {}, requiredCountOverrides: {}, widths: { day: 76, lane: 190, detail: 330 } });
-  type Reply = { board: ReturnType<typeof board>; revision: number };
+  type Reply = { board: ReturnType<typeof board>; revision: number; canEdit?: boolean };
   const deferred = <T,>() => {
     let resolve!: (value: T) => void;
     let reject!: (value: Error) => void;
@@ -174,6 +174,26 @@ describe("共有メモの保存と同期", () => {
     });
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); sessionStorage.clear(); });
+
+  it("古いログイン情報が編集不可でも、取得時の共有メモ権限で編集・保存できる", async () => {
+    canonical.canEdit = true;
+    render(<PersonalShiftMemoBoard {...props} mode="shared" canEdit={false} canReflect={false} onPendingChange={pending} />);
+    await flush();
+    edit("配車担当の共有メモ");
+    await flush(500);
+    expect(canonical.board.notes["2026-09-01"]).toBe("配車担当の共有メモ");
+    expect(screen.queryByText("閲覧のみ")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "シフトへ反映" })).not.toBeInTheDocument();
+  });
+
+  it("古いログイン情報が編集可でも、最新権限が閲覧のみなら保存しない", async () => {
+    canonical.canEdit = false;
+    await mount();
+    expect(screen.getByText("閲覧のみ")).toBeInTheDocument();
+    edit("保存されない入力");
+    await flush(500);
+    expect(patches()).toHaveLength(0);
+  });
 
   it("共有メモへのファイルD&Dは読み取りや共有保存を実行しない",async()=>{
     vi.mocked(apiUpload).mockClear(); await mount();
