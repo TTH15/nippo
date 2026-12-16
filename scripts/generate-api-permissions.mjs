@@ -29,6 +29,7 @@ const segmentLabels = {
   "spot-jobs": "スポット案件", "source-images": "原票画像", "photo-capture-tasks": "撮影項目", location: "位置情報",
   parking: "駐車", "check-in": "稼働開始", "check-out": "退勤", dashboard: "ダッシュボード", map: "地図",
   join: "参加", otp: "認証コード", line: "LINE", webhook: "Webhook", cron: "定期処理",
+  mcp: "外部連携", connections: "接続",
 };
 const special = new Map([
   ["POST /api/apply", "公開応募。入力検証・レート制限を個別確認"],
@@ -46,6 +47,9 @@ const special = new Map([
   ["GET /api/platform/orgs", "プラットフォーム運営者限定"],
   ["GET /api/work/location", "認証＋会社所属＋本人の稼働セッション"],
   ["POST /api/work/location", "認証＋会社所属＋本人の稼働セッション"],
+  ["GET /api/mcp", "外部連携専用トークン＋接続・会社・所属・現在権限"],
+  ["POST /api/mcp", "外部連携専用トークン＋接続・会社・所属・現在権限"],
+  ["DELETE /api/mcp", "外部連携専用トークン＋接続・会社・所属・現在権限"],
 ]);
 const delegated = new Map([
   ["PATCH /api/admin/driver-settings", "can_view_members＋変更項目に応じてcan_manage_membersまたはcan_manage_vehicles"],

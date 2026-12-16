@@ -6,6 +6,7 @@ import Link from "next/link";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { apiFetch, setLoginSession, getStoredDriver } from "@/lib/api";
 import { canEnterAdmin } from "@/lib/capabilities";
+import { takeConnectPath } from "@/lib/mcp/connectReturn";
 import { useIsWebAuthnHost } from "@/lib/webauthnHost";
 import { loginSceneTransition } from "@/lib/ui/motion";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -51,7 +52,7 @@ function LoginPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const canUsePasskey = useIsWebAuthnHost();
-  const next = searchParams.get("next");
+  const next = searchParams?.get("next");
   const [entry, setEntry] = useState<Entry>(next === "admin" || next === "driver" ? next : null);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [passkeyError, setPasskeyError] = useState("");
@@ -87,7 +88,7 @@ function LoginPageContent() {
         setPasskeyError("運営画面の権限がありません");
         return;
       }
-      router.push(target === "admin" ? (canEnterAdmin(getStoredDriver() ?? res.driver) ? "/admin" : "/platform") : "/submit");
+      router.push(target === "admin" ? takeConnectPath() ?? (canEnterAdmin(getStoredDriver() ?? res.driver) ? "/admin" : "/platform") : "/submit");
     } catch (err: unknown) {
       setPasskeyError(err instanceof Error && err.name === "NotAllowedError"
         ? target === "admin"

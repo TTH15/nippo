@@ -1,3 +1,6 @@
+import ExternalConnectionsPage from "@/app/(admin)/admin/(settings)/external-connections/page";
+import McpConnectPreview from "../mcp-connect";
+import { externalConnectionsFixture, mcpConnectFixture } from "./externalConnections";
 import { submitScreenFixture } from "./submitScreen";
 import SalesPage from "@/app/(admin)/admin/(analytics)/sales/page";
 import { salesFixture } from "./sales";
@@ -93,6 +96,8 @@ export type PreviewPageEntry = {
 const entry = <S,>(slug: string, fixture: PreviewFixture<S>, Page: ComponentType): PreviewPageEntry => ({ slug, fixture: fixture as PreviewFixture<any>, Page });
 
 export const PREVIEW_PAGES: PreviewPageEntry[] = [
+  entry("external-connections", externalConnectionsFixture, ExternalConnectionsPage),
+  entry("mcp-connect", mcpConnectFixture, McpConnectPreview),
   entry("submit-screen", submitScreenFixture, SubmitScreenPage),
   entry("attendance", { ...utilityLoadingFixture, id: "attendance", title: "勤怠", pathname: "/admin/attendance" }, AttendancePage),
   entry("counterparties", { ...utilityLoadingFixture, id: "counterparties", title: "取引先", pathname: "/admin/counterparties" }, CounterpartiesPage),

@@ -47,7 +47,7 @@ function LockedNavRow({ label, icon }: { label: string; icon?: IconDefinition })
 }
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const router = useRouter();
   const [driver, setDriver] = useState<StoredDriver | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(() => activeAdminNavGroup(pathname));

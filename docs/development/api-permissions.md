@@ -1,6 +1,6 @@
 # API・権限一覧
 
-この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 342 操作（239 ルート）。
+この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 348 操作（241 ルート）。
 
 - 「入口の権限・条件」はルート先頭のガードを示す。会社・所有者・対象状態・追加権限などの処理内条件も適用されるため、この列だけで実行可否は確定しない。
 - `requireAuth(req, "DRIVER")` はDRIVERロール限定ではない。認証済み本人の操作を表し、所属状態も検証する。
@@ -46,7 +46,7 @@
 
 「ドライバーとして扱う」が有効なメンバーには、ロールを問わず本人の日報提出、希望休管理、シフト・報酬閲覧、プロフィール管理の本人権限が付く。本人権限は全社の `can_*` と別に判定される。
 
-## 管理（236件）
+## 管理（239件）
 
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
@@ -159,6 +159,9 @@
 | POST | `/api/admin/map/positions` | 地図上で車両をドラッグして置いた位置を記録する（source='manual'） | can_dispatch |
 | GET | `/api/admin/map/share-session` | 地図・share sessionの取得 | cap as Parameters<typeof requirePermission>[1] |
 | GET | `/api/admin/map/vehicles` | 地図・車両の取得 | can_view_vehicles |
+| DELETE | `/api/admin/mcp/connections` | 外部連携・接続の削除 | can_view_shifts |
+| GET | `/api/admin/mcp/connections` | 外部連携・接続の取得 | can_view_shifts |
+| PUT | `/api/admin/mcp/connections` | 外部連携・接続の更新 | can_manage_org_settings |
 | GET | `/api/admin/misc-reports/oil-change` | misc reports・oil changeの取得 | can_view_vehicles |
 | POST | `/api/admin/misc-reports/oil-change/approve` | misc reports・oil changeを承認 | can_manage_vehicles |
 | POST | `/api/admin/misc-reports/oil-change/reject` | misc reports・oil changeを差戻し | can_manage_vehicles |
@@ -332,6 +335,14 @@
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
 | POST | `/api/line/webhook` | LINE・Webhookの作成・送信 | LINE署名を検証する外部Webhook |
+
+## 外部連携（3件）
+
+| Method | エンドポイント | APIの概要 | 入口の権限・条件 |
+| --- | --- | --- | --- |
+| DELETE | `/api/mcp` | 外部連携の削除 | 外部連携専用トークン＋接続・会社・所属・現在権限 |
+| GET | `/api/mcp` | 外部連携の取得 | 外部連携専用トークン＋接続・会社・所属・現在権限 |
+| POST | `/api/mcp` | 外部連携の作成・送信 | 外部連携専用トークン＋接続・会社・所属・現在権限 |
 
 ## 本人（36件）
 

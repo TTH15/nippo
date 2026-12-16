@@ -48,7 +48,7 @@ type Ink = InkOptions & { radius: number };
 
 export function ModeTransitionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const [ink, setInk] = useState<Ink | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [fading, setFading] = useState(false);
