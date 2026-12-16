@@ -1,6 +1,6 @@
 # 設計書の入口
 
-更新: 2026/09/28。設計書には採用した方針、未実装の提案、過去の検討が混在する。**現在の画面・APIの挙動はコード、DBは[スキーマ](../database-schema.md)、本番公開の境界は[公開前確認](../deployment/fleet-location-report-release-2026-09.md)を優先**する。ここで「現行」とした文書も、全機能の本番公開を意味しない。
+更新: 2026/12/16。設計書には採用した方針、未実装の提案、過去の検討が混在する。**現在の画面・APIの挙動はコード、DBは[スキーマ](../database-schema.md)、本番公開の境界は[公開前確認](../deployment/fleet-location-report-release-2026-09.md)を優先**する。ここで「現行」とした文書も、全機能の本番公開を意味しない。
 
 ## 現行フローを調べる
 
@@ -11,7 +11,7 @@
 | 稼働・撮影・駐車 | [開始・終了撮影と駐車](mobile-capture-parking-lifecycle-2026-09.md)、[公開前確認](../deployment/fleet-location-report-release-2026-09.md) | 日報先行、退勤時の点検4方向、駐車時のメーターが新しい順序 |
 | 日報画像 | [画像原本・読取](report-image-evidence-2026-09.md)、[モバイル日報](mobile-photo-report-2026-09.md) | 旧順序の節は履歴として読む |
 | 認証・配布 | [認証の適用状態](security-b1-b8-2026-09.md)、[Passkeyと配布](mobile-passkey-distribution-2026-09.md)、[初回配布手順](../deployment/mobile-internal-first-build-2026-09.md) | 署名済み配布・実機確認は別ゲート |
-| APIとハコ虎AI | [API・権限一覧](../development/api-permissions.md)、[AIの入口と権限境界](hakotora-ai-entry.md) | AI画面・MCPは構想段階 |
+| APIとハコ虎AI | [API・権限一覧](../development/api-permissions.md)、[MCP・AI業務実行基盤](hakotora-mcp-architecture-2026-12.md) | MCP-firstの設計（未実装）。[旧AI入口の判断](hakotora-ai-entry.md)は履歴 |
 
 ## 分野別の設計・進行中の案
 
@@ -47,6 +47,6 @@
 | 論点 | 現行の参照先 |
 | --- | --- |
 | GPS履歴の保存・削除期間、駐車しない場合の測位停止上限、点検写真の例外、稼働途中の撮影ルール変更 | [車両位置・日報・駐車の公開前確認](../deployment/fleet-location-report-release-2026-09.md#公開前に決めること) |
-| AIを最初に使う人、外部へ渡すデータ、書き込み時の確認、OAuth/MCPの公開範囲 | [ハコ虎AIの入口](hakotora-ai-entry.md#公開前の判断) |
+| AIを最初に使う人、外部へ渡すデータ、書き込み時の確認、OAuth/MCPの公開範囲 | [MCP設計の実装前判断](hakotora-mcp-architecture-2026-12.md#13-実装前に確定する事項) |
 | ハコ虎 Base の初回業務範囲・共有端末の利用者切替・識別子 | [ハコ虎 Base](hakotora-base-2026-09.md) |
 | プラン価格などの経営判断 | [プランと課金](plans-and-billing.md) |
