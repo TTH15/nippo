@@ -10,9 +10,9 @@ import { apiFetch } from "@/lib/api";
 import { carrierIcon } from "@/lib/carrierIcon";
 import { useApi } from "@/lib/useApi";
 import { hasCapability } from "@/lib/capabilities";
-import { FieldEditor, NameEditor, type FieldDraft } from "./CarrierEditors";
+import { CarrierEditor } from "./CarrierEditor";
 import { CourseGroupsCard } from "./CourseGroupsCard";
-import { ReportFieldsModal, type Field, type Unit } from "./ReportFieldsModal";
+import { ReportFieldsModal, type Unit } from "./ReportFieldsModal";
 import { addIcon, iconButtonClass, SettingCard } from "./SettingCard";
 
 type Carrier = { id: string; name: string; code: string | null; sort_order: number; active: boolean; units: Unit[] };
@@ -31,10 +31,8 @@ export default function CarriersPage() {
   const [opened, setOpened] = useState(false);
   const [fieldsOpen, setFieldsOpen] = useState(false);
 
-  // 編集画面。対象（carrier / unit / field）が無ければ追加。
+  // 対象の carrier が無ければ追加。
   const [carrierModal, setCarrierModal] = useState<{ carrier?: Carrier } | null>(null);
-  const [unitModal, setUnitModal] = useState<{ carrierId: string; unit?: Unit } | null>(null);
-  const [fieldModal, setFieldModal] = useState<{ unitId: string; field?: Field } | null>(null);
 
   useEffect(() => {
     setCanWrite(hasCapability("can_manage_carriers"));
@@ -94,40 +92,6 @@ export default function CarriersPage() {
       { revalidate: false },
     );
   };
-  const applyUnitPatch = (updated: Partial<Unit> & { id: string }) => {
-    void mutateCarriers(
-      (prev) =>
-        prev
-          ? {
-              carriers: prev.carriers.map((c) => ({
-                ...c,
-                units: c.units.map((u) =>
-                  u.id === updated.id ? { ...u, ...updated, fields: u.fields } : u,
-                ),
-              })),
-            }
-          : prev,
-      { revalidate: false },
-    );
-  };
-  const applyFieldPatch = (updated: Partial<Field> & { id: string }) => {
-    void mutateCarriers(
-      (prev) =>
-        prev
-          ? {
-              carriers: prev.carriers.map((c) => ({
-                ...c,
-                units: c.units.map((u) => ({
-                  ...u,
-                  fields: u.fields.map((f) => (f.id === updated.id ? { ...f, ...updated } : f)),
-                })),
-              })),
-            }
-          : prev,
-      { revalidate: false },
-    );
-  };
-
   // 失敗は投げたままにし、開いている編集画面が理由を出す。
   async function saveCarrier(name: string) {
     const carrier = carrierModal?.carrier;
@@ -141,39 +105,11 @@ export default function CarriersPage() {
     if (res?.carrier) applyCarrierPatch(res.carrier);
     else void load();
   }
-  async function saveUnit(name: string) {
-    if (!unitModal) return;
-    const { unit, carrierId } = unitModal;
-    if (!unit) {
-      await apiFetch("/api/admin/units", { method: "POST", body: JSON.stringify({ carrier_id: carrierId, name, billing_type: "PER_PIECE" }) });
-      await load();
-      return;
-    }
-    const res = await apiFetch<{ unit: Unit }>(`/api/admin/units/${unit.id}`, { method: "PATCH", body: JSON.stringify({ name, billing_type: unit.billing_type }) });
-    if (res?.unit) applyUnitPatch(res.unit);
-    else void load();
+  async function removeCarrier(id: string) {
+    await apiFetch(`/api/admin/carriers/${id}`, { method: "DELETE" });
+    await load();
+    setOpened(false);
   }
-  async function saveField(d: FieldDraft) {
-    if (!fieldModal) return;
-    const { field, unitId } = fieldModal;
-    const body = { label: d.label, input_type: d.inputType, group_label: d.groupLabel || null, is_billable: d.isBillable, required: d.required };
-    if (!field) {
-      await apiFetch("/api/admin/unit-fields", { method: "POST", body: JSON.stringify({ ...body, unit_id: unitId }) });
-      await load();
-      return;
-    }
-    const res = await apiFetch<{ field: Field }>(`/api/admin/unit-fields/${field.id}`, { method: "PATCH", body: JSON.stringify(body) });
-    if (res?.field) applyFieldPatch(res.field);
-    else void load();
-  }
-  const removal = (message: string, path: string) => ({
-    message,
-    run: async () => {
-      await apiFetch(path, { method: "DELETE" });
-      await load();
-      if (path.startsWith("/api/admin/carriers/")) setOpened(false);
-    },
-  });
 
   const open = (id: string) => { setSelectedId(id); setOpened(true); };
 
@@ -271,18 +207,8 @@ export default function CarriersPage() {
         )}
       </div>
 
-      {carrierModal && <NameEditor title={carrierModal.carrier ? "キャリアを編集" : "キャリアを追加"} label="キャリア名" placeholder="例: ヤマト"
-        initial={carrierModal.carrier?.name ?? ""} onSave={saveCarrier} onClose={() => setCarrierModal(null)}
-        remove={carrierModal.carrier && removal(`キャリア「${carrierModal.carrier.name}」を削除しますか？`, `/api/admin/carriers/${carrierModal.carrier.id}`)} />}
-      {/* 種類や項目の編集中は一覧と入れ替え、終わったら一覧へ戻る */}
-      {fieldsOpen && selected && !unitModal && !fieldModal && <ReportFieldsModal units={selected.units} editable={canWrite} onClose={() => setFieldsOpen(false)}
-        onUnit={(unit) => setUnitModal({ carrierId: selected.id, unit })} onField={(unitId, field) => setFieldModal({ unitId, field })} />}
-      {unitModal && <NameEditor title={unitModal.unit ? "荷物の種類を編集" : "荷物の種類を追加"} label="名前" placeholder="例: 宅急便"
-        initial={unitModal.unit?.name ?? ""} onSave={saveUnit} onClose={() => setUnitModal(null)}
-        remove={unitModal.unit && removal(`「${unitModal.unit.name}」を削除しますか？`, `/api/admin/units/${unitModal.unit.id}`)} />}
-      {fieldModal && <FieldEditor title={fieldModal.field ? "項目を編集" : "項目を追加"} onSave={saveField} onClose={() => setFieldModal(null)}
-        initial={fieldModal.field ? { label: fieldModal.field.label, inputType: fieldModal.field.input_type, groupLabel: fieldModal.field.group_label ?? "", isBillable: fieldModal.field.is_billable, required: fieldModal.field.required } : null}
-        remove={fieldModal.field && removal(`項目「${fieldModal.field.label}」を削除しますか？`, `/api/admin/unit-fields/${fieldModal.field.id}`)} />}
+      {carrierModal && <CarrierEditor carrier={carrierModal.carrier} onSave={saveCarrier} onRemove={removeCarrier} onClose={() => setCarrierModal(null)} />}
+      {fieldsOpen && selected && <ReportFieldsModal carrierId={selected.id} units={selected.units} editable={canWrite} onSaved={load} onClose={() => setFieldsOpen(false)} />}
     </AdminLayout>
   );
 }

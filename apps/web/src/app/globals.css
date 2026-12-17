@@ -396,3 +396,14 @@ input[type="number"] {
     transition: none;
   }
 }
+
+/* 選択欄の矢印は右枠から12px離す（AGENTS.md「UIの共通ルール」）。
+   ブラウザ標準の矢印は右枠に張り付くため、全画面で置き換える。画面側の px-* より優先させる。 */
+select:not([multiple]):not([size]):not(.appearance-none) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%2364748b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.75rem center;
+  background-repeat: no-repeat;
+  background-size: 0.625rem auto;
+  padding-right: 2rem;
+}

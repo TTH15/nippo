@@ -222,17 +222,19 @@ export const carriersFixture: PreviewFixture<State> = {
       return { ok: true };
     }
     if (path === "/api/admin/units" && method === "POST") {
-      state.carriers.find((item) => item.id === body.carrier_id)?.units.push({ id: `unit-${Date.now()}`, carrier_id: String(body.carrier_id), name: String(body.name), code: null, billing_type: String(body.billing_type), sort_order: 0, active: true, fields: [] });
-      return { ok: true };
+      const created: Carrier["units"][number] = { id: `unit-${crypto.randomUUID()}`, carrier_id: String(body.carrier_id), name: String(body.name), code: null, billing_type: String(body.billing_type), sort_order: 0, active: true, fields: [] };
+      state.carriers.find((item) => item.id === body.carrier_id)?.units.push(created);
+      return { unit: { ...created, fields: [] } };
     }
     const unit = path.startsWith("/api/admin/units/") ? units.find((item) => item.id === id) : undefined;
     if (unit && method === "PATCH") { Object.assign(unit, body); return { unit }; }
     if (unit && method === "DELETE") { for (const item of state.carriers) item.units = item.units.filter((own) => own !== unit); return { ok: true }; }
     if (path === "/api/admin/unit-fields" && method === "POST") {
-      const key = `field-${Date.now()}`;
+      const key = `field-${crypto.randomUUID()}`;
       const target = units.find((item) => item.id === body.unit_id);
-      target?.fields.push({ id: key, field_key: key, sort_order: target.fields.length, ...body } as Field);
-      return { ok: true };
+      const created = { id: key, field_key: key, sort_order: target?.fields.length ?? 0, ...body } as Field;
+      target?.fields.push(created);
+      return { field: created };
     }
     const owner = path.startsWith("/api/admin/unit-fields/") ? units.find((item) => item.fields.some((field) => field.id === id)) : undefined;
     const field = owner?.fields.find((item) => item.id === id);

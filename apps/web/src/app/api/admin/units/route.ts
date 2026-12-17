@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
 
   if (error) {
     console.error(error);
-    const msg = error.code === "23505" ? "このキャリア内に同名の unit が既に存在します" : "DB error";
+    const msg = error.code === "23505" ? "同じ名前の荷物の種類があります" : "DB error";
     return NextResponse.json({ error: msg }, { status: 400 });
   }
   return NextResponse.json({ unit: { ...data, fields: [] } });

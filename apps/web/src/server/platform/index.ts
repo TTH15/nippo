@@ -89,7 +89,7 @@ export type BootstrapOrgResult = {
 /**
  * org 発行の一括処理（§2-5 の 6-7 に相当）。
  *   organizations（status=active・join_code 採番）
- *   → system 既定ロール4種＋capability 束（migration 092 の seed と同内容。正本は DEFAULT_ROLE_CAPABILITIES）
+ *   → 固定ロール2種（管理者・ドライバー）＋capability 束（正本は DEFAULT_ROLE_CAPABILITIES）
  *   → 初代 ADMIN 用の単回招待（invites。created_by は null＝プラットフォーム発行）
  */
 export async function bootstrapOrganization(input: BootstrapOrgInput): Promise<BootstrapOrgResult> {
@@ -104,11 +104,9 @@ export async function bootstrapOrganization(input: BootstrapOrgInput): Promise<B
     .single();
   if (orgErr || !org) throw new Error(`organizations の作成に失敗: ${orgErr?.message}`);
 
-  // system ロール4種（migration 092 と同じ key/label/sort_order）
+  // 必ず置くのは管理者とドライバーだけ。経理などは会社が必要に応じて作る
   const roleDefs = [
     { key: "ADMIN", label: "管理者", sort_order: 10 },
-    { key: "ACCOUNTING", label: "経理", sort_order: 20 },
-    { key: "ADMIN_VIEWER", label: "管理者（閲覧）", sort_order: 30 },
     { key: "DRIVER", label: "ドライバー", sort_order: 40 },
   ];
   const { data: roles, error: rolesErr } = await supabase

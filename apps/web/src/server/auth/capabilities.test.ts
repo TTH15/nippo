@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CAPABILITIES, DEFAULT_ROLE_CAPABILITIES, PERMISSION_ROWS, expandCapabilities, type Capability } from "./capabilities";
+import { isFixedRole, CAPABILITIES, DEFAULT_ROLE_CAPABILITIES, PERMISSION_ROWS, expandCapabilities, type Capability } from "./capabilities";
 
 // 認可カタログと system 既定束の不変条件。migration 092 の seed と一致していること。
 describe("capability catalog", () => {
@@ -76,5 +76,13 @@ describe("capability catalog", () => {
       expect(caps.has("can_manage_org_settings")).toBe(false);
       expect(caps.has("can_manage_members")).toBe(false);
     }
+  });
+});
+
+describe("isFixedRole", () => {
+  it("消せないのは管理者とドライバーだけで、既定のまま残る経理・閲覧者は通常のロール", () => {
+    const fixed = ["ADMIN", "DRIVER", "ACCOUNTING", "ADMIN_VIEWER"].filter(key => isFixedRole({ key, is_system: true }));
+    expect(fixed).toEqual(["ADMIN", "DRIVER"]);
+    expect(isFixedRole({ key: "ADMIN", is_system: false })).toBe(false);
   });
 });

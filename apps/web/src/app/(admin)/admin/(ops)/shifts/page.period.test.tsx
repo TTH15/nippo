@@ -230,18 +230,13 @@ it("スマホの初回は選択日のみ取得し、非表示のPC表を作ら�
   expect(screen.getByRole("button", { name: "表示する日付" })).toHaveTextContent("2026/8/13");
 });
 
-it("スマホでも期間出力を開く時だけ半月分を取得し、必要な期間全体を出力へ渡す", async () => {
+it("スマホのダウンロードは選択肢を出さず、日別配車の画像を直接開く", async () => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-  m.resolve.mockClear();
   render(<ShiftsPage />);
   await screen.findByRole("button", { name: "表示する日付" });
-  fireEvent.click(screen.getByRole("button", { name: "シフトを画像保存・エクスポート" }));
-  fireEvent.click(screen.getByRole("button", { name: "シフト表の画像" }));
-  await screen.findByTestId("export-preview");
-  expect(m.exportData!.days).toHaveLength(15);
-  expect(m.exportData!.days[0].iso).toBe("2026-08-01");
-  expect(m.exportData!.rows.every(row => row.cells.length === 15)).toBe(true);
-  expect(m.resolve.mock.calls.map(([key]) => key)).toContain("/api/admin/shifts?start=2026-08-01&end=2026-08-15");
+  fireEvent.click(screen.getByRole("button", { name: "日別配車の画像" }));
+  expect(await screen.findByText("日別配車を画像にする")).toBeInTheDocument();
+  expect(screen.queryByText("シフト表の画像")).not.toBeInTheDocument();
 });
 
 it("単日の後に期間を開いてもプレビューが同じ日を二重生成せず、保存を保持する", async () => {

@@ -5,7 +5,6 @@ import ts from "typescript";
 
 const root = path.resolve("apps/web/src/app/api");
 const output = path.resolve("docs/development/api-permissions.md");
-const catalogOutput = path.resolve("apps/web/src/lib/routePermissionsCatalog.json");
 const roleCatalogOutput = path.resolve("apps/web/src/lib/roleCatalog.json");
 const capabilitiesSource = fs.readFileSync(path.resolve("apps/web/src/server/auth/capabilities.ts"), "utf8");
 const domainCapsSource = fs.readFileSync(path.resolve("apps/web/src/server/auth/domainCaps.ts"), "utf8");
@@ -159,7 +158,6 @@ const writeOrCheck = (file, content) => {
   }
 };
 writeOrCheck(output, doc);
-writeOrCheck(catalogOutput, JSON.stringify(rows, null, 2) + "\n");
 const roleExports = {};
 const compiledRoleCatalog = ts.transpileModule(capabilitiesSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const financialExports = {};

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { forecastOilChangesByVehicle, type OilForecast } from "@/lib/oil/oilForecast";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faCar,
   faCheck,
   faChevronLeft,
   faChevronRight,
@@ -12,6 +13,7 @@ import {
   faGear,
   faOilCan,
   faRotateRight,
+  faUser,
 } from "@fortawesome/free-solid-svg-icons";
 import { DayHeadcount, courseCellSurface, shiftDayTone } from "./ShiftGridPresentation";
 import { reportDateDefaultJST, todayJST } from "@/lib/date";
@@ -2510,7 +2512,7 @@ export default function ShiftsPage() {
           {/* 操作ボタン群（エクスポート／更新／設定）は右寄せにし、狭い幅では折り返す。
               シフト表の AI 取り込みはボタンではなく、画面へのファイルドロップが入口。 */}
           {workspaceView === "shift" && <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-            <ShiftExportMenu disabled={loading} onSchedule={() => setShiftExportOpen(true)} onDispatch={handleMobileDayExport} />
+            <ShiftExportMenu disabled={loading} dispatchOnly={isMobile === true} onSchedule={() => setShiftExportOpen(true)} onDispatch={handleMobileDayExport} />
             <button
               type="button"
               onClick={async () => {
@@ -3420,37 +3422,14 @@ export default function ShiftsPage() {
               </div>
             </CollapsibleSection>
 
-            <CollapsibleSection title="凡例・表の見かた">
-              <div className="flex flex-wrap gap-6 text-xs text-slate-500">
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-6 rounded border border-slate-200 bg-slate-50" />
-                  <span>コース未登録のドライバーはこの表に含まれません</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-6 rounded border border-dashed border-slate-200 bg-white" />
-                  <span>未割当のセル（＋）。タップで割当できます</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-6 rounded border border-slate-300 bg-gradient-to-br from-slate-100 to-slate-200" />
-                  <span>割当済（コース色＝そのコース。略記／正式名は編集パネルと同じ）</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-6 rounded border border-amber-400 bg-amber-50" />
-                  <span>未保存の変更</span>
-                </div>
-                <div className="flex items-center gap-1.5 basis-full md:basis-auto">
-                  <span className="text-slate-500">
-                    車両は紐づけ一覧を優先表示し、「その他の車両」からマスタ上のその他の車両も選べます。
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 basis-full">
-                  <span className="text-slate-500">
-                    コース札・車両札は別々にドラッグできます。同じ行は離した日まで、別の行はその日へコピーします。
-                    「コース軸」に切り替えると、行=コースで埋まり具合を確認できます。
-                    スマホでは1日ずつの日別ビューになります（ドラッグや軸の切替はPC向けの機能です）。
-                  </span>
-                </div>
-              </div>
+            <CollapsibleSection title="凡例">
+              <ul className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-slate-600">
+                <li className="flex items-center gap-2 whitespace-nowrap"><FontAwesomeIcon icon={faUser} className="size-3 text-slate-500" aria-hidden="true" />稼働する人数</li>
+                <li className="flex items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1 font-medium text-emerald-600"><FontAwesomeIcon icon={faCar} className="size-3" aria-hidden="true" />+1</span>余っている車</li>
+                <li className="flex items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1 font-medium text-red-600"><FontAwesomeIcon icon={faCar} className="size-3" aria-hidden="true" />−1</span>足りない車</li>
+                <li className="flex items-center gap-2 whitespace-nowrap"><span className="h-4 w-7 rounded bg-slate-900 ring-2 ring-red-500 ring-offset-1" aria-hidden="true" />同じ車を2人以上が使用</li>
+                <li className="flex items-center gap-2 whitespace-nowrap"><span className="rounded border border-dashed border-amber-500 px-1 text-[10px] font-semibold text-amber-700">オイル見込み</span>交換の距離に届く日</li>
+              </ul>
             </CollapsibleSection>
           </div>
         )}

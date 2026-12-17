@@ -354,3 +354,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, Capability[]> = {
   ],
   DRIVER: [],
 };
+
+/** 会社に必ず置き、削除できないロール。経理・閲覧者など他のロールは、DBで is_system でも通常のロールとして扱う。 */
+export const isFixedRole = (role: { key: string; is_system: boolean | null }): boolean =>
+  role.is_system === true && (role.key === "ADMIN" || role.key === "DRIVER");

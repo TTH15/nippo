@@ -244,7 +244,7 @@
     {
       "kind": "binary",
       "key": "manage_carriers",
-      "label": "キャリア／フォーム設計の編集",
+      "label": "キャリア設定の編集",
       "description": "キャリアと日報フォーム（報告項目）の設計を変更できます。",
       "capability": "can_manage_carriers",
       "onLabel": "編集可能"

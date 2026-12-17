@@ -188,17 +188,7 @@ export default function ShiftStaffingSettingsModal({
                               [key]: raw === "" ? undefined : raw === "closed" ? "closed" : Number(raw),
                             }));
                           }}
-                          // ネイティブの矢印は文字の領域に重なって描かれ、padding では避けられない。
-                          // appearance-none にして矢印を背景で置き、文字の幅を確実に残す
-                          style={{
-                            backgroundImage:
-                              "url(\"data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath fill='%2394a3b8' d='M0 0h10L5 6z'/%3E%3C/svg%3E\")",
-                            backgroundRepeat: "no-repeat",
-                            backgroundPosition: "right 3px center",
-                            backgroundSize: "8px 5px",
-                          }}
-                          // 文字の幅ぎりぎりだと、フォント設定や他ブラウザで「未設定」が欠ける。左右の余白を詰めて余裕を作る
-                          className={cn("min-h-11 w-full appearance-none rounded border pl-0.5 pr-3 text-center text-[11px] tabular-nums", tone)}
+                          className={cn("min-h-11 w-full rounded border pl-1.5 !pr-[26px] text-[11px] tabular-nums", tone)}
                         >
                           <option value="">未設定</option>
                           <option value="closed">休み</option>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, isAuthError } from "@/server/auth";
 import { CAPABILITIES, PERMISSION_ROWS, type Capability } from "@/server/auth";
+import { isFixedRole } from "@/server/auth/capabilities";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 
@@ -71,7 +72,7 @@ export async function GET(req: NextRequest) {
       id: r.id,
       key: r.key,
       label: r.label,
-      isSystem: r.is_system,
+      isSystem: isFixedRole(r),
       sortOrder: r.sort_order,
       worksAsDriver: r.works_as_driver,
       capabilities: byRole.get(r.id) ?? [],
