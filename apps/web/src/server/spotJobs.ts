@@ -1,5 +1,6 @@
 // 単発案件（spot_jobs）の共有バリデーション・シリアライズ。
 // 設計: docs/design/work-model.md §3。金額は参考値のみ（確定・締めには乗せない）。
+import { fetchAllRows } from "@/server/aggregation/pagination";
 import { supabase } from "@/server/db/client";
 
 export const SPOT_JOB_STATUSES = ["planned", "done", "cancelled"] as const;
@@ -32,6 +33,7 @@ type MemberRow = {
   driver_id: string | null;
   display_name: string | null;
   pay_amount: number | null;
+  vehicle_id?: string | null;
 };
 
 /** PG の time は "HH:MM:SS" で返る。UI（TimePicker）は "HH:MM"。 */
@@ -57,6 +59,7 @@ export function serializeSpotJob(row: SpotJobRow, members: MemberRow[], access: 
       driverId: m.driver_id,
       displayName: m.display_name,
       payAmount: access.sales && access.profit ? m.pay_amount : null,
+      vehicleId: m.vehicle_id ?? null,
     })),
   };
 }
@@ -135,7 +138,7 @@ export async function loadMembers(jobIds: string[]): Promise<Map<string, MemberR
   if (jobIds.length === 0) return map;
   const { data, error } = await supabase
     .from("spot_job_members")
-    .select("id, job_id, driver_id, display_name, pay_amount")
+    .select("id, job_id, driver_id, display_name, pay_amount, vehicle_id")
     .in("job_id", jobIds)
     .order("created_at", { ascending: true });
   if (error) throw error;
@@ -159,4 +162,30 @@ export async function fetchSpotJob(orgId: string, jobId: string, access: { sales
   if (!data) return null;
   const members = await loadMembers([data.id]);
   return serializeSpotJob(data, members.get(data.id) ?? [], access);
+}
+
+export type SpotVehicleUse = { id: string; jobId: string; date: string; vehicleId: string; driverId: string | null; name: string };
+
+/** 単発案件で使う車（中止した案件を除く）。end を省くと start 以降すべて。 */
+export async function loadSpotVehicleUse(orgId: string | null, range: { start: string; end?: string | null; vehicleId?: string }): Promise<SpotVehicleUse[]> {
+  if (!orgId) return [];
+  type Name = { name: string; display_name: string | null };
+  type Job = { job_date: string };
+  type Row = { id: string; job_id: string; driver_id: string | null; vehicle_id: string; display_name: string | null; drivers: Name | Name[] | null; spot_jobs: Job | Job[] };
+  const rows = await fetchAllRows<Row>((from, to) => {
+    let query = supabase.from("spot_job_members")
+      // tenant-scope-ok: 次の spot_jobs.org_id で自社の案件に限定
+      .select("id, job_id, driver_id, vehicle_id, display_name, drivers(name, display_name), spot_jobs!inner(org_id, job_date, status)")
+      .eq("spot_jobs.org_id", orgId).neq("spot_jobs.status", "cancelled").gte("spot_jobs.job_date", range.start)
+      .not("vehicle_id", "is", null);
+    if (range.end) query = query.lte("spot_jobs.job_date", range.end);
+    if (range.vehicleId) query = query.eq("vehicle_id", range.vehicleId);
+    return query.order("id").range(from, to);
+  });
+  const one = <T,>(value: T | T[]): T => Array.isArray(value) ? value[0] : value;
+  return rows.map(row => {
+    const driver = row.drivers ? one(row.drivers) : null;
+    return { id: row.id, jobId: row.job_id, date: one(row.spot_jobs).job_date, vehicleId: row.vehicle_id, driverId: row.driver_id,
+      name: driver?.display_name?.trim() || driver?.name || row.display_name || "担当なし" };
+  });
 }

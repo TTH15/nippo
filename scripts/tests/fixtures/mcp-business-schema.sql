@@ -24,6 +24,8 @@ CREATE TABLE vehicle_loans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), vehicl
 CREATE TABLE shifts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), shift_date date, course_id uuid REFERENCES courses(id), cycle_no integer DEFAULT 0, slot integer DEFAULT 1,
   driver_id uuid REFERENCES drivers(id), vehicle_id uuid REFERENCES vehicles(id), uses_external_vehicle boolean DEFAULT false,
   meeting_place text, meeting_time text, arrival_time text, end_time text, updated_at timestamptz DEFAULT now(), UNIQUE(shift_date, course_id, cycle_no, slot));
+CREATE TABLE spot_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid REFERENCES organizations(id), title text, job_date date, status text NOT NULL DEFAULT 'planned');
+CREATE TABLE spot_job_members(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), job_id uuid REFERENCES spot_jobs(id) ON DELETE CASCADE, driver_id uuid REFERENCES drivers(id), display_name text, vehicle_id uuid REFERENCES vehicles(id));
 CREATE TABLE shift_change_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, actor_driver_id uuid, action text NOT NULL, shift_date date, course_id uuid,
   cycle_no integer NOT NULL DEFAULT 0, slot integer, before jsonb, after jsonb, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE daily_reports_v2(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, carrier_id uuid, driver_id uuid, report_date date, course_id uuid, cycle_no integer DEFAULT 0, rejected_at timestamptz);

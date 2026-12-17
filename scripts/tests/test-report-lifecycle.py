@@ -55,6 +55,7 @@ try:
     sql('TRUNCATE organizations,drivers,courses,shifts,daily_reports_v2,report_entries CASCADE')
     sql((ROOT/'scripts/tests/fixtures/spot-job-schema.sql').read_text())
     sql((ROOT/'supabase/migrations/20261116180325_spot_job_financial_permissions.sql').read_text())
+    sql((ROOT/'supabase/migrations/20261218090000_spot_job_vehicles.sql').read_text())
     print('PASS: production columns, constraints, field guards, restoration and new migrations')
     org, other_org, driver, admin, peer, course, other_course, unit, vehicle, identity=[uid(n) for n in range(1,11)]
     sql(f"""INSERT INTO organizations(id,name,code) VALUES('{org}','架空運輸','fictional'),('{other_org}','別会社','other');
@@ -269,6 +270,25 @@ try:
     denied(f"SELECT save_spot_job('{org}','{admin}','{job}',{js(dict(title='失敗で戻る'))},{js([dict(id=uid(999),driver_id=driver,display_name=None)])},false,{quote(version)})",'変更')
     expect(f"SELECT title FROM spot_jobs WHERE id='{job}'",'応援修正')
     print('PASS: spot-job hidden amounts preserved, participant addition, stale version, tenant/money denial, atomic rollback')
+    # 単発案件の車両: 参加者ごとに保存し、他社の車と使えない日を拒否する。
+    def save_vehicle(vid, patch=None, finance=True, omit=False):
+        rows=[dict(id=mid,driver_id=driver,display_name=None,**({} if omit else dict(vehicle_id=vid)))]
+        version=sql(f"SELECT updated_at FROM spot_jobs WHERE id='{job}'")
+        return f"SET ROLE service_role; SELECT save_spot_job('{org}','{admin}','{job}',{js(patch or {})},{js(rows)},{str(finance).lower()},{quote(version)})"
+    stored=f"SELECT coalesce(vehicle_id::text,'-') FROM spot_job_members WHERE id='{mid}'"
+    sql(save_vehicle(vehicle,finance=False)); expect(stored,vehicle)
+    sql(save_vehicle(None,omit=True)); expect(stored,vehicle)
+    denied(save_vehicle(foreign_vehicle),'車両')
+    sql(save_vehicle(None)); expect(stored,'-')
+    sql(f"INSERT INTO vehicle_loans(vehicle_id,borrower_org_id,loan_date) VALUES('{vehicle}','{org}','{today}')")
+    denied(save_vehicle(vehicle),'使えません')
+    yesterday=sql(f"SELECT '{today}'::date-1"); tomorrow=sql(f"SELECT '{today}'::date+1")
+    sql(save_vehicle(vehicle,dict(job_date=tomorrow))); expect(stored,vehicle)
+    denied(save_vehicle(vehicle,dict(job_date=today)),'使えません')
+    expect(f"SELECT job_date FROM spot_jobs WHERE id='{job}'",tomorrow)
+    sql(f"UPDATE vehicle_loans SET loan_date='{yesterday}' WHERE vehicle_id='{vehicle}'")
+    sql(save_vehicle(vehicle,dict(job_date=yesterday))); expect(stored,vehicle)
+    print('PASS: spot-job vehicles saved per member, old clients preserved, foreign/unavailable denied, past records allowed')
 
 finally:
     subprocess.run(['docker','rm','-f',container],capture_output=True)

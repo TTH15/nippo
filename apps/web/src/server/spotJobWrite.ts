@@ -40,9 +40,12 @@ export async function saveSpotJob(org: string, actor: string, id: string | null,
     const normalized = parseMembers([input]);
     if (!normalized.ok) return [];
     return normalized.members.map(m => ({ driver_id: m.driver_id, display_name: m.display_name,
-      ...(input?.id ? { id: input.id } : {}), ...(finance ? { pay_amount: m.pay_amount } : {}) }));
+      ...(input?.id ? { id: input.id } : {}), ...(Object.hasOwn(input, "vehicleId") ? { vehicle_id: input.vehicleId || null } : {}), ...(finance ? { pay_amount: m.pay_amount } : {}) }));
   });
   if (members?.some((m: any) => (m.id && !isUuid(m.id)) || (m.driver_id && !isUuid(m.driver_id)))) return NextResponse.json({ error: "参加者を確認してください" }, { status: 400 });
+  if (members?.some((m: any) => m.vehicle_id && !isUuid(m.vehicle_id))) return NextResponse.json({ error: "車両を確認してください" }, { status: 400 });
+  // 人のいない行は保存対象から外れるため、車両だけが入った行は黙って捨てずに知らせる
+  if (Array.isArray(body.members) && body.members.some((m: any) => m?.vehicleId && !m.driverId && !(typeof m.displayName === "string" && m.displayName.trim()))) return NextResponse.json({ error: "車両を使う人を選んでください" }, { status: 400 });
   const { data, error } = await supabase.rpc("save_spot_job", { p_org: org, p_actor: actor, p_id: id, p_patch: patch, p_members: members, p_finance: finance, p_expected: body.expectedVersion ?? null });
   if (error?.code === "42501") return NextResponse.json({ error: "権限がありません" }, { status: 403 });
   if (error) return reportLifecycleError(error, "案件を保存できませんでした。入力を残して再試行してください");
