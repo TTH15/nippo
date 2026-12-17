@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, isAuthError } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
+import { fetchAllRows } from "@/server/aggregation/pagination";
 import {
   DATE_RE,
   SPOT_JOB_COLUMNS,
@@ -70,6 +71,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "DB error" }, { status: 500 });
   }
 
+  let vehicles: Record<string, unknown>[];
+  try {
+    vehicles = await fetchAllRows<Record<string, unknown>>((from, to) => supabase.from("vehicles")
+      .select("id, number_prefix, number_class, number_hiragana, number_numeric, plate_color, manufacturer, brand, is_disposed, is_unavailable, unavailable_reason")
+      .eq("owner_org_id", orgId).order("id").range(from, to));
+  } catch (e) {
+    console.error("[spot-jobs] vehicles error", e);
+    return NextResponse.json({ error: "DB error" }, { status: 500 });
+  }
+
   let membersByJob: Awaited<ReturnType<typeof loadMembers>>;
   try {
     membersByJob = await loadMembers((jobs ?? []).map((j) => j.id));
@@ -88,6 +99,7 @@ export async function GET(req: NextRequest) {
       name: d.display_name || d.name,
       isGuest: d.member_kind === "guest",
     })),
+    vehicles,
   });
 }
 

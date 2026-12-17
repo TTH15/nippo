@@ -3,6 +3,7 @@
 import { LOAN_REASON, loanReason } from "@/lib/vehicleUnavailability";
 import { fetchAllRows, IN_CLAUSE_BATCH_SIZE } from "@/server/aggregation/pagination";
 import { supabase } from "@/server/db/client";
+import { loadSpotVehicleUse } from "@/server/spotJobs";
 import { isMemberInPeriod, type DriverMembershipPeriod } from "@/lib/drivers/activePeriod";
 import { todayJST } from "@/lib/date";
 import { datesBetween, framesOf, loadReadiness, loadReadinessSettings } from "@/server/shifts/readinessData";
@@ -171,14 +172,16 @@ export async function getVehicleAvailability(actor: ActorContext, input: { date:
   assertPeriod(input.date, input.date);
   const [courses, allVehicles] = await Promise.all([loadCourses(actor.orgId), loadVehicles(actor.orgId)]);
   const vehicles = allVehicles.filter(vehicle => !vehicle.is_disposed);
-  const [assignments, loans] = await Promise.all([
+  const [assignments, spotUse, loans] = await Promise.all([
     loadAssignments(courses.map(course => course.id), input.date, input.date),
+    loadSpotVehicleUse(actor.orgId, { start: input.date, end: input.date }),
     byIds<{ vehicle_id: string; note: string | null }>(vehicles.map(vehicle => vehicle.id), (slice, from, to) => supabase.from("vehicle_loans")
       // tenant-scope-ok: slice は自社の vehicles（owner_org_id）から作った集合
       .select("id, vehicle_id, note").in("vehicle_id", slice).eq("loan_date", input.date).order("id").range(from, to)),
   ]);
   const loaned = new Set(loans.filter(loan => loanReason(loan.note) === LOAN_REASON).map(loan => loan.vehicle_id));
   const stopped = new Set(loans.filter(loan => loanReason(loan.note) !== LOAN_REASON).map(loan => loan.vehicle_id));
+  const usedInSpotJobs = new Set(spotUse.map(use => use.vehicleId));
   const courseNames = new Map(courses.map(course => [course.id, course.name ?? ""]));
   const showShifts = actor.scopes.has("shifts:read");
   return {
@@ -187,7 +190,7 @@ export async function getVehicleAvailability(actor: ActorContext, input: { date:
       const assigned = assignments.filter(row => row.vehicle_id === vehicle.id && !row.uses_external_vehicle);
       return {
         id: vehicle.id, plate: plateOf(vehicle), model: modelOf(vehicle),
-        status: vehicle.is_unavailable || stopped.has(vehicle.id) ? "unavailable" : loaned.has(vehicle.id) ? "loaned" : assigned.length ? "assigned" : "available",
+        status: vehicle.is_unavailable || stopped.has(vehicle.id) ? "unavailable" : loaned.has(vehicle.id) ? "loaned" : assigned.length || usedInSpotJobs.has(vehicle.id) ? "assigned" : "available",
         // 同じ日の別の便で同じ車を使うことはある。割当済み＝使えない、とは限らない。
         assignments: showShifts ? assigned.map(row => ({ courseId: row.course_id, courseName: courseNames.get(row.course_id) ?? "", cycleNo: row.cycle_no ?? 0, slot: row.slot ?? 1 })) : undefined,
       };
@@ -242,11 +245,13 @@ export async function loadAssignmentWarnings(actor: ActorContext, saved: SavedAs
   const [courses, drivers] = await Promise.all([loadCourses(actor.orgId), loadDrivers(actor.orgId)]);
   const driverById = new Map(drivers.map(driver => [driver.id, driver]));
   const driverIds = [...new Set(assigned.map(item => text(item.after.driverId)!))].filter(id => driverById.has(id));
-  const [assignments, requests] = await Promise.all([
+  const sortedDates = [...dates].sort();
+  const [assignments, spotUse, requests] = await Promise.all([
     byIds<AssignmentRow>(courses.map(course => course.id), (slice, from, to) => supabase
       // tenant-scope-ok: slice は自社の courses（org_id）から作った集合
       .from("shifts").select("id, shift_date, course_id, cycle_no, slot, driver_id, vehicle_id, uses_external_vehicle")
       .in("course_id", slice).in("shift_date", dates).order("id").range(from, to)),
+    dispatched.length ? loadSpotVehicleUse(actor.orgId, { start: sortedDates[0], end: sortedDates[sortedDates.length - 1] }) : [],
     byIds<{ driver_id: string; request_date: string; slot_id: string | null; shift_request_slots: { name: string } | { name: string }[] | null }>(driverIds, (slice, from, to) => supabase
       // tenant-scope-ok: slice は自社の drivers（org_id）に含まれるものだけ
       .from("shift_requests").select("id, driver_id, request_date, slot_id, shift_request_slots(name)").in("driver_id", slice)
@@ -271,7 +276,10 @@ export async function loadAssignmentWarnings(actor: ActorContext, saved: SavedAs
   }
   for (const item of dispatched) {
     const vehicleId = text(item.after.vehicleId)!;
-    if (assignments.some(row => row.shift_date === item.date && row.vehicle_id === vehicleId && !same(row, item))) {
+    // 同じ人が単発案件でも同じ車に乗る日は、重なりとして知らせない
+    const driverId = assignments.find(row => row.shift_date === item.date && same(row, item))?.driver_id;
+    if (assignments.some(row => row.shift_date === item.date && row.vehicle_id === vehicleId && !same(row, item))
+      || spotUse.some(use => use.date === item.date && use.vehicleId === vehicleId && (!use.driverId || use.driverId !== driverId))) {
       warnings.push({ kind: "vehicle_shared", date: item.date, courseId: item.courseId, cycleNo: item.cycleNo, slot: item.slot, vehicleId });
     }
   }

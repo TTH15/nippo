@@ -5,6 +5,7 @@ import { fetchAllRows, IN_CLAUSE_BATCH_SIZE } from "@/server/aggregation/paginat
 import { supabase } from "@/server/db/client";
 import { adminMutationError, belongsToOrg, isDateOnly, isUuid } from "@/server/db/adminResourceScope";
 import { logShiftChange } from "@/server/shiftLog";
+import { loadSpotVehicleUse } from "@/server/spotJobs";
 import { todayJST } from "@/lib/date";
 import { daysBetween, nextDay, PERIOD_MAX_DAYS, REASON_MAX_LENGTH, unavailablePeriods } from "@/lib/vehicleUnavailability";
 
@@ -81,19 +82,29 @@ export async function POST(req: NextRequest) {
           .eq("courses.org_id", user.orgId).eq("vehicle_id", vehicleId).gte("shift_date", days[0] ?? today);
         return (period.end ? query.lte("shift_date", period.end) : query).order("shift_date").order("id").range(from, to);
       });
-      if (assigned.length > 0) {
-        const canDispatch = await hasCapabilityCached(user, "can_dispatch");
+      const spotUse = await loadSpotVehicleUse(user.orgId, { start: days[0] ?? today, end: period.end, vehicleId });
+      if (assigned.length > 0 || spotUse.length > 0) {
+        const canDispatch = (!assigned.length || await hasCapabilityCached(user, "can_dispatch"))
+          && (!spotUse.length || await hasCapabilityCached(user, "can_manage_shifts"));
         if (body?.detach !== true || !canDispatch) {
-          return NextResponse.json({ ok: false, canDetach: canDispatch, conflicts: assigned.map(row => ({
+          return NextResponse.json({ ok: false, canDetach: canDispatch, conflicts: [...assigned.map(row => ({
             date: row.shift_date, driverName: (Array.isArray(row.drivers) ? row.drivers[0] : row.drivers)?.name ?? "担当なし",
-          })) });
+          })), ...spotUse.map(use => ({ date: use.date, driverName: use.name }))].sort((a, b) => a.date.localeCompare(b.date)) });
         }
         // 1回の更新でまとめて外す。確定済みの日が混ざっていればDBが全体を断り、期間も保存しない。
-        const { error } = await supabase
-          // tenant-scope-ok: id は直上で自社コースのシフトに限って集めたもの
-          .from("shifts").update({ vehicle_id: null, updated_at: new Date().toISOString() })
-          .in("id", assigned.map(row => row.id)).eq("vehicle_id", vehicleId);
-        if (error) throw error;
+        if (assigned.length) {
+          const { error } = await supabase
+            // tenant-scope-ok: id は直上で自社コースのシフトに限って集めたもの
+            .from("shifts").update({ vehicle_id: null, updated_at: new Date().toISOString() })
+            .in("id", assigned.map(row => row.id)).eq("vehicle_id", vehicleId);
+          if (error) throw error;
+        }
+        if (spotUse.length) {
+          const { error } = await supabase
+            // tenant-scope-ok: id は直上で自社の単発案件に限って集めたもの
+            .from("spot_job_members").update({ vehicle_id: null }).in("id", spotUse.map(use => use.id)).eq("vehicle_id", vehicleId);
+          if (error) throw error;
+        }
         for (const row of assigned) void logShiftChange({ orgId: user.orgId, actorDriverId: user.driverId, action: "assign_vehicle",
           shiftDate: row.shift_date, courseId: row.course_id, cycleNo: row.cycle_no, slot: row.slot, before: { vehicleId }, after: { vehicleId: null, reason } });
       }
