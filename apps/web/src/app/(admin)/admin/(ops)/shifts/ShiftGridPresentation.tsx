@@ -17,6 +17,7 @@ export function DayHeadcount({ count, balance, size = "sm", onOpenVehicles }: { 
     <FontAwesomeIcon icon={faCar} className={icon} aria-hidden />
     {surplus > 0 ? `+${surplus}` : surplus < 0 ? `−${-surplus}` : "0"}
   </>;
+  // 車は押せるが、人数と同じ並びなので枠は付けない（片方だけ枠があると別物に見える）。押せる範囲は余白で確保する
   return (
     <span className={`flex items-center justify-center ${onOpenVehicles ? "gap-1" : "gap-2.5"} leading-none mt-1.5 ${text} font-medium tabular-nums`} aria-label={`稼働 ${count} 人${balance ? `、${balanceLabel}` : ""}`}>
       <span className={`inline-flex items-center gap-1 ${count > 0 ? "text-slate-500" : "text-slate-300"}`} title={`稼働 ${count} 人`}>
@@ -25,7 +26,7 @@ export function DayHeadcount({ count, balance, size = "sm", onOpenVehicles }: { 
       </span>
       {balance && (onOpenVehicles ? (
         <button type="button" onClick={onOpenVehicles} aria-label={`${balanceLabel}。車の一覧を開く`} data-vehicle-balance={surplus}
-          className={`inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white transition-colors hover:bg-slate-100 ${size === "md" ? "h-9 px-3" : "h-6 px-1.5"} ${tone}`}>
+          className={`inline-flex items-center gap-1 rounded-md transition-colors hover:bg-slate-900/5 active:bg-slate-900/10 ${size === "md" ? "-mr-2 h-9 px-2" : "-mr-1.5 h-6 px-1.5"} ${tone}`}>
           {vehicles}
         </button>
       ) : (
