@@ -54,3 +54,5 @@ jobs:
         run: npm run build
       - name: Verify built login CSP and unauthenticated guards
         run: node scripts/tests/auth-csp-build.mjs
+      - name: Verify MCP OAuth, tools, and tenant isolation in disposable containers
+        run: node scripts/tests/mcp-foundation-e2e.mjs

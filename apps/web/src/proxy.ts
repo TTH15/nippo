@@ -16,4 +16,4 @@ export function proxy(request: NextRequest) {
   response.headers.set("Cache-Control", "private, no-store");
   return response;
 }
-export const config = { matcher: ["/", "/admin/:path*", "/platform/:path*", "/login/:path*", "/join/:path*", "/register/:path*", "/account/:path*", "/submit/:path*", "/submit-v2/:path*", "/me/:path*", "/shifts/:path*", "/report/:path*", "/notifications/:path*"] };
+export const config = { matcher: ["/", "/admin/:path*", "/platform/:path*", "/login/:path*", "/join/:path*", "/register/:path*", "/account/:path*", "/submit/:path*", "/submit-v2/:path*", "/me/:path*", "/shifts/:path*", "/report/:path*", "/notifications/:path*", "/mcp-connect"] };

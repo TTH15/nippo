@@ -642,6 +642,24 @@
     "guard": "can_view_vehicles"
   },
   {
+    "method": "DELETE",
+    "endpoint": "/api/admin/mcp/connections",
+    "description": "外部連携・接続の削除",
+    "guard": "can_view_shifts"
+  },
+  {
+    "method": "GET",
+    "endpoint": "/api/admin/mcp/connections",
+    "description": "外部連携・接続の取得",
+    "guard": "can_view_shifts"
+  },
+  {
+    "method": "PUT",
+    "endpoint": "/api/admin/mcp/connections",
+    "description": "外部連携・接続の更新",
+    "guard": "can_manage_org_settings"
+  },
+  {
     "method": "GET",
     "endpoint": "/api/admin/misc-reports/oil-change",
     "description": "misc reports・oil changeの取得",
@@ -1504,6 +1522,24 @@
     "endpoint": "/api/line/webhook",
     "description": "LINE・Webhookの作成・送信",
     "guard": "LINE署名を検証する外部Webhook"
+  },
+  {
+    "method": "DELETE",
+    "endpoint": "/api/mcp",
+    "description": "外部連携の削除",
+    "guard": "外部連携専用トークン＋接続・会社・所属・現在権限"
+  },
+  {
+    "method": "GET",
+    "endpoint": "/api/mcp",
+    "description": "外部連携の取得",
+    "guard": "外部連携専用トークン＋接続・会社・所属・現在権限"
+  },
+  {
+    "method": "POST",
+    "endpoint": "/api/mcp",
+    "description": "外部連携の作成・送信",
+    "guard": "外部連携専用トークン＋接続・会社・所属・現在権限"
   },
   {
     "method": "POST",

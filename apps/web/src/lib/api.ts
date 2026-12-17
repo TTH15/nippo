@@ -83,7 +83,7 @@ export async function clearAuth() {
   forgetLoginSession();
 }
 
-const isAdminRequest = (path: string) => path.startsWith("/api/admin/") || path.startsWith("/api/platform/") ||
+const isAdminRequest = (path: string) => path.startsWith("/api/admin/") || path.startsWith("/api/oauth/interaction/") || path.startsWith("/api/platform/") ||
   (typeof window !== "undefined" && (window.location.pathname.startsWith("/admin") || window.location.pathname.startsWith("/platform")) && !path.startsWith("/api/auth/"));
 
 function requestAdminLogin() {

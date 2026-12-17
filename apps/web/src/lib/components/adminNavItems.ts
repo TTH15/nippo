@@ -16,6 +16,7 @@ import {
   faListUl,
   faMobileScreenButton,
   faMoneyBill1Wave,
+  faPlug,
   faRoute,
   faTrophy,
   faTruck,
@@ -83,6 +84,8 @@ export const adminNavItems: NavItem[] = [
       { href: "/admin/record-forms", label: "フォーム管理", icon: faFileLines, cap: "can_manage_record_forms" },
       { href: "/admin/report-kinds", label: "報告種別", icon: faFileLines, cap: "can_view_org_settings" },
       { href: "/admin/submit-screen", label: "送信後画面", icon: faMobileScreenButton, cap: "can_view_org_settings" },
+      // 公開前の環境では出さない。値は next.config.mjs が MCP_ENABLED から決める。
+      ...(process.env.NEXT_PUBLIC_MCP_ENABLED === "1" ? [{ href: "/admin/external-connections", label: "外部連携", icon: faPlug, cap: "can_view_shifts", beta: true }] : []),
     ],
   },
 ];
