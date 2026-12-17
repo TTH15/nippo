@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faChevronLeft, faChevronRight, faPen } from "@fortawesome/free-solid-svg-icons";
+import { faChevronLeft, faChevronRight, faGear, faPen } from "@fortawesome/free-solid-svg-icons";
 import Link from "next/link";
 import { AdminLayout } from "@/lib/components/AdminLayout";
 import { Skeleton } from "@/lib/components/Skeleton";
@@ -10,24 +10,11 @@ import { apiFetch } from "@/lib/api";
 import { carrierIcon } from "@/lib/carrierIcon";
 import { useApi } from "@/lib/useApi";
 import { hasCapability } from "@/lib/capabilities";
-import { FieldEditor, INPUT_TYPE_LABEL, NameEditor, type FieldDraft, type InputType } from "./CarrierEditors";
+import { FieldEditor, NameEditor, type FieldDraft } from "./CarrierEditors";
 import { CourseGroupsCard } from "./CourseGroupsCard";
-import { addButtonClass, addIcon, SettingCard } from "./SettingCard";
+import { ReportFieldsModal, type Field, type Unit } from "./ReportFieldsModal";
+import { addIcon, iconButtonClass, SettingCard } from "./SettingCard";
 
-type BillingType = "PER_PIECE" | "FIXED";
-
-type Field = {
-  id: string;
-  unit_id: string;
-  field_key: string;
-  label: string;
-  input_type: InputType;
-  group_label: string | null;
-  is_billable: boolean;
-  required: boolean;
-  sort_order: number;
-};
-type Unit = { id: string; carrier_id: string; name: string; code: string | null; billing_type: BillingType; sort_order: number; active: boolean; fields: Field[] };
 type Carrier = { id: string; name: string; code: string | null; sort_order: number; active: boolean; units: Unit[] };
 type ImageTemplateRow = { id: string; carrier_id: string | null; name: string; version: number; status: string };
 
@@ -42,6 +29,7 @@ export default function CarriersPage() {
 
   // 左右に並ばない幅では、キャリアの一覧と中身を1つずつ出す
   const [opened, setOpened] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
 
   // 編集画面。対象（carrier / unit / field）が無ければ追加。
   const [carrierModal, setCarrierModal] = useState<{ carrier?: Carrier } | null>(null);
@@ -210,7 +198,7 @@ export default function CarriersPage() {
           <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
             <div className={opened && selected ? "hidden lg:block" : undefined}>
               <SettingCard title="キャリア"
-                action={canWrite && <button type="button" onClick={() => setCarrierModal({})} className={addButtonClass}>{addIcon}追加</button>}>
+                action={canWrite && <button type="button" aria-label="キャリアを追加" onClick={() => setCarrierModal({})} className={iconButtonClass}>{addIcon}</button>}>
                 {carriers.length === 0 ? <p className="px-4 py-3 text-sm text-slate-500">まだありません</p> : (
                   <ul className="divide-y divide-slate-100">
                     {carriers.map((c) => {
@@ -243,47 +231,26 @@ export default function CarriersPage() {
               <CourseGroupsCard key={selected.id} carrier={selected} editable={canEditCourses} />
 
               <SettingCard title="日報の項目"
-                action={canWrite && <button type="button" onClick={() => setUnitModal({ carrierId: selected.id })} className={addButtonClass}>{addIcon}荷物の種類</button>}>
-                {selected.units.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">まだありません</p>}
-                {selected.units.map((u) => (
-                  <div key={u.id} role="group" aria-label={u.name} className="border-b border-slate-200 last:border-b-0">
-                    <div className="flex min-h-11 items-center justify-between gap-2 bg-slate-50 pl-4 pr-1">
-                      {canWrite ? (
-                        <button type="button" aria-label={`${u.name}を編集`} onClick={() => setUnitModal({ carrierId: selected.id, unit: u })}
-                          className="inline-flex min-h-11 min-w-0 items-center gap-2 text-left text-sm font-semibold text-slate-700 hover:text-slate-900">
-                          <span className="truncate">{u.name}</span><FontAwesomeIcon icon={faPen} aria-hidden="true" className="size-3 shrink-0 text-slate-400" />
-                        </button>
-                      ) : <span className="truncate text-sm font-semibold text-slate-700">{u.name}</span>}
-                      {canWrite && <button type="button" aria-label={`${u.name}に項目を追加`} onClick={() => setFieldModal({ unitId: u.id })} className={addButtonClass}>{addIcon}項目</button>}
-                    </div>
-                    {u.fields.length === 0 ? <p className="px-4 py-3 text-sm text-slate-500">まだありません</p> : (
-                      <ul className="divide-y divide-slate-100">
-                        {u.fields.map((f) => {
-                          const body = <>
-                            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-                              <span className="min-w-0 break-words text-sm font-medium text-slate-900 sm:w-40">
-                                {f.group_label && <span className="mr-1.5 font-normal text-slate-500">{f.group_label}</span>}{f.label}
-                              </span>
-                              <span className="whitespace-nowrap text-sm text-slate-500 sm:w-20">{INPUT_TYPE_LABEL[f.input_type]}</span>
-                              {f.required && <span className={badge}>必須</span>}
-                              {f.is_billable && <span className={badge}>計算に使う</span>}
-                            </span>
-                            {canWrite && <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" className="size-2.5 shrink-0 text-slate-300" />}
-                          </>;
-                          const row = "flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left";
-                          return <li key={f.id}>{canWrite
-                            ? <button type="button" onClick={() => setFieldModal({ unitId: u.id, field: f })} className={`${row} transition-colors hover:bg-slate-50`}>{body}</button>
-                            : <div className={row}>{body}</div>}</li>;
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                ))}
+                action={<button type="button" aria-label={canWrite ? "日報の項目を設定" : "日報の項目を見る"} onClick={() => setFieldsOpen(true)} className={iconButtonClass}>
+                  <FontAwesomeIcon icon={canWrite ? faGear : faChevronRight} aria-hidden="true" className={canWrite ? "size-4" : "size-2.5"} />
+                </button>}>
+                {selected.units.length === 0 ? <p className="px-4 py-3 text-sm text-slate-500">まだありません</p> : (
+                  <ul className="divide-y divide-slate-100">
+                    {selected.units.map((u) => (
+                      <li key={u.id} className="flex min-h-14 flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+                        <span className="break-words text-sm font-medium text-slate-900 sm:w-32 sm:shrink-0">{u.name}</span>
+                        <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                          {u.fields.length ? u.fields.map((f) => <span key={f.id} className="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">{f.group_label && `${f.group_label} `}{f.label}</span>) : <span className="text-sm text-slate-400">項目なし</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </SettingCard>
 
               {/* このキャリアの画面を読んで、日報の項目へ入れる決め */}
               <SettingCard title="画像の様式"
-                action={canWrite && <Link href={`/admin/report-image-templates?carrier=${selected.id}`} className={addButtonClass}>{addIcon}追加</Link>}>
+                action={canWrite && <Link aria-label="画像の様式を追加" href={`/admin/report-image-templates?carrier=${selected.id}`} className={iconButtonClass}>{addIcon}</Link>}>
                 {carrierTemplates.length === 0 ? <p className="px-4 py-3 text-sm text-slate-500">まだありません</p> : (
                   <ul className="divide-y divide-slate-100">
                     {carrierTemplates.map((template) => (
@@ -307,6 +274,9 @@ export default function CarriersPage() {
       {carrierModal && <NameEditor title={carrierModal.carrier ? "キャリアを編集" : "キャリアを追加"} label="キャリア名" placeholder="例: ヤマト"
         initial={carrierModal.carrier?.name ?? ""} onSave={saveCarrier} onClose={() => setCarrierModal(null)}
         remove={carrierModal.carrier && removal(`キャリア「${carrierModal.carrier.name}」を削除しますか？`, `/api/admin/carriers/${carrierModal.carrier.id}`)} />}
+      {/* 種類や項目の編集中は一覧と入れ替え、終わったら一覧へ戻る */}
+      {fieldsOpen && selected && !unitModal && !fieldModal && <ReportFieldsModal units={selected.units} editable={canWrite} onClose={() => setFieldsOpen(false)}
+        onUnit={(unit) => setUnitModal({ carrierId: selected.id, unit })} onField={(unitId, field) => setFieldModal({ unitId, field })} />}
       {unitModal && <NameEditor title={unitModal.unit ? "荷物の種類を編集" : "荷物の種類を追加"} label="名前" placeholder="例: 宅急便"
         initial={unitModal.unit?.name ?? ""} onSave={saveUnit} onClose={() => setUnitModal(null)}
         remove={unitModal.unit && removal(`「${unitModal.unit.name}」を削除しますか？`, `/api/admin/units/${unitModal.unit.id}`)} />}

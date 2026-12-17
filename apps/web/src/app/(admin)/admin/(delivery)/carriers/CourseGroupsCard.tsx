@@ -7,7 +7,7 @@ import { CourseChip } from "@/lib/components/CourseChip";
 import { Skeleton } from "@/lib/components/Skeleton";
 import type { CourseGroup } from "@/lib/courseGroups";
 import { useApi } from "@/lib/useApi";
-import { addButtonClass, addIcon, SettingCard } from "./SettingCard";
+import { addIcon, iconButtonClass, SettingCard } from "./SettingCard";
 import { CourseGroupModal } from "./CourseGroupModal";
 
 type Course = { id: string; name: string; color: string; carrier_id: string | null; group_id?: string | null; archived_at?: string | null };
@@ -22,7 +22,7 @@ export function CourseGroupsCard({ carrier, editable }: { carrier: { id: string;
   // 区分に対応していない環境では groups が null で届く
   if (data && !data.groups) return null;
 
-  return <SettingCard title="区分" action={editable && data && <button type="button" onClick={() => setEditing({ group: null })} className={addButtonClass}>{addIcon}追加</button>}>
+  return <SettingCard title="区分" action={editable && data && <button type="button" aria-label="区分を追加" onClick={() => setEditing({ group: null })} className={iconButtonClass}>{addIcon}</button>}>
     {isInitialLoading ? <div className="px-4 py-3"><Skeleton className="h-9 w-full" /></div>
       : error && !data ? <div role="alert" className="flex items-center justify-between gap-3 px-4 py-1 text-sm text-red-600">読み込めませんでした<button type="button" className="min-h-11 underline" onClick={() => void refresh()}>再読み込み</button></div>
       : groups.length === 0 ? <p className="px-4 py-3 text-sm text-slate-500">まだありません</p>

@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPlus } from "@fortawesome/free-solid-svg-icons";
 
-export const addButtonClass = "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm text-slate-600 hover:text-slate-900";
-export const addIcon = <FontAwesomeIcon icon={faPlus} aria-hidden="true" className="size-3" />;
+export const iconButtonClass = "flex size-11 shrink-0 items-center justify-center rounded-md text-slate-500 hover:text-slate-900";
+export const addIcon = <FontAwesomeIcon icon={faPlus} aria-hidden="true" className="size-3.5" />;
 
 /** 見出しと行をまとめるカード。左右に並べても見出しの高さがそろう。 */
 export function SettingCard({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
