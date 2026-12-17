@@ -46,7 +46,7 @@ try {
   await until('postgres', () => docker(['exec', `${tag}-db`, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']));
   sql(readFileSync('scripts/tests/fixtures/mcp-business-schema.sql', 'utf8'));
   // 画面と同じ割当関数と、過去日を守るトリガーも本番のSQLをそのまま使う。
-  for (const file of ['172_assign_shift_driver', '20261205123933_correct_shift_vehicle_with_history', '20261206224631_shift_external_vehicle_details', '20261216090000_mcp_foundation', '20261217070000_mcp_write_tools', '20261217090000_mcp_company_rules']) sql(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'));
+  for (const file of ['172_assign_shift_driver', '20261205123933_correct_shift_vehicle_with_history', '20261206224631_shift_external_vehicle_details', '20261216090000_mcp_foundation', '20261217070000_mcp_write_tools', '20261217090000_mcp_company_rules', '20261217110000_course_groups']) sql(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'));
   sql('CREATE TRIGGER guard_finalized_shift BEFORE INSERT OR UPDATE OR DELETE ON shifts FOR EACH ROW EXECUTE FUNCTION guard_finalized_shift()');
   sql(`INSERT INTO organizations VALUES('${orgA}','架空運送A','active'),('${orgB}','架空運送B','active');
     INSERT INTO identities(id,name) VALUES('${identity.admin}','a'),('${identity.viewer}','v'),('${identity.driver}','d'),('${identity.other}','o');
@@ -385,6 +385,44 @@ try {
   const onlyDispatch = await tokenFor('admin', { scopes: ['shifts:read', 'dispatch:write'], overrides: wantAll });
   equal((await toolList(onlyDispatch.access_token)).map(t => t.name).filter(n => ['get_vehicle_availability', 'assign_vehicles', 'update_shifts'].includes(n)).sort(), ['assign_vehicles', 'get_vehicle_availability']);
 
+  // ---- コースの区分 ----
+  const [yamato, amazon] = [id(70), id(71)];
+  sql(`INSERT INTO carriers VALUES('${yamato}','ヤマト'),('${amazon}','アマゾン'); INSERT INTO company_carriers VALUES('${orgA}','${yamato}'),('${orgA}','${amazon}'),('${orgB}','${yamato}');
+    UPDATE courses SET carrier_id='${yamato}'; INSERT INTO courses(id,org_id,carrier_id,name) VALUES('${id(42)}','${orgA}','${yamato}','東コース'),('${id(43)}','${orgA}','${amazon}','南コース');
+    INSERT INTO role_capabilities SELECT r, c FROM unnest(ARRAY['${id(30)}','${id(32)}']::uuid[]) r, unnest(ARRAY['can_view_org_settings','can_manage_courses']) c;
+    INSERT INTO role_capabilities VALUES('${id(31)}','can_view_org_settings')`);
+  const [courseAdmin, courseViewer, courseOther] = [await adminJwt('admin'), await adminJwt('viewer'), await adminJwt('other', { org: orgB })];
+  const api = async (token, method, path, body) => {
+    const response = await fetch(`${origin}/api/admin/${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+    return { status: response.status, data: await response.json() };
+  };
+  const saveGroup = (body, token = courseAdmin) => api(token, 'POST', 'course-groups', body);
+  const ec = await saveGroup({ carrierId: yamato, name: ' EC ', addCourseIds: [id(40)] });
+  equal(ec.status, 200, JSON.stringify(ec.data));
+  const retail = await saveGroup({ carrierId: yamato, name: 'リテール' });
+  const groupOf = course => sql(`SELECT coalesce(group_id::text,'') FROM courses WHERE id='${course}'`);
+  const listed = await api(courseViewer, 'GET', 'courses');
+  equal([listed.status, listed.data.groups.map(g => g.name), listed.data.courses.filter(c => c.group_name).map(c => [c.name, c.carrier_name, c.group_name])], [200, ['EC', 'リテール'], [['中央コース', 'ヤマト', 'EC']]], 'PostgREST embeds stay unambiguous');
+  equal((await api(courseOther, 'GET', 'courses')).data.groups, [], 'groups are private to the company');
+  equal((await saveGroup({ carrierId: yamato, name: 'EC' })).status, 409, 'same name');
+  equal((await saveGroup({ carrierId: yamato, name: 'EC' }, courseOther)).status, 200, 'another company may use the same name');
+  equal([(await saveGroup({ carrierId: yamato, name: ' ' })).status, (await saveGroup({ carrierId: yamato, name: 'あ'.repeat(31) })).status, (await saveGroup({ carrierId: id(99), name: 'X' })).status, (await saveGroup({ carrierId: yamato, name: 'X' }, courseViewer)).status], [400, 400, 400, 403]);
+  for (const [course, label] of [[id(41), 'other company'], [id(43), 'other carrier']]) equal((await saveGroup({ carrierId: yamato, name: '入れられない', addCourseIds: [course] })).status, 409, label);
+  equal(sql("SELECT count(*) FROM course_groups WHERE name='入れられない'"), '0', 'a refused save leaves nothing');
+  equal([(await saveGroup({ id: ec.data.id, name: 'X' }, courseOther)).status, (await api(courseOther, 'DELETE', `course-groups?id=${ec.data.id}`)).status, (await api(courseViewer, 'DELETE', `course-groups?id=${ec.data.id}`)).status], [404, 404, 403]);
+  equal((await api(courseAdmin, 'PUT', `courses/${id(42)}`, { group_id: retail.data.id })).status, 200);
+  equal((await api(courseAdmin, 'PUT', `courses/${id(43)}`, { group_id: retail.data.id })).status, 400, 'a group belongs to one carrier');
+  equal((await api(courseOther, 'PUT', `courses/${id(41)}`, { group_id: ec.data.id })).status, 400, 'a group belongs to one company');
+  equal((await saveGroup({ id: ec.data.id, name: 'EC便', addCourseIds: [id(42)], removeCourseIds: [id(40)] })).status, 200);
+  equal([groupOf(id(40)), groupOf(id(42))], ['', ec.data.id], 'moving a course between groups');
+  equal((await api(courseAdmin, 'PUT', `courses/${id(42)}`, { carrier_id: amazon })).status, 200);
+  equal(groupOf(id(42)), '', 'changing the carrier leaves the group');
+  await api(courseAdmin, 'PUT', `courses/${id(42)}`, { carrier_id: yamato });
+  equal((await saveGroup({ id: ec.data.id, name: 'EC', addCourseIds: [id(40)] })).status, 200);
+  equal((await api(courseAdmin, 'DELETE', `course-groups?id=${retail.data.id}`)).status, 200);
+  sql(`BEGIN; DELETE FROM carriers WHERE id='${yamato}'; DO $$ BEGIN ASSERT (SELECT count(*) FROM courses WHERE group_id IS NOT NULL) = 0; END $$; ROLLBACK`);
+  checks++;
+
   // ---- 会社のルール ----
   const ruleScopes = ['shifts:read', 'shifts:write', 'dispatch:write', 'rules:write'];
   const keeper = await tokenFor('admin', { scopes: ruleScopes, overrides: { scope: ruleScopes.join(' ') } });
@@ -432,6 +470,29 @@ try {
   sql(`UPDATE shifts SET driver_id='${people.admin}', vehicle_id='${id(60)}' WHERE shift_date='${day(5)}' AND slot=1`);
   equal((await attempt('update_shifts', [on(1, people.viewer, people.admin)])).data.error.rules[0].ruleId, only.ruleId, 'changing the driver keeps the vehicle, so it is checked too');
   equal((await attempt('update_shifts', [on(1, null, people.admin)])).isError, false, 'clearing a seat never breaks a rule');
+
+  // 区分のルールは、後からその区分に足したコースにも効く。
+  equal((await call(keeper.access_token, 'resolve_entities', { type: 'course_group', queries: ['ＥＣ', 'ヤマトEC', 'リテール'] })).data.results.map(r => r.status), ['matched', 'matched', 'not_found']);
+  const shiftGroups = (await call(keeper.access_token, 'get_shift_context', { from: day(5), to: day(5) })).data;
+  equal([shiftGroups.courseGroups, shiftGroups.courses.find(c => c.id === id(40)).groupId], [[{ id: ec.data.id, name: 'EC', carrier: 'ヤマト' }], ec.data.id]);
+  const otherGroup = sql(`SELECT id FROM course_groups WHERE org_id='${orgB}'`);
+  const groupRule = { body: `[管理](driver:${people.admin})は[EC](group:${ec.data.id})に入れない`, strength: 'must', check: { kind: 'driver_not_on_course', driverIds: [people.admin], groupIds: [ec.data.id] } };
+  equal((await saveRule({ ...groupRule, check: { ...groupRule.check, groupIds: [otherGroup] } })).data.error.code, 'VALIDATION_ERROR', 'other tenant group');
+  equal((await saveRule({ body: `[他社](group:${otherGroup})の話`, strength: 'must' })).data.error.code, 'VALIDATION_ERROR', 'other tenant group mention');
+  equal((await saveRule({ ...groupRule, check: { kind: 'driver_not_on_course', driverIds: [people.admin] } })).data.error.code, 'VALIDATION_ERROR', 'a course or a group is required');
+  const grouped = (await saveRule(groupRule)).data.saved;
+  equal((await rulesOf(keeper.access_token)).find(r => r.ruleId === grouped.ruleId).check.groupIds, [ec.data.id]);
+  const onEast = { ...on(1, people.admin), courseId: id(42) };
+  equal((await attempt('update_shifts', [on(2, people.admin)])).data.error.rules[0].ruleId, grouped.ruleId, 'a course in the group');
+  equal((await attempt('update_shifts', [onEast])).isError, false, 'a course outside the group');
+  equal((await attempt('update_shifts', [{ ...onEast, driverId: null, expectedDriverId: people.admin }])).isError, false);
+  equal((await api(courseAdmin, 'PUT', `courses/${id(42)}`, { group_id: ec.data.id })).status, 200);
+  equal((await attempt('update_shifts', [onEast])).data.error.rules[0].ruleId, grouped.ruleId, 'a course added to the group later');
+  const groupScreen = await (await fetch(`${origin}/api/admin/mcp/connections`, { headers: { Authorization: `Bearer ${viewer}` } })).json();
+  equal(groupScreen.rules.find(r => r.id === grouped.ruleId).body.map(e => [e.type, e.name ?? e.text]), [['driver', '架空 管理'], ['text', 'は'], ['group', 'EC'], ['text', 'に入れない']]);
+  equal((await api(courseAdmin, 'DELETE', `course-groups?id=${ec.data.id}`)).status, 409, 'a group used by a rule is kept');
+  sql(`DELETE FROM org_operating_rules WHERE id='${grouped.ruleId}'; DELETE FROM shift_change_logs WHERE course_id='${id(42)}'`);
+  equal([(await api(courseAdmin, 'DELETE', `course-groups?id=${ec.data.id}`)).status, groupOf(id(42))], [200, ''], 'courses stay when the group is deleted');
 
   // 直す・期限・消す。
   equal((await saveRule({ ...ban, ruleId: banned.ruleId, version: 9 })).data.error.code, 'CONFLICT', 'someone else edited the rule');

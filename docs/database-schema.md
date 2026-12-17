@@ -214,6 +214,7 @@ migrations 001〜098 を適用した後の最終状態。
 | principal_invoice_address_id | uuid | nullable |
 | counterparty_invoice_address_id | uuid | nullable |
 | carrier_id | uuid | nullable, FK → carriers(id) ON DELETE SET NULL |
+| group_id | uuid | nullable, FK (group_id, org_id, carrier_id) → course_groups ON DELETE SET NULL。キャリアを変えるとトリガーで NULL に戻る |
 | daily_lease | int | NOT NULL, DEFAULT 0 |
 | revenue_tax_basis | text | NOT NULL, legacy fallback: exclusive/inclusive |
 | payout_tax_basis | text | NOT NULL, legacy fallback: exclusive/inclusive |
@@ -223,6 +224,19 @@ migrations 001〜098 を適用した後の最終状態。
 | payout_fixed_tax_basis | text | NOT NULL, 支払日当の契約税基準 |
 | revenue_rate_mode | text | NOT NULL, NONE/PER_PIECE/FIXED/BOTH |
 | payout_rate_mode | text | NOT NULL, NONE/PER_PIECE/FIXED/BOTH |
+
+---
+
+### course_groups
+コースの区分（20261217110000）。キャリアとコースの間に会社が作るまとまり（例: ヤマトの EC / リテール）。請求・集計・日報項目はキャリアのまま。保存は `save_course_group`。
+
+| カラム | 型 | 制約 |
+|--------|-----|------|
+| id | uuid | PK |
+| org_id | uuid | NOT NULL, FK → organizations(id) ON DELETE CASCADE |
+| carrier_id | uuid | NOT NULL, FK → carriers(id) ON DELETE CASCADE |
+| name | text | NOT NULL, 30字以内, UNIQUE (org_id, carrier_id, name) |
+| created_at | timestamptz | NOT NULL, DEFAULT now()（一覧の順） |
 
 ---
 

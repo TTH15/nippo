@@ -34,6 +34,7 @@ describe("ルールの文", () => {
     const body = `[山田](driver:${uuid})は[EC](course:${uuid})に入れない`;
     expect(parseRuleText(body)).toEqual([{ type: "driver", text: "山田", id: uuid }, { type: "text", text: "は" }, { type: "course", text: "EC", id: uuid }, { type: "text", text: "に入れない" }]);
     expect(plainRuleText(body)).toBe("山田はECに入れない");
+    expect(parseRuleText(`[EC](group:${uuid})`)).toEqual([{ type: "group", text: "EC", id: uuid }]);
     for (const plain of ["土曜は2人で回す", "[外部](https://example.invalid)", "[山田](driver:abc)"]) expect(parseRuleText(plain)).toEqual([{ type: "text", text: plain }]);
   });
 });

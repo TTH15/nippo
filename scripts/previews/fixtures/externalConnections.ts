@@ -22,6 +22,7 @@ const course = (name: string, color: string): Entity => ({ type: "course", name,
 const plate = (n: number): Entity => ({ type: "vehicle", plate: { id: id(600 + n), number_prefix: "大阪", number_class: "480", number_hiragana: "り", number_numeric: String(n), plate_color: "black" } });
 const text = (value: string): Entity => ({ type: "text", text: value });
 const longPerson = person("架空長名前のとても長い氏名の担当者");
+const group: Entity = { type: "group", name: "EC" };
 const longCourse = course("とても長い名前の架空中央配送センター第二コース", "#2563eb");
 
 const rule = (n: number, longName = false): McpRuleRow => {
@@ -29,7 +30,7 @@ const rule = (n: number, longName = false): McpRuleRow => {
   const only = [person("架空 花子"), ...(n % 4 ? [] : [person("架空 次郎")])];
   return {
     id: id(700 + n), version: 1, updatedAt: "2026-12-16T02:15:00Z", memberName: longName ? "架空長名前のとても長い氏名の担当者" : "架空 担当2", must: n % 4 < 2, validUntil: n % 4 === 2 ? "2026-12-31" : null,
-    body: [[who, text("は"), where, text("に入れない")], [plate(2143), text("は"), ...only, text("だけが使う")], [text("年末は"), where, text("を先に埋める")], [text("土曜は2人で回す")]][n % 4],
+    body: [[who, text("は"), where, text("に入れない")], [plate(2143), text("は"), ...only, text("だけが使う")], [text("年末は"), longName ? where : group, text("を先に埋める")], [text("土曜は2人で回す")]][n % 4],
   };
 };
 

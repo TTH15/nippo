@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, isAuthError } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
+import { groupErrorMessage } from "@/server/courses/groups";
 import { belongsToOrg } from "@/server/db/adminResourceScope";
 import { normalizeTimeInput, normalizePlaceInput } from "@/server/shiftSlots/timeInput";
 
@@ -64,6 +65,10 @@ export async function PUT(
     if ("slot_id" in (body as Record<string, unknown>)) {
       const sid = (body as { slot_id?: unknown }).slot_id;
       updates.slot_id = typeof sid === "string" && sid ? sid : null;
+    }
+    if ("group_id" in (body as Record<string, unknown>)) {
+      const gid = (body as { group_id?: unknown }).group_id;
+      updates.group_id = typeof gid === "string" && gid ? gid : null;
     }
     if (summaryTitle !== undefined) {
       updates.summary_title = typeof summaryTitle === "string" && summaryTitle.trim() !== "" ? summaryTitle.trim() : null;
@@ -152,6 +157,8 @@ export async function PUT(
       .select("id")
       .maybeSingle();
 
+    const groupError = groupErrorMessage(error);
+    if (groupError) return NextResponse.json({ error: groupError }, { status: 400 });
     if (error) throw error;
     if (!updatedCourse) return NextResponse.json({ error: "Course not found" }, { status: 404 });
 

@@ -18,7 +18,7 @@ const segmentLabels = {
   approve: "承認", reject: "差戻し", proxy: "代理入力", summary: "集計", "day-summary": "日別集計", "day-summary-range": "期間集計",
   "report-form": "日報フォーム", "unread-count": "未読件数", "driver-ad-hoc-expenses": "ドライバー臨時経費",
   "driver-settings": "ドライバー設定", "driver-expenses": "ドライバー経費", "driver-lease": "ドライバーリース", "driver-rewards": "ドライバー報酬",
-  "course-billing": "コース請求", "course-rates": "コース単価", "course-report-fields": "コース報告項目", cycles: "便",
+  "course-billing": "コース請求", "course-groups": "コースの区分", "course-rates": "コース単価", "course-report-fields": "コース報告項目", cycles: "便",
   drivers: "ドライバー", events: "イベント", members: "メンバー", points: "ポイント", "billing-detail": "請求明細",
   "custom-lines": "調整行", "line-label": "行名", "merge-lines": "行統合", "merged-lines": "統合行", "month-lines": "月別明細",
   "vehicle-colors": "車両色", "shift-slots": "シフト枠", "join-code": "参加コード", "report-kinds": "報告種別",

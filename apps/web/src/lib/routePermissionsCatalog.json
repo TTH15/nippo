@@ -120,6 +120,18 @@
     "guard": "いずれか [can_manage_billing, can_manage_courses]"
   },
   {
+    "method": "DELETE",
+    "endpoint": "/api/admin/course-groups",
+    "description": "コースの区分を削除（コースは残す）",
+    "guard": "can_manage_courses"
+  },
+  {
+    "method": "POST",
+    "endpoint": "/api/admin/course-groups",
+    "description": "コースの区分を追加・変更",
+    "guard": "can_manage_courses"
+  },
+  {
     "method": "GET",
     "endpoint": "/api/admin/course-rates",
     "description": "全コースの単価",

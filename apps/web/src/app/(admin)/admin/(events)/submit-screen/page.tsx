@@ -7,6 +7,7 @@ import { faChevronDown, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { SortableList } from "@/lib/components/SortableList";
 import { SmoothCollapse } from "@/lib/components/SmoothCollapse";
 import { CheckboxField } from "@/lib/components/CheckboxField";
+import { ToggleSwitch } from "@/lib/components/ToggleSwitch";
 import { BLOCK_LABEL, blockTitle, driverChoices, rankingName, type DriverCandidate } from "@/lib/submitScreenBuilder";
 import { AdminLayout } from "@/lib/components/AdminLayout";
 import { Skeleton } from "@/lib/components/Skeleton";
@@ -432,12 +433,7 @@ function BlockRow({ block, index, expanded, canWrite, carriers, drivers, events,
         {title !== BLOCK_LABEL[block.type] && <p className="mt-0.5 text-[11px] text-slate-500">{BLOCK_LABEL[block.type]}</p>}
       </div>
       <div data-block-actions className="col-start-2 flex items-center justify-end gap-1 sm:contents">
-        <button type="button" role="switch" aria-label={`${title}を表示`} aria-checked={block.enabled} disabled={!canWrite}
-          onClick={() => onUpdate({ enabled: !block.enabled })} className="flex size-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-default">
-          <span className={`inline-flex h-5 w-9 items-center rounded-full ${block.enabled ? "bg-slate-800" : "bg-slate-300"}`}>
-            <span className={`size-4 rounded-full bg-white transition-transform ${block.enabled ? "translate-x-[18px]" : "translate-x-0.5"}`} />
-          </span>
-        </button>
+        <ToggleSwitch label={`${title}を表示`} checked={block.enabled} disabled={!canWrite} onCheckedChange={enabled => onUpdate({ enabled })} />
         <div className="h-11 w-16 shrink-0">
           {hasConfig && <button type="button" onClick={onToggleExpand} aria-label={`${title}の設定`} aria-expanded={expanded} aria-controls={configId}
             className={`flex h-11 w-16 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${expanded ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>

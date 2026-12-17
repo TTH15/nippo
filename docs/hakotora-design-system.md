@@ -264,8 +264,9 @@ Motion
 | 縦リストの並べ替え | `src/lib/components/SortableList.tsx` | Font Awesomeの`faGripVertical`をハンドルに使う。カード全体がポインタに追従し、他のカードはspringで移動する |
 | 読み込み中の表示 | `Skeleton.tsx` | 親の幅を超えない。カード／表の切替幅と列数を本表示に揃え、表は同じスクロール枠を使う。狭い幅で操作欄が名前を押し潰す場合は操作を下段へ配置する |
 | ツールバーの状態表示 | 既存のツールバー／`ShiftDisplayPanel` | 狭い幅で操作群と重なる保存状態は別行にする。操作群は内容幅を基準に折り返し、文字・アイコンをボタンの上へ重ねない。見た目に加え、ボタン中央のクリックが届くことも確認する |
-| チェック項目 | `src/lib/components/CheckboxField.tsx` | 標準inputの操作を維持。チャコールの面＋アンバーのチェック印、選択行は淡いアンバー。ラベル全体を押せる |
-| ラジオ・選択肢の回答 | `RadioField.tsx` / `ChoiceInput.tsx` | 単一選択は標準radio、複数選択はCheckboxField。同じ44px操作領域とチャコール＋アンバーの配色 |
+| チェック項目 | `src/lib/components/CheckboxField.tsx` | 標準inputの操作を維持。濃いslateの面＋白いチェック印、選択行は枠だけ濃くする。黄色は使わない。ラベル全体を押せる |
+| その場で切り替わる設定 | `src/lib/components/ToggleSwitch.tsx` | 有効・無効のように、押した時点で反映するもの。既存の手書きトグルは改修時に移す |
+| ラジオ・選択肢の回答 | `RadioField.tsx` / `ChoiceInput.tsx` | 単一選択は標準radio、複数選択はCheckboxField。同じ44px操作領域と、白＋濃いslateの配色 |
 | 選択・日付 | `CustomSelect.tsx` / `DatePicker.tsx` | モーダル内も共通部品を使用。選択欄の矢印から右枠までの余白は、共通部品のサイズ別の左右パディングに揃える |
 | 車両選択 | `VehiclePlate.tsx` / `VehiclePlatePicker.tsx` | 番号のテキストだけでなくプレートから選ぶ。選択中も同じ描画を使う。候補は番号・車種で検索でき、選択を背景・枠で示す。チェック用の余白を設けない |
 | フォームの入力形式 | `FieldTypeSelect.tsx` | Font Awesomeの形式別アイコン、短い名称、用途の説明を併用。既存CustomSelectを再利用 |
@@ -289,6 +290,7 @@ Motion
 | --- | --- | --- |
 | 人 | 写真（無ければ人アイコン）付きの丸いチップ | `EntityLabel.tsx` の `PersonChip` |
 | コース | 登録色の角丸チップ | `CourseChip.tsx` |
+| 区分 | 白地に枠線の角丸 | `EntityLabel.tsx` |
 | 車両 | ナンバープレート | `VehiclePlate.tsx` |
 
 - 種類が混ざる一覧・文章は `EntityLabel` で描く。APIは名前を埋め込んだ文字列を返さず、`Entity`（`lib/entity.ts`）の形で返す。

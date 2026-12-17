@@ -9,10 +9,12 @@ CREATE TABLE drivers(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(i
   works_as_driver boolean NOT NULL DEFAULT true, active_from_month text, active_until_month text, created_at timestamptz DEFAULT '2026-01-01T00:00:00Z');
 CREATE TABLE member_capability_grants(driver_id uuid REFERENCES drivers(id), capability text, PRIMARY KEY(driver_id, capability));
 CREATE FUNCTION auth_session_is_revoked(p_session_id text, p_parent_session_id text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
-CREATE TABLE courses(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(id), name text, color text, max_drivers integer NOT NULL DEFAULT 1, uses_cycles boolean DEFAULT false, archived_at timestamptz,
+CREATE TABLE carriers(id uuid PRIMARY KEY, name text UNIQUE);
+CREATE TABLE company_carriers(org_id uuid NOT NULL REFERENCES organizations(id), carrier_id uuid NOT NULL REFERENCES carriers(id) ON DELETE CASCADE, PRIMARY KEY(org_id, carrier_id));
+CREATE TABLE courses(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(id), carrier_id uuid REFERENCES carriers(id) ON DELETE SET NULL, sort_order integer NOT NULL DEFAULT 0, name text, color text, max_drivers integer NOT NULL DEFAULT 1, uses_cycles boolean DEFAULT false, archived_at timestamptz,
   meeting_place text, meeting_time text, arrival_time text, end_time text);
 CREATE TABLE course_cycles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), course_id uuid REFERENCES courses(id), cycle_no integer, label text, max_drivers integer,
-  meeting_place text, meeting_time text, arrival_time text, end_time text, active boolean DEFAULT true);
+  meeting_place text, meeting_time text, arrival_time text, end_time text, sort_order integer NOT NULL DEFAULT 0, active boolean DEFAULT true);
 CREATE TABLE driver_identities(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid REFERENCES drivers(id));
 CREATE TABLE driver_courses(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_identity_id uuid REFERENCES driver_identities(id), course_id uuid REFERENCES courses(id), cycle_no integer NOT NULL DEFAULT 0);
 CREATE TABLE vehicles(id uuid PRIMARY KEY, owner_org_id uuid REFERENCES organizations(id), number_prefix text, number_class text, number_hiragana text, number_numeric text, plate_color text NOT NULL DEFAULT 'black',

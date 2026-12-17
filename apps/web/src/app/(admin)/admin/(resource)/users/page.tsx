@@ -30,7 +30,7 @@ import { MonthYearPicker } from "@/lib/components/MonthYearPicker";
 import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
 
-type Course = { id: string; name: string; color: string; carrier_name?: string | null };
+type Course = { id: string; name: string; color: string; carrier_name?: string | null; group_name?: string | null };
 type DriverIdentity = {
   id: string;
   slot: number;
