@@ -1,5 +1,6 @@
 import { isReportFlow, readReportFlow, writeReportFlow, resetReportFlow, flowShiftRows, FLOW_DRIVER } from "./reportLifecycle";
 // 本番 /admin/shifts/page.tsx と PersonalShiftMemoBoard を架空データで操作する。
+import { loanDays, readUnavailability, UNAVAILABILITY_PATH, writeUnavailability, type PreviewLoan } from "./unavailability";
 import { isMemberInPeriod } from "@/lib/drivers/activePeriod";
 import type { PreviewFixture } from "@/lib/preview/fixtureStore";
 import type { ReflectGroup, ReflectInput, ReflectPreview } from "@/lib/shiftMemo/reflect";
@@ -64,6 +65,13 @@ function createData(scenario: string) {
     Object.assign(vehicles[0], { current_mileage: 5100, last_oil_change_mileage: 0, oil_change_interval: 5000 });
     Object.assign(vehicles[1], { is_unavailable: true, unavailable_reason: "整備中" });
   }
+  // 使えない期間の確認用。先頭4台は配車に使い、残りに空き・貸出・故障・整備・終わり未定を置く
+  const stops = ["unavailability", "unavailability-error"].includes(scenario);
+  if (stops) vehicles.push(...[["京都", "り", "45-67"], ["大阪", "り", "80-12"], ["滋賀", "れ", "33-21"], ["なにわ", "り", "70-07"], ["京都", "れ", "15-90"], ["神戸", "り", "61-28"]].map(([number_prefix, number_hiragana, number_numeric], i) => ({
+    id: id(205 + i), plate_color: "black", number_prefix, number_class: "480", number_hiragana, number_numeric, manufacturer: "サンプル", brand: "軽バン", is_disposed: false, is_unavailable: false,
+    ...(i === 3 ? { is_unavailable: true, unavailable_reason: "故障" } : {}),
+  })));
+  const loans: PreviewLoan[] = stops ? [...loanDays(id(205), day(-2), day(5), null), ...loanDays(id(206), day(0), day(2), "整備"), ...loanDays(id(207), day(3), day(4), "車検")] : [];
   // 契約区分（月額リース/日額リース/リースなし）。出力の絞り込みで使うので3種そろえる。
   const driverLeases = scenario === "empty" ? [] : drivers.slice(0, 4).map((driver, i) => ({
     id: `lease-${i}`,
@@ -72,7 +80,7 @@ function createData(scenario: string) {
     valid_from: "2026-01-01",
     valid_to: null as string | null,
   }));
-  return { courses, drivers: scenario === "empty" ? [] : drivers, vehicles, driverLeases, shifts: [] as PreviewShift[], baselines, requirements, readinessSettings, deadlineRules, timeSlots,
+  return { courses, drivers: scenario === "empty" ? [] : drivers, vehicles, loans, failNext: scenario === "unavailability-error", driverLeases, shifts: [] as PreviewShift[], baselines, requirements, readinessSettings, deadlineRules, timeSlots,
     history: [] as { id: string; driverId: string; date: string; actor: string; at: string; title: string; detail: string }[],
     correctionSessions: [] as { id: string; driver_id: string; shift_date: string }[], approvedReports: scenario === "correction" ? [{ driver_id: drivers[2].id, report_date: day(-2) }] : [] as { driver_id: string; report_date: string }[],
     seeded: new Set<string>(), revision: 0,
@@ -143,6 +151,8 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
   id: "shifts", title: "シフト・シフトメモ", pathname: "/admin/shifts",
   scenarios: {
     "memo-dispatch": { label: "配車担当の共有メモ", description: "共有メモの編集可・正式シフトの編集不可" },
+    unavailability: { label: "車の使えない期間", description: "空き・貸出・故障・整備・終わり未定と、配車中の車の登録" },
+    "unavailability-error": { label: "使えない期間の保存失敗", description: "最初の保存に失敗し、次で成功" },
     "vehicle-timeline": { label: "時間帯別の配車", description: "シフトと車両貸出を半月表・時間帯で編集" },
     "external-vehicles": { label: "他社車両・休", description: "便別の車両と出力" },
     "day-vehicle": { label: "1日の共通車両", description: "先頭コース未設定・別コースに1台・明示した乗り替え" },
@@ -212,6 +222,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
       }
       return { board: state.sharedBoard, revision: state.sharedRevision, canEdit: driver.capabilities.includes("can_edit_shift_memos") };
     }
+    if (path === UNAVAILABILITY_PATH) return readUnavailability(state);
     if (path === "/api/admin/invoice-addresses") return { addresses: [] };
     if (path === "/api/admin/shifts/vehicle") return { companies: scenario === "empty" ? [] : ["サンプル物流", "見本運送"] };
     if (path === "/api/admin/shifts/pending-changes") return { enabled: false, changes: [], canSend: false };
@@ -251,7 +262,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
           if (lane.routeId === state.courses[0].id && cycle === 2 && ((scenario === "normal" && day === start) || scenario === "period-roster")) continue;
           // 車両は日付とレーンで回して、4色のプレートが一覧に混ざるようにする
           let vehicle = state.vehicles.length
-            ? state.vehicles[(date.getUTCDate() + lanes.indexOf(lane)) % state.vehicles.length]
+            ? state.vehicles[(date.getUTCDate() + lanes.indexOf(lane)) % Math.min(4, state.vehicles.length)]
             : null;
           if (scenario === "day-vehicle") {
             const ridingChange = date.getUTCDate() % 2 === 0;
@@ -282,7 +293,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
     const drivers = scenario === "period-roster" ? state.drivers.filter(d => isMemberInPeriod(d, start, end) || assigned.has(d.id)) : state.drivers;
     const assignedCourses = new Set(shifts.map(s => s.course_id));
     const courses = scenario === "period-roster" ? state.courses.filter(c => !c.archived_at || assignedCourses.has(c.id)) : state.courses;
-    return { courses, drivers, shifts, requests: ["memo-colors","memo-read","external-vehicles"].includes(scenario) ? [{ driver_id:id(6),request_date:start,slot_id:null }] : [], slots: [], vehicles: state.vehicles, vehicle_driver_links: [], vehicle_loans: [], recent_assignments: [], driver_leases: state.driverLeases };
+    return { courses, drivers, shifts, requests: ["memo-colors","memo-read","external-vehicles"].includes(scenario) ? [{ driver_id:id(6),request_date:start,slot_id:null }] : [], slots: [], vehicles: state.vehicles.map(v => ({ ...v })), vehicle_driver_links: [], vehicle_loans: state.loans, recent_assignments: [], driver_leases: state.driverLeases };
   },
   write(state, request, { role, scenario, driver }) {
     if (scenario === "memo-dispatch" && request.path.startsWith("/api/admin/shifts")
@@ -322,6 +333,14 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
       record(session.driver_id,session.shift_date,"シフト修正を完了");
       state.correctionSessions = state.correctionSessions.filter(item => item.id !== body.id);
       return { ok: true };
+    }
+    if (path === UNAVAILABILITY_PATH) {
+      const caps = driver.capabilities;
+      if (!caps.includes("can_dispatch") && !caps.includes("can_manage_vehicles")) throw new Error("この操作の権限がありません。");
+      const used = (inRange: (date: string) => boolean) => state.shifts.filter(s => s.vehicle_id === body.vehicleId && s.driver_id && inRange(s.shift_date));
+      return writeUnavailability(state, body, { canDetach: caps.includes("can_dispatch"),
+        conflicts: inRange => used(inRange).map(s => ({ date: s.shift_date, driverName: state.drivers.find(d => d.id === s.driver_id)?.name ?? "担当なし" })).sort((a, b) => a.date.localeCompare(b.date)),
+        detach: inRange => used(inRange).forEach(s => { s.vehicle_id = null; }) });
     }
     if (path === "/api/admin/shifts/vehicle") {
       if (role !== "admin") throw new Error("この操作の権限がありません。");

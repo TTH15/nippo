@@ -1,6 +1,6 @@
 # API・権限一覧
 
-この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 356 操作（246 ルート）。
+この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 357 操作（246 ルート）。
 
 - 「入口の権限・条件」はルート先頭のガードを示す。会社・所有者・対象状態・追加権限などの処理内条件も適用されるため、この列だけで実行可否は確定しない。
 - `requireAuth(req, "DRIVER")` はDRIVERロール限定ではない。認証済み本人の操作を表し、所属状態も検証する。
@@ -44,7 +44,7 @@
 
 「ドライバーとして扱う」が有効なメンバーには、ロールを問わず本人の日報提出、希望休管理、シフト・報酬閲覧、プロフィール管理の本人権限が付く。本人権限は全社の `can_*` と別に判定される。
 
-## 管理（245件）
+## 管理（246件）
 
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
@@ -250,7 +250,6 @@
 | POST | `/api/admin/shifts/times` | シフト行の時間・集合場所の個別上書き（A2 時間モデル） | can_manage_shifts |
 | GET | `/api/admin/shifts/vehicle` | シフト・vehicleの取得 | can_dispatch |
 | POST | `/api/admin/shifts/vehicle` | シフト行への車両割当（配車）。シフト編集（can_manage_shifts）から独立した | can_dispatch |
-| POST | `/api/admin/shifts/vehicle-loans` | 車両の日毎の貸出中を設定/解除（loaned で切替） | いずれか [can_dispatch, can_manage_vehicles] |
 | GET | `/api/admin/spot-jobs` | 単発案件一覧＋参加者ピッカー候補 | can_view_shifts |
 | POST | `/api/admin/spot-jobs` | 単発案件を作成（参加者込み） | can_manage_shifts |
 | DELETE | `/api/admin/spot-jobs/[id]` | 単発案件を削除（参加者は CASCADE で消える） | can_manage_shifts |
@@ -293,6 +292,8 @@
 | GET | `/api/admin/vehicles/check-number` | 車両・check numberの取得 | can_manage_vehicles |
 | GET | `/api/admin/vehicles/oil-alert-count` | オイル交換が迫っている（接近 or 要交換）車両の台数（互換維持） | can_view_vehicles |
 | GET | `/api/admin/vehicles/recovery` | 全車両の回収済み額・残額（回収v2の集計だけを返す軽量エンドポイント） | can_view_vehicles |
+| GET | `/api/admin/vehicles/unavailability` | 今日以降にかかる期間の一覧 | いずれか [can_view_vehicles, can_view_shifts] |
+| POST | `/api/admin/vehicles/unavailability` | 登録・変更・解除 | いずれか [can_dispatch, can_manage_vehicles] |
 
 ## apply（1件）
 

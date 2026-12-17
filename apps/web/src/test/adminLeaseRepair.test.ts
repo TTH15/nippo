@@ -13,7 +13,7 @@ import { GET as leaseGet, PUT as leasePut } from "@/app/api/admin/driver-lease/r
 import { GET as shiftsGet, POST as shiftPost } from "@/app/api/admin/shifts/route";
 import { PATCH as shiftDriverOrderPatch } from "@/app/api/admin/shifts/driver-order/route";
 import { POST as vehiclePost } from "@/app/api/admin/shifts/vehicle/route";
-import { POST as loanPost } from "@/app/api/admin/shifts/vehicle-loans/route";
+import { GET as periodsGet, POST as periodPost } from "@/app/api/admin/vehicles/unavailability/route";
 import { GET as vehiclesGet, POST as vehicleCreate } from "@/app/api/admin/vehicles/route";
 import { PUT as vehiclePut } from "@/app/api/admin/vehicles/[id]/route";
 
@@ -170,8 +170,32 @@ describe("シフトと配車の会社境界", () => {
     failedTable="vehicle_loans";
     expect((await vehiclePost(request({shiftDate:"2026-09-01",courseId:course,vehicleId:vehicle}))).status).toBe(500); expect(writes).toEqual([]);
   });
-  it.each([true,false])("他社車両の社外貸出を設定・解除できない: %s",async loaned => {
-    expect((await loanPost(request({vehicleId:otherVehicle,date:"2026-09-01",loaned}))).status).toBe(404); expect(writes).toEqual([]);
+  describe("使えない期間", () => {
+    const start = "2099-09-01", end = "2099-09-03";
+    beforeEach(() => { tables.shifts = [{ ...tables.shifts[0], shift_date: "2099-09-02", courses: { org_id: "org-a" }, "courses.org_id": "org-a", drivers: { name: "自社" } }]; });
+    it.each([{ period: { start, end }, reason: "故障" }, { period: null, replace: { start, end } }])("他社車両を登録・解除できない: %o", async body => {
+      expect((await periodPost(request({ vehicleId: otherVehicle, ...body }))).status).toBe(404); expect(writes).toEqual([]);
+    });
+    it("配車が残っていれば保存せず、外す日を返す。確認後は外してから登録する", async () => {
+      const body = { vehicleId: vehicle, period: { start, end }, reason: "故障" };
+      expect(await (await periodPost(request(body))).json()).toEqual({ ok: false, canDetach: true, conflicts: [{ date: "2099-09-02", driverName: "自社" }] });
+      expect(writes).toEqual([]);
+      expect(await (await periodPost(request({ ...body, detach: true }))).json()).toEqual({ ok: true });
+      expect(writes).toEqual(["shifts", "vehicle_loans"]);
+      expect(tables.shifts[0].vehicle_id).toBeNull();
+    });
+    it("終わり未定は車両の使用不可として保存し、解除で戻す", async () => {
+      tables.shifts = [];
+      const open = { start: null, end: null };
+      await periodPost(request({ vehicleId: vehicle, period: open, reason: "修理中" }));
+      expect(tables.vehicles[0]).toMatchObject({ is_unavailable: true, unavailable_reason: "修理中" });
+      expect(await (await periodsGet(request())).json()).toEqual({ periods: [{ vehicleId: vehicle, reason: "修理中", start: null, end: null }] });
+      await periodPost(request({ vehicleId: vehicle, period: null, replace: open }));
+      expect(tables.vehicles[0]).toMatchObject({ is_unavailable: false, unavailable_reason: null });
+    });
+    it.each([{ period: { start: end, end: start }, reason: "故障" }, { period: { start, end }, reason: " " }, { period: { start: "2000-01-01", end: "2000-01-02" }, reason: "貸出" }, { period: null }])("不正な期間を拒否する: %o", async body => {
+      expect((await periodPost(request({ vehicleId: vehicle, ...body }))).status).toBe(400); expect(writes).toEqual([]);
+    });
   });
 });
 

@@ -11,6 +11,7 @@ vi.mock("@/server/shiftRequests/diff", () => import("../../../../../../../../scr
 vi.mock("@/lib/components/AdminLayout", () => ({ AdminLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("@/lib/components/VehiclePlate", () => ({
   formatPlateNumeric: (value: string) => value,
+  formatPlateOneLine: (vehicle: { number_numeric?: string | null }) => vehicle.number_numeric ?? "—",
   VehiclePlate: ({ vehicle }: { vehicle: { id: string } }) => <span data-testid="vehicle-plate">{vehicle.id}</span>,
 }));
 import ShiftsPage from "./page";
@@ -78,7 +79,7 @@ describe("本番シフトページの表示操作", () => {
     const balances = table.querySelectorAll('[data-vehicle-balance="2"]');
     expect(balances.length).toBeGreaterThan(0);
     expect(balances[0]).toHaveTextContent("+2");
-    expect(balances[0]).toHaveAttribute("title", "車 余り2台");
+    expect(balances[0]).toHaveAttribute("aria-label", "車 余り2台。車の一覧を開く");
     const frames = table.querySelectorAll("[data-duplicate-vehicle]");
     expect(frames.length).toBeGreaterThan(0);
     expect(frames[0]).toHaveAttribute("title", "同じ車両を2人以上に割り当てています");

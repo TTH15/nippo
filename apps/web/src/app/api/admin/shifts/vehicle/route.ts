@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, isAuthError } from "@/server/auth";
 import { supabase } from "@/server/db/client";
+import { loanReason } from "@/lib/vehicleUnavailability";
 import { adminMutationError, belongsToOrg, isDateOnly, isUuid } from "@/server/db/adminResourceScope";
 import { logShiftChange } from "@/server/shiftLog";
 import { externalPlateData } from "@/lib/shiftExport/externalPlate";
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
     const resolvedVehicleId =
       !external && vehicleId && typeof vehicleId === "string" ? vehicleId : null;
 
-    // 貸出中の車両はその日付に紐付け不可。
+    // 使えない期間（貸出・故障・整備など）の車両は紐付け不可。
     if (resolvedVehicleId) {
       const { data: vehicle, error: vehicleError } = await supabase
         .from("vehicles")
@@ -113,14 +114,14 @@ export async function POST(req: NextRequest) {
 
       const { data: loan, error: loanError } = await supabase
         .from("vehicle_loans")
-        .select("id")
+        .select("id, note")
         .eq("vehicle_id", resolvedVehicleId)
         .eq("loan_date", shiftDate)
         .maybeSingle();
       if (loanError) throw loanError;
       if (loan) {
         return NextResponse.json(
-          { error: "この車両は同日が貸出中のため、シフトに紐付けできません。" },
+          { error: `この車両はこの日使えません（${loanReason(loan.note)}）。` },
           { status: 409 },
         );
       }

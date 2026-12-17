@@ -453,3 +453,14 @@ export function VehiclePlate({
     </div>
   );
 }
+
+/** 「京都 480 り 12-34」。読み上げ・並べ替え・文字だけの場所に使う */
+export function formatPlateOneLine(v: VehiclePlateData): string {
+  const parts = [
+    v.number_prefix ?? "",
+    v.number_class ?? "",
+    v.number_hiragana ?? "",
+    v.number_numeric ? formatPlateNumeric(v.number_numeric) : "",
+  ].filter((x) => String(x).trim() !== "");
+  return parts.join(" ").trim() || "—";
+}

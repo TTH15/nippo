@@ -6,6 +6,7 @@
 //   設計: docs/vehicle-session-flow.md §8.1,§8.3,§13
 // ============================================================
 
+import { LOAN_REASON, loanReason } from "@/lib/vehicleUnavailability";
 import { supabase } from "@/server/db/client";
 
 // §8.3 のスキャンエラー全種
@@ -86,6 +87,13 @@ export async function authorizeVehicleForOrg(
 
   // 所有org なら即OK
   if (vehicle.ownerOrgId && vehicle.ownerOrgId === requesterOrgId) {
+    // 故障・整備など、期間を決めて止めている日は、終わり未定の使用不可と同じく使わせない
+    const { data: stop } = await supabase
+      // tenant-scope-ok: 直上の条件で requesterOrgId が所有する車両と確認済み
+      .from("vehicle_loans").select("note").eq("vehicle_id", vehicle.id).eq("loan_date", onDate).maybeSingle();
+    if (stop && loanReason(stop.note) !== LOAN_REASON) {
+      return { code: "vehicle_inactive", vehicle: { ...vehicle, isUnavailable: true, unavailableReason: loanReason(stop.note) } };
+    }
     return { code: "ok", vehicle, usage: "owner" };
   }
 

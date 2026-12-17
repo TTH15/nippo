@@ -6,25 +6,31 @@ import { formatVehicleBalance } from "@/lib/shiftVehicleBalance";
 
 /** 日ヘッダーの「人 N ／ 車 ±N」。人はアイコン＋人数、車は余りを +N（緑）・不足を −N（赤）・ちょうどを 0（灰）で示す。
  *  色だけに頼らず符号も付け、読み上げ・hover には全文を渡す。 */
-export function DayHeadcount({ count, balance, size = "sm" }: { count: number; balance?: { surplus: number }; size?: "sm" | "md" }) {
+export function DayHeadcount({ count, balance, size = "sm", onOpenVehicles }: { count: number; balance?: { surplus: number }; size?: "sm" | "md"; onOpenVehicles?: () => void }) {
   const surplus = balance?.surplus ?? 0;
   const balanceLabel = balance ? formatVehicleBalance(balance) : "";
   // 日付が主役。人・車は日付と同じ太さ（medium）・一回り小さい文字で、色は不足の赤だけを強く出す
   const tone = surplus < 0 ? "text-red-600" : surplus > 0 ? "text-emerald-600" : "text-slate-400";
   const text = size === "md" ? "text-[12px]" : "text-[10.5px]";
   const icon = size === "md" ? "h-3 w-3 opacity-70" : "h-2.5 w-2.5 opacity-70";
+  const vehicles = <>
+    <FontAwesomeIcon icon={faCar} className={icon} aria-hidden />
+    {surplus > 0 ? `+${surplus}` : surplus < 0 ? `−${-surplus}` : "0"}
+  </>;
   return (
-    <span className={`flex items-center justify-center gap-2.5 leading-none mt-1.5 ${text} font-medium tabular-nums`} aria-label={`稼働 ${count} 人${balance ? `、${balanceLabel}` : ""}`}>
+    <span className={`flex items-center justify-center ${onOpenVehicles ? "gap-1" : "gap-2.5"} leading-none mt-1.5 ${text} font-medium tabular-nums`} aria-label={`稼働 ${count} 人${balance ? `、${balanceLabel}` : ""}`}>
       <span className={`inline-flex items-center gap-1 ${count > 0 ? "text-slate-500" : "text-slate-300"}`} title={`稼働 ${count} 人`}>
         <FontAwesomeIcon icon={faUser} className={icon} aria-hidden />
         {count}
       </span>
-      {balance && (
-        <span className={`inline-flex items-center gap-1 ${tone}`} title={balanceLabel} data-vehicle-balance={surplus}>
-          <FontAwesomeIcon icon={faCar} className={icon} aria-hidden />
-          {surplus > 0 ? `+${surplus}` : surplus < 0 ? `−${-surplus}` : "0"}
-        </span>
-      )}
+      {balance && (onOpenVehicles ? (
+        <button type="button" onClick={onOpenVehicles} aria-label={`${balanceLabel}。車の一覧を開く`} data-vehicle-balance={surplus}
+          className={`inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white transition-colors hover:bg-slate-100 ${size === "md" ? "h-9 px-3" : "h-6 px-1.5"} ${tone}`}>
+          {vehicles}
+        </button>
+      ) : (
+        <span className={`inline-flex items-center gap-1 ${tone}`} title={balanceLabel} data-vehicle-balance={surplus}>{vehicles}</span>
+      ))}
     </span>
   );
 }
