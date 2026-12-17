@@ -100,6 +100,39 @@ try {
   await stopWeb();
   await startWeb();
 
+  // ---- 車の使えない期間（実際のPostgRESTと過去日の保護を通す） ----
+  {
+    const car = id(60), [from, mid, to] = [day(10), day(11), day(12)];
+    const call = async (who, body, options) => {
+      const res = await fetch(`${origin}/api/admin/vehicles/unavailability`, { method: body ? 'POST' : 'GET', ...(body ? { body: JSON.stringify(body) } : {}),
+        headers: { authorization: `Bearer ${await adminJwt(who, options)}`, 'content-type': 'application/json' } });
+      return { status: res.status, body: await res.json() };
+    };
+    const rows = () => sql(`SELECT loan_date||':'||coalesce(note,'') FROM vehicle_loans WHERE vehicle_id='${car}' ORDER BY loan_date`);
+    sql(`INSERT INTO shifts(shift_date,course_id,driver_id,vehicle_id) VALUES('${mid}','${id(40)}','${people.driver}','${car}')`);
+    const body = { vehicleId: car, period: { start: from, end: to }, reason: '故障' };
+    equal((await call('viewer', body)).status, 403, 'viewer cannot save');
+    equal((await call('other', body, { org: orgB })).status, 404, 'other company cannot save');
+    equal((await call('admin', body)).body, { ok: false, canDetach: true, conflicts: [{ date: mid, driverName: '佐藤 花子' }] });
+    equal(rows(), '', 'conflict saves nothing');
+    equal(await call('admin', { ...body, detach: true }), { status: 200, body: { ok: true } });
+    equal(rows(), [from, mid, to].map(d => `${d}:故障`).join('\n'));
+    equal(sql(`SELECT count(*) FROM shifts WHERE shift_date='${mid}' AND vehicle_id IS NULL`), '1', 'shift is detached');
+    equal((await call('viewer')).body.periods.filter(p => p.vehicleId === car), [{ vehicleId: car, reason: '故障', start: from, end: to }]);
+    equal((await call('admin', { vehicleId: car, replace: body.period, period: { start: mid, end: mid }, reason: '整備' })).body, { ok: true });
+    equal(rows(), `${mid}:整備`, 'shortening removes the other days');
+    // 終わり未定。今日以降の配車（翌日の1件）も重なりに出る
+    const open = { vehicleId: car, replace: { start: mid, end: mid }, period: { start: null, end: null }, reason: '事故修理' };
+    equal((await call('admin', open)).body.conflicts, [{ date: day(1), driverName: '佐藤 花子' }]);
+    equal((await call('admin', { ...open, detach: true })).body, { ok: true });
+    equal(sql(`SELECT is_unavailable||':'||unavailable_reason FROM vehicles WHERE id='${car}'`), 'true:事故修理');
+    equal(rows(), '');
+    equal((await call('admin', { vehicleId: car, replace: { start: null, end: null }, period: null })).body, { ok: true });
+    equal(sql(`SELECT is_unavailable||':'||coalesce(unavailable_reason,'') FROM vehicles WHERE id='${car}'`), 'false:');
+    // 以降の試験のために元へ戻す
+    sql(`DELETE FROM shifts WHERE shift_date='${mid}'; UPDATE shifts SET vehicle_id='${car}' WHERE shift_date='${day(1)}' AND course_id='${id(40)}' AND slot=1; DELETE FROM shift_change_logs;`);
+  }
+
   // ---- 発見 ----
   const unauthorized = await fetch(`${origin}/api/mcp`, { method: 'POST', body: '{}' });
   equal(unauthorized.status, 401);

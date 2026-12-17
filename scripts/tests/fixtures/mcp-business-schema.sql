@@ -19,8 +19,8 @@ CREATE TABLE course_cycles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), course
 CREATE TABLE driver_identities(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid REFERENCES drivers(id));
 CREATE TABLE driver_courses(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_identity_id uuid REFERENCES driver_identities(id), course_id uuid REFERENCES courses(id), cycle_no integer NOT NULL DEFAULT 0);
 CREATE TABLE vehicles(id uuid PRIMARY KEY, owner_org_id uuid REFERENCES organizations(id), number_prefix text, number_class text, number_hiragana text, number_numeric text, plate_color text NOT NULL DEFAULT 'black',
-  manufacturer text, brand text, is_disposed boolean DEFAULT false, is_unavailable boolean DEFAULT false);
-CREATE TABLE vehicle_loans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), vehicle_id uuid REFERENCES vehicles(id), loan_date date);
+  manufacturer text, brand text, is_disposed boolean DEFAULT false, is_unavailable boolean DEFAULT false, unavailable_reason text, updated_at timestamptz DEFAULT now());
+CREATE TABLE vehicle_loans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), vehicle_id uuid REFERENCES vehicles(id), loan_date date, note text, borrower_org_id uuid, UNIQUE(vehicle_id, loan_date));
 CREATE TABLE shifts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), shift_date date, course_id uuid REFERENCES courses(id), cycle_no integer DEFAULT 0, slot integer DEFAULT 1,
   driver_id uuid REFERENCES drivers(id), vehicle_id uuid REFERENCES vehicles(id), uses_external_vehicle boolean DEFAULT false,
   meeting_place text, meeting_time text, arrival_time text, end_time text, updated_at timestamptz DEFAULT now(), UNIQUE(shift_date, course_id, cycle_no, slot));
