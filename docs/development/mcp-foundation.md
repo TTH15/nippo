@@ -91,7 +91,7 @@ Claude / ChatGPT などのAIアプリから、本人の権限の範囲でハコ�
 
 ## 有効にする手順
 
-1. `supabase/migrations/20261216090000_mcp_foundation.sql`、続けて `20261217070000_mcp_write_tools.sql`、`20261217090000_mcp_company_rules.sql` を適用する。既存の表への変更は `shift_change_logs` の列と索引の追加だけ。**アプリの公開より先に適用する**（未適用で `MCP_ENABLED=1` にすると外部連携の画面が読み込めない）。
+1. `supabase/migrations/20261216090000_mcp_foundation.sql`、続けて `20261217070000_mcp_write_tools.sql`、`20261217090000_mcp_company_rules.sql`、`20261217110000_course_groups.sql` を適用する。既存の表への変更は `shift_change_logs` の列と索引、`courses` の `group_id` 列・制約・索引・トリガーの追加だけ。**アプリの公開より先に適用する**（未適用で `MCP_ENABLED=1` にすると外部連携の画面が読み込めない）。
 2. 環境変数を設定してデプロイする。
 3. 会社設定の管理者が「設定 > 外部連携」で有効にする（直前の本人確認が必要）。
 4. 「接続用URLをコピー」で写し、AIアプリのコネクタ追加に貼る。その後ハコ虎へログインし、許可画面で範囲を選ぶ。

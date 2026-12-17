@@ -389,7 +389,7 @@ try {
   const [yamato, amazon] = [id(70), id(71)];
   sql(`INSERT INTO carriers VALUES('${yamato}','ヤマト'),('${amazon}','アマゾン'); INSERT INTO company_carriers VALUES('${orgA}','${yamato}'),('${orgA}','${amazon}'),('${orgB}','${yamato}');
     UPDATE courses SET carrier_id='${yamato}'; INSERT INTO courses(id,org_id,carrier_id,name) VALUES('${id(42)}','${orgA}','${yamato}','東コース'),('${id(43)}','${orgA}','${amazon}','南コース');
-    INSERT INTO role_capabilities SELECT r, c FROM unnest(ARRAY['${id(30)}','${id(32)}']::uuid[]) r, unnest(ARRAY['can_view_org_settings','can_manage_courses']) c;
+    INSERT INTO role_capabilities SELECT r, c FROM unnest(ARRAY['${id(30)}','${id(32)}']::uuid[]) r, unnest(ARRAY['can_view_org_settings','can_manage_courses','can_manage_carriers']) c;
     INSERT INTO role_capabilities VALUES('${id(31)}','can_view_org_settings')`);
   const [courseAdmin, courseViewer, courseOther] = [await adminJwt('admin'), await adminJwt('viewer'), await adminJwt('other', { org: orgB })];
   const api = async (token, method, path, body) => {
@@ -420,6 +420,13 @@ try {
   await api(courseAdmin, 'PUT', `courses/${id(42)}`, { carrier_id: yamato });
   equal((await saveGroup({ id: ec.data.id, name: 'EC', addCourseIds: [id(40)] })).status, 200);
   equal((await api(courseAdmin, 'DELETE', `course-groups?id=${retail.data.id}`)).status, 200);
+  // 自社だけが使うキャリアでも、区分が残っている間は消せない。
+  const spare = id(72);
+  sql(`INSERT INTO carriers VALUES('${spare}','予備'); INSERT INTO company_carriers VALUES('${orgA}','${spare}')`);
+  const spareGroup = (await saveGroup({ carrierId: spare, name: 'EC' })).data.id;
+  equal((await api(courseAdmin, 'DELETE', `carriers/${spare}`)).status, 409, 'a carrier with groups is kept');
+  await api(courseAdmin, 'DELETE', `course-groups?id=${spareGroup}`);
+  equal((await api(courseAdmin, 'DELETE', `carriers/${spare}`)).status, 200);
   sql(`BEGIN; DELETE FROM carriers WHERE id='${yamato}'; DO $$ BEGIN ASSERT (SELECT count(*) FROM courses WHERE group_id IS NOT NULL) = 0; END $$; ROLLBACK`);
   checks++;
 

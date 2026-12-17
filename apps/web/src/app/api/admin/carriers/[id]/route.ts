@@ -69,11 +69,19 @@ export async function DELETE(
     .select("id", { count: "exact", head: true })
     .eq("carrier_id", id);
 
-  if ((unitCount ?? 0) > 0 || (reportCount ?? 0) > 0) {
+  // 区分が残っていれば消さない。連鎖で消えると、区分を使う会社のルールが黙って効かなくなる。
+  // 表が無い環境（20261217110000 の適用前）では null になり、区分なしとして扱う。
+  const { count: groupCount } = await supabase
+    // tenant-scope-ok: 共有マスタの参照整合の確認なので全org を数える。結果は真偽判定のみで他社データは返さない。
+    .from("course_groups")
+    .select("id", { count: "exact", head: true })
+    .eq("carrier_id", id);
+
+  if ((unitCount ?? 0) > 0 || (reportCount ?? 0) > 0 || (groupCount ?? 0) > 0) {
     return NextResponse.json(
       {
         error:
-          "このキャリアは利用中のため削除できません（unit または日報が紐づいています）。無効化してください。",
+          "このキャリアは利用中のため削除できません（unit・日報・コースの区分のいずれかが紐づいています）。無効化してください。",
       },
       { status: 409 },
     );
