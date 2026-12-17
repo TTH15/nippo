@@ -5,6 +5,7 @@ import { assertPeriod, matchEntities } from "./businessData";
 import { buildConfig } from "./config";
 import { normalizeClientMetadata } from "./oauthProvider";
 import { openRecord, sealRecord } from "./recordStore";
+import { toWriteError } from "./writes";
 
 const secret = "0123456789abcdef0123456789abcdef";
 const env = { MCP_PUBLIC_ORIGIN: "https://app.example", MCP_OAUTH_SECRET: secret, JWT_SECRET: "another-secret" } as unknown as NodeJS.ProcessEnv;
@@ -23,6 +24,22 @@ describe("期間", () => {
   it("31日まで。実在しない日付と逆順は受け付けない", () => {
     expect(() => assertPeriod("2026-12-01", "2026-12-31")).not.toThrow();
     for (const [from, to] of [["2026-12-01", "2027-01-01"], ["2026-02-30", "2026-03-01"], ["2026-12-02", "2026-12-01"]]) expect(() => assertPeriod(from, to)).toThrow();
+  });
+});
+
+describe("保存できなかったとき", () => {
+  it("競合・入力・不明を区別し、DBの文面は見せてよいものだけ通す", () => {
+    expect(toWriteError({ code: "40001", message: "internal", details: "change:2" })).toMatchObject({ code: "CONFLICT", position: 2 });
+    expect(toWriteError({ code: "40P01" }).code).toBe("CONFLICT");
+    expect(toWriteError({ code: "MCP01", message: "この車両は貸出中です" }).message).toContain("この車両は貸出中です");
+    const other = toWriteError({ code: "23514", message: "secret_table" });
+    expect(other.code).toBe("VALIDATION_ERROR");
+    expect(other.message).not.toContain("secret_table");
+  });
+  it("応答が届かないときは、保存していないと言い切らない", () => {
+    const error = toWriteError({ message: "fetch failed" });
+    expect(error.code).toBe("UNAVAILABLE");
+    expect(error.message).not.toContain("保存していません");
   });
 });
 

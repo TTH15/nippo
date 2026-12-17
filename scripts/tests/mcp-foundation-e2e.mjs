@@ -45,11 +45,13 @@ try {
   docker(['run', '--rm', '-d', '--network', tag, '--name', `${tag}-db`, '-e', 'POSTGRES_PASSWORD=fixture-only', 'postgres:17']);
   await until('postgres', () => docker(['exec', `${tag}-db`, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']));
   sql(readFileSync('scripts/tests/fixtures/mcp-business-schema.sql', 'utf8'));
-  sql(readFileSync('supabase/migrations/20261216090000_mcp_foundation.sql', 'utf8'));
+  // 画面と同じ割当関数と、過去日を守るトリガーも本番のSQLをそのまま使う。
+  for (const file of ['172_assign_shift_driver', '20261205123933_correct_shift_vehicle_with_history', '20261206224631_shift_external_vehicle_details', '20261216090000_mcp_foundation', '20261217070000_mcp_write_tools']) sql(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'));
+  sql('CREATE TRIGGER guard_finalized_shift BEFORE INSERT OR UPDATE OR DELETE ON shifts FOR EACH ROW EXECUTE FUNCTION guard_finalized_shift()');
   sql(`INSERT INTO organizations VALUES('${orgA}','架空運送A','active'),('${orgB}','架空運送B','active');
     INSERT INTO identities VALUES('${identity.admin}','a'),('${identity.viewer}','v'),('${identity.driver}','d'),('${identity.other}','o');
     INSERT INTO roles VALUES('${id(30)}','${orgA}','ADMIN'),('${id(31)}','${orgA}','SHIFT_ONLY'),('${id(32)}','${orgB}','ADMIN');
-    INSERT INTO role_capabilities SELECT r, c FROM unnest(ARRAY['${id(30)}','${id(32)}']::uuid[]) r, unnest(ARRAY['can_view_shifts','can_view_vehicles','can_manage_org_settings']) c;
+    INSERT INTO role_capabilities SELECT r, c FROM unnest(ARRAY['${id(30)}','${id(32)}']::uuid[]) r, unnest(ARRAY['can_view_shifts','can_view_vehicles','can_manage_org_settings','can_manage_shifts','can_dispatch']) c;
     INSERT INTO role_capabilities VALUES('${id(31)}','can_view_shifts');
     INSERT INTO drivers(id,org_id,identity_id,name,role,role_id) VALUES('${people.admin}','${orgA}','${identity.admin}','架空 管理','ADMIN','${id(30)}'),
       ('${people.viewer}','${orgA}','${identity.viewer}','架空 閲覧','SHIFT_ONLY','${id(31)}'),('${people.driver}','${orgA}','${identity.driver}','佐藤 花子','DRIVER',NULL),
@@ -212,7 +214,7 @@ try {
   const denial = await interact(denyGo, denied.uid, 'deny', admin, {});
   check((await denyGo(denial.body.location)).headers.get('location').includes('error=access_denied'), 'denial returns to the client');
   const allScopes = browser(); const unscoped = await begin(allScopes, { scope: undefined });
-  equal((await interact(allScopes, unscoped.uid, 'details', admin)).body.scopes.length, 2, 'missing scope shows every choice');
+  equal((await interact(allScopes, unscoped.uid, 'details', admin)).body.scopes.length, 4, 'missing scope shows every choice');
 
   // ---- トークン ----
   const { code, verifier } = await connect('admin', { go });
@@ -269,6 +271,141 @@ try {
   equal(await mcp(limited.access_token, async client => (await client.listTools()).tools.some(t => t.name === 'get_vehicle_availability')), false);
   equal((await call(limited.access_token, 'resolve_entities', { type: 'vehicle', queries: ['1201'] })).data.error.code, 'FORBIDDEN');
   check(!('vehicleId' in (await call(limited.access_token, 'get_shift_context', { from: day(1), to: day(1) })).data.assignments[0]), 'vehicle IDs need the vehicle scope');
+
+  // ---- 変更 ----
+  const writeScopes = ['shifts:read', 'vehicles:read', 'shifts:write', 'dispatch:write'];
+  const wantAll = { scope: writeScopes.join(' ') };
+  const halfGo = browser(); const half = await begin(halfGo, wantAll);
+  equal((await interact(halfGo, half.uid, 'approve', admin, { scopes: ['shifts:write'] })).status, 400, 'writing needs the matching read scope');
+  const viewerWrite = browser(); const viewerWriteStart = await begin(viewerWrite, wantAll);
+  equal((await interact(viewerWrite, viewerWriteStart.uid, 'details', viewer)).body.scopes.filter(s => s.available).map(s => s.scope), ['shifts:read'], 'viewer is not offered write scopes');
+  equal((await interact(viewerWrite, viewerWriteStart.uid, 'approve', viewer, { scopes: ['shifts:read', 'shifts:write'] })).status, 400, 'viewer cannot delegate writing');
+
+  const writer = await tokenFor('admin', { scopes: writeScopes, overrides: wantAll });
+  const write = async (name, changes, token = writer.access_token) => {
+    sql('UPDATE mcp_connections SET window_calls=0');
+    return call(token, name, { changes });
+  };
+  const toolList = token => mcp(token, async client => (await client.listTools()).tools);
+  const writeTools = (await toolList(writer.access_token)).filter(tool => !tool.annotations.readOnlyHint);
+  equal(writeTools.map(tool => tool.name).sort(), ['assign_vehicles', 'set_staffing_requirements', 'update_shifts']);
+  check(writeTools.every(tool => tool.annotations.destructiveHint === true), 'apps are told these tools change data');
+  equal((await call(writer.access_token, 'get_context')).data.readOnly, false);
+  const hidden = await mcp(tokens.access_token, client => client.callTool({ name: 'update_shifts', arguments: { changes: [] } })).then(r => !!r.isError, () => true);
+  check(hidden, 'a read-only connection has no write tool');
+
+  const at = (slot, extra = {}) => ({ date: day(3), courseId: id(40), cycleNo: 0, slot, ...extra });
+  const seat = (slot, date = day(3)) => sql(`SELECT coalesce(driver_id::text,'-')||' '||coalesce(vehicle_id::text,'-') FROM shifts WHERE shift_date='${date}' AND course_id='${id(40)}' AND slot=${slot}`);
+  const created = await write('update_shifts', [at(1, { driverId: people.driver, expectedDriverId: null })]);
+  equal([created.isError, created.data.changedCount, created.data.warnings], [false, 1, []], JSON.stringify(created.data));
+  equal(created.data.items[0].after.driverId, people.driver);
+  equal(seat(1), `${people.driver} -`);
+  const again = await write('update_shifts', [at(1, { driverId: people.driver, expectedDriverId: null })]);
+  equal([again.isError, again.data.changedCount], [false, 0], 'a resent request has no further effect');
+
+  const stale = await write('update_shifts', [at(2, { driverId: people.admin, expectedDriverId: null }), at(1, { driverId: people.viewer, expectedDriverId: people.admin })]);
+  equal([stale.data.error.code, stale.data.error.changeIndex], ['CONFLICT', 1], 'someone else changed it');
+  equal([seat(1), seat(2)], [`${people.driver} -`, ''], 'nothing is saved when one change fails');
+
+  for (const [change, label] of [
+    [at(1, { date: day(-1), driverId: people.driver, expectedDriverId: null }), 'past date'],
+    [at(1, { date: day(400), driverId: people.driver, expectedDriverId: null }), 'far future'],
+    [at(1, { courseId: id(41), driverId: people.driver, expectedDriverId: null }), 'other tenant course'],
+    [at(1, { driverId: people.other, expectedDriverId: people.driver }), 'other tenant driver'],
+    [at(1, { cycleNo: 2, driverId: people.driver, expectedDriverId: null }), 'unknown cycle'],
+    [at(9, { driverId: people.driver, expectedDriverId: null }), 'slot gap'],
+    [at(1, { date: '2027-02-30', driverId: people.driver, expectedDriverId: null }), 'impossible date'],
+  ]) {
+    const refused = await write('update_shifts', [change]);
+    equal(refused.data.error?.code, 'VALIDATION_ERROR', `${label}: ${JSON.stringify(refused.data)}`);
+  }
+  equal((await write('update_shifts', [at(1, { driverId: null, expectedDriverId: people.driver }), at(1, { driverId: null, expectedDriverId: null })])).data.error.code, 'VALIDATION_ERROR', 'duplicate seat');
+  const tooMany = await mcp(writer.access_token, client => client.callTool({ name: 'update_shifts', arguments: { changes: Array.from({ length: 51 }, (_, i) => at(i + 1, { driverId: null, expectedDriverId: null })) } })).then(r => !!r.isError, () => true);
+  check(tooMany, '50 changes at most');
+
+  const warned = await write('update_shifts', [{ date: day(2), courseId: id(40), cycleNo: 0, slot: 1, driverId: people.driver, expectedDriverId: null },
+    { date: day(2), courseId: id(40), cycleNo: 0, slot: 2, driverId: people.admin, expectedDriverId: null }]);
+  equal(warned.data.warnings.map(w => [w.kind, w.driverId]).sort(), [['day_off', people.driver], ['not_eligible', people.admin]].sort(), 'saved, with points to review');
+
+  const car = (slot, vehicleId, extra = {}) => at(slot, { vehicleId, expectedDriverId: people.driver, expectedVehicleId: null, ...extra });
+  equal((await write('assign_vehicles', [car(1, id(60))])).data.items[0].after.vehicleId, id(60));
+  equal((await write('assign_vehicles', [car(1, id(61))])).data.error.code, 'CONFLICT', 'vehicle changed since it was read');
+  equal((await write('assign_vehicles', [car(1, id(61), { expectedDriverId: people.viewer, expectedVehicleId: id(60) })])).data.error.code, 'CONFLICT', 'driver changed since it was read');
+  equal((await write('assign_vehicles', [car(1, id(62), { expectedVehicleId: id(60) })])).data.error.code, 'VALIDATION_ERROR', 'other tenant vehicle');
+  check((await write('assign_vehicles', [{ date: day(1), courseId: id(40), cycleNo: 0, slot: 1, vehicleId: id(61), expectedDriverId: people.driver, expectedVehicleId: id(60) }])).data.error.message.includes('貸出中'), 'vehicle on loan');
+  equal((await write('assign_vehicles', [car(5, id(60))])).data.error.code, 'VALIDATION_ERROR', 'empty seat');
+  equal((await write('assign_vehicles', [car(1, null, { usesExternalVehicle: true, expectedVehicleId: id(60) })])).data.items[0].after, { driverId: people.driver, vehicleId: null, usesExternalVehicle: true });
+  equal((await write('assign_vehicles', [car(1, id(60))])).data.error.code, 'CONFLICT', 'an external vehicle is not overwritten unseen');
+  equal((await write('assign_vehicles', [car(1, id(60), { expectedUsesExternalVehicle: true })])).isError, false);
+  const cleared = await write('update_shifts', [at(1, { driverId: null, expectedDriverId: people.driver })]);
+  equal([cleared.data.items[0].before.vehicleId, seat(1)], [id(60), '- -'], 'clearing returns what is needed to undo');
+
+  const need = extra => [{ date: day(3), courseId: id(40), cycleNo: 0, ...extra }];
+  equal((await write('set_staffing_requirements', need({ state: 'working', requiredCount: 2, expectedState: null }))).data.items[0].after, { state: 'working', requiredCount: 2 });
+  equal((await write('set_staffing_requirements', need({ state: 'working', expectedState: 'working', expectedRequiredCount: 2 }))).data.error.code, 'VALIDATION_ERROR', 'count is never guessed');
+  const planned = (await call(writer.access_token, 'get_shift_context', { from: day(3), to: day(4) })).data.requirements;
+  equal(planned.map(r => [r.state, r.source]), [['working', 'date'], ['unset', 'none']]);
+  sql(`UPDATE shift_staffing_requirements SET required_count=5 WHERE shift_date='${day(3)}'`);
+  for (const state of ['closed', null]) equal((await write('set_staffing_requirements', need({ state, expectedState: 'working', expectedRequiredCount: 2 }))).data.error.code, 'CONFLICT', 'requirement changed since it was read');
+  equal((await write('set_staffing_requirements', need({ state: 'closed', expectedState: null }))).data.error.code, 'CONFLICT', 'requirement added since it was read');
+  sql(`UPDATE shift_staffing_requirements SET required_count=2 WHERE shift_date='${day(3)}'`);
+  equal((await write('set_staffing_requirements', need({ state: null, expectedState: 'working', expectedRequiredCount: 2 }))).data.items[0].before, { state: 'working', requiredCount: 2 });
+  equal(sql(`SELECT count(*) FROM shift_staffing_requirements WHERE shift_date='${day(3)}'`), '0');
+
+  // 日報がある人は外せない。同じコースの中で枠を入れ替えるだけなら止めない。
+  const today = (slot, driverId, expectedDriverId) => ({ date: day(0), courseId: id(40), cycleNo: 0, slot, driverId, expectedDriverId });
+  await write('update_shifts', [today(1, people.driver, null), today(2, people.admin, null)]);
+  sql(`INSERT INTO daily_reports_v2(org_id,driver_id,report_date,course_id) VALUES('${orgA}','${people.driver}','${day(0)}','${id(40)}')`);
+  for (const next of [null, people.viewer]) {
+    const kept = await write('update_shifts', [today(2, null, people.admin), today(1, next, people.driver)]);
+    equal([kept.data.error?.code, kept.data.error?.changeIndex, kept.data.error?.message.includes('日報')], ['VALIDATION_ERROR', 1, true], JSON.stringify(kept.data));
+  }
+  equal([seat(1, day(0)), seat(2, day(0))], [`${people.driver} -`, `${people.admin} -`], 'nothing moved');
+  equal((await write('update_shifts', [today(1, people.admin, people.driver), today(2, people.driver, people.admin)])).isError, false, 'swapping seats keeps the report');
+
+  // 外すと消える配車と、手入力の他社車両を履歴に残す。
+  sql(`UPDATE shifts SET uses_external_vehicle=true, external_vehicle_company='架空物流', external_vehicle_number='大阪 480 り 5555' WHERE shift_date='${day(0)}' AND slot=1`);
+  const lost = await write('update_shifts', [today(1, null, people.admin)]);
+  equal(lost.data.items[0].vehicleCleared, true);
+  check(!JSON.stringify(lost.data).includes('架空物流'), 'the outside company is kept out of the response');
+  equal(sql(`SELECT before->>'externalCompany' FROM shift_change_logs WHERE shift_date='${day(0)}' AND action='assign_vehicle'`), '架空物流');
+  const mixedCase = extra => ({ date: day(3), courseId: 'ABCDEFAB-0000-4000-8000-000000000001', cycleNo: 0, slot: 1, driverId: null, expectedDriverId: null, ...extra });
+  check((await write('update_shifts', [mixedCase(), mixedCase({ courseId: 'abcdefab-0000-4000-8000-000000000001' })])).data.error.message.includes('重複'), 'UUID case does not hide a duplicate');
+
+  const race2 = await Promise.all([people.viewer, people.admin].map(driverId => call(writer.access_token, 'update_shifts', { changes: [at(1, { driverId, expectedDriverId: null })] })));
+  equal(race2.map(r => r.data.error?.code ?? 'ok').sort(), ['CONFLICT', 'ok'], 'only one of two simultaneous changes wins');
+
+  // 変更の範囲が1つだけの接続は、もう片方を変更できない。
+  const onlyShifts = await tokenFor('admin', { scopes: ['shifts:read', 'shifts:write'], overrides: wantAll });
+  equal((await toolList(onlyShifts.access_token)).filter(t => !t.annotations.readOnlyHint).map(t => t.name).sort(), ['set_staffing_requirements', 'update_shifts']);
+  const noVehicle = await write('update_shifts', [{ date: day(1), courseId: id(40), cycleNo: 0, slot: 1, driverId: people.driver, expectedDriverId: people.driver }], onlyShifts.access_token);
+  check(!JSON.stringify(noVehicle.data).includes(id(60)), 'vehicle IDs need a vehicle scope');
+  const onlyDispatch = await tokenFor('admin', { scopes: ['shifts:read', 'dispatch:write'], overrides: wantAll });
+  equal((await toolList(onlyDispatch.access_token)).map(t => t.name).filter(n => ['get_vehicle_availability', 'assign_vehicles', 'update_shifts'].includes(n)).sort(), ['assign_vehicles', 'get_vehicle_availability']);
+
+  // 履歴。AIからの変更だけに接続が残り、画面からの変更と見分けられる。
+  check(Number(sql('SELECT count(*) FROM shift_change_logs WHERE mcp_connection_id IS NOT NULL')) >= 8, 'every change is logged');
+  equal(sql('SELECT count(*) FROM shift_change_logs WHERE mcp_connection_id IS NULL'), '0');
+  sql(`SELECT assign_shift_driver('${orgA}','${people.admin}','${day(4)}','${id(40)}',0,1,'${people.driver}',NULL,true)`);
+  equal(sql('SELECT count(*) FROM shift_change_logs WHERE mcp_connection_id IS NULL'), '1', 'changes on screen are not marked as AI');
+  check(Number(sql("SELECT count(*) FROM mcp_audit_logs WHERE action='tool.update_shifts' AND result='ok' AND request_id IS NOT NULL")) >= 4);
+  check(Number(sql("SELECT count(*) FROM mcp_audit_logs WHERE action='tool.update_shifts' AND error_code='CONFLICT'")) >= 2);
+  const history = async token => (await (await fetch(`${origin}/api/admin/mcp/connections`, { headers: { Authorization: `Bearer ${token}` } })).json()).changes;
+  const shown = await history(admin);
+  check(shown.length >= 8 && shown.some(row => row.detail === '車両なし → 大阪 480 り 1201') && shown.some(row => row.detail === '2人 → 指定なし'), JSON.stringify(shown));
+  check(shown.every(row => row.clientName === '試験用アプリ' && !/\d{4}-\d{2}/.test(row.target)));
+  equal([await history(viewer), await history(await adminJwt('other', { org: orgB }))], [[], []], 'members and other tenants do not see them');
+
+  // 権限を外した瞬間から変更できない。DB側も、解除した接続と範囲外の操作を拒否する。
+  sql(`DELETE FROM role_capabilities WHERE role_id='${id(30)}' AND capability IN ('can_manage_shifts','can_dispatch')`);
+  equal((await toolList(writer.access_token)).filter(t => !t.annotations.readOnlyHint), [], 'losing the permission removes the tools');
+  sql(`INSERT INTO role_capabilities VALUES('${id(30)}','can_manage_shifts'),('${id(30)}','can_dispatch')`);
+  const direct = (connection, action) => { try { sql(`SET ROLE service_role; SELECT mcp_apply_changes('${orgA}','${people.admin}','${connection}',gen_random_uuid(),'${action}','[{"date":"${day(3)}","courseId":"${id(40)}","cycleNo":0,"slot":1,"driverId":null}]')`); return 'saved'; } catch (error) { return /Invalid connection/.test(String(error.stderr)) ? 'refused' : String(error.stderr); } };
+  const connectionOf = scopes => sql(`SELECT id FROM mcp_connections WHERE revoked_at IS NULL AND driver_id='${people.admin}' AND scopes='{${scopes}}' ORDER BY created_at DESC LIMIT 1`);
+  equal(direct(connectionOf('shifts:read,shifts:write'), 'assign_vehicles'), 'refused', 'scope is checked in the database too');
+  const gone = connectionOf('shifts:read,shifts:write');
+  sql(`UPDATE mcp_connections SET revoked_at=now() WHERE id='${gone}'`);
+  equal(direct(gone, 'update_shifts'), 'refused', 'a revoked connection cannot finish a write');
 
   // ---- トークンの用途分離 ----
   equal(await rawStatus(admin), 401, 'admin JWT is not an MCP token');

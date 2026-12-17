@@ -9,9 +9,9 @@ CREATE TABLE drivers(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(i
   works_as_driver boolean NOT NULL DEFAULT true, active_from_month text, active_until_month text, created_at timestamptz DEFAULT '2026-01-01T00:00:00Z');
 CREATE TABLE member_capability_grants(driver_id uuid REFERENCES drivers(id), capability text, PRIMARY KEY(driver_id, capability));
 CREATE FUNCTION auth_session_is_revoked(p_session_id text, p_parent_session_id text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
-CREATE TABLE courses(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(id), name text, uses_cycles boolean DEFAULT false, archived_at timestamptz,
+CREATE TABLE courses(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(id), name text, max_drivers integer NOT NULL DEFAULT 1, uses_cycles boolean DEFAULT false, archived_at timestamptz,
   meeting_place text, meeting_time text, arrival_time text, end_time text);
-CREATE TABLE course_cycles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), course_id uuid REFERENCES courses(id), cycle_no integer, label text,
+CREATE TABLE course_cycles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), course_id uuid REFERENCES courses(id), cycle_no integer, label text, max_drivers integer,
   meeting_place text, meeting_time text, arrival_time text, end_time text, active boolean DEFAULT true);
 CREATE TABLE driver_identities(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid REFERENCES drivers(id));
 CREATE TABLE driver_courses(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_identity_id uuid REFERENCES driver_identities(id), course_id uuid REFERENCES courses(id), cycle_no integer NOT NULL DEFAULT 0);
@@ -20,11 +20,18 @@ CREATE TABLE vehicles(id uuid PRIMARY KEY, owner_org_id uuid REFERENCES organiza
 CREATE TABLE vehicle_loans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), vehicle_id uuid REFERENCES vehicles(id), loan_date date);
 CREATE TABLE shifts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), shift_date date, course_id uuid REFERENCES courses(id), cycle_no integer DEFAULT 0, slot integer DEFAULT 1,
   driver_id uuid REFERENCES drivers(id), vehicle_id uuid REFERENCES vehicles(id), uses_external_vehicle boolean DEFAULT false,
-  meeting_place text, meeting_time text, arrival_time text, end_time text);
+  meeting_place text, meeting_time text, arrival_time text, end_time text, updated_at timestamptz DEFAULT now(), UNIQUE(shift_date, course_id, cycle_no, slot));
+CREATE TABLE shift_change_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, actor_driver_id uuid, action text NOT NULL, shift_date date, course_id uuid,
+  cycle_no integer NOT NULL DEFAULT 0, slot integer, before jsonb, after jsonb, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE daily_reports_v2(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, driver_id uuid, report_date date, course_id uuid, cycle_no integer DEFAULT 0, rejected_at timestamptz);
+CREATE TABLE report_course_requests(id uuid PRIMARY KEY, status text, org_id uuid, driver_id uuid, report_date date, course_id uuid, cycle_no integer);
+CREATE TABLE shift_correction_sessions(id uuid PRIMARY KEY, org_id uuid, driver_id uuid, shift_date date, closed_at timestamptz);
 CREATE TABLE shift_request_slots(id uuid PRIMARY KEY, name text);
 CREATE TABLE shift_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid REFERENCES drivers(id), request_date date, slot_id uuid REFERENCES shift_request_slots(id), note text);
 CREATE TABLE shift_staffing_baselines(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, course_id uuid, cycle_no integer, weekday integer, state text, required_count integer);
-CREATE TABLE shift_staffing_requirements(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, shift_date date, course_id uuid, cycle_no integer, state text, required_count integer);
+CREATE TABLE shift_staffing_requirements(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, shift_date date, course_id uuid, cycle_no integer, state text CHECK(state IN ('working','closed','undecided')),
+  required_count integer, updated_by uuid, updated_at timestamptz DEFAULT now(), UNIQUE(org_id, shift_date, course_id, cycle_no),
+  CHECK((state = 'working') = (required_count IS NOT NULL)));
 CREATE TABLE shift_plan_confirmations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, driver_id uuid, shift_date date, plan_version text, response text);
 CREATE TABLE shift_import_batches(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, extracted jsonb, reverted_at timestamptz, covers_start date, covers_end date, created_at timestamptz DEFAULT now());
 CREATE TABLE shift_readiness_settings(org_id uuid PRIMARY KEY, staffing_due_days integer, confirmation_due_days integer, dispatch_due_days integer, horizon_days integer);

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAuthError, requireAuth, resolveCapabilities } from "@/server/auth";
 import { requireRecentAuth } from "@/server/auth/recentAuth";
 import { isInteractionId } from "@/lib/mcp/connectReturn";
-import { grantableScopes, isMcpScope, MCP_SCOPES, type McpScope } from "@/lib/mcp/scopes";
+import { grantableScopes, isMcpScope, MCP_SCOPES, requiredScope, type McpScope } from "@/lib/mcp/scopes";
 import { supabase } from "@/server/db/client";
 import { mcpConfig } from "./config";
 import { CONNECTION_DAYS, isOrgEnabled } from "./connections";
@@ -83,7 +83,7 @@ export async function handleApproval(req: IncomingMessage, res: ServerResponse, 
       // 名前は連携先の自己申告なので、戻り先のホストも必ず見せる。
       clientHost: redirect.hostname,
       organizationName: org.name, enabled: await isOrgEnabled(orgId), days: CONNECTION_DAYS,
-      scopes: requested.map(scope => ({ scope, label: MCP_SCOPES[scope].label, available: available.includes(scope) })),
+      scopes: requested.map(scope => ({ scope, label: MCP_SCOPES[scope].label, write: MCP_SCOPES[scope].write, available: available.includes(scope) })),
     } };
   }
 
@@ -92,7 +92,8 @@ export async function handleApproval(req: IncomingMessage, res: ServerResponse, 
   if (recent) return fromResponse(recent);
   const body = await readJson(req);
   const chosen = Array.isArray(body?.scopes) ? [...new Set(body.scopes)] : [];
-  if (!chosen.length || !chosen.every((scope): scope is McpScope => typeof scope === "string" && (available as string[]).includes(scope))) {
+  if (!chosen.length || !chosen.every((scope): scope is McpScope => typeof scope === "string" && (available as string[]).includes(scope))
+    || chosen.some(scope => { const needed = requiredScope(scope); return !!needed && !(chosen as string[]).includes(needed); })) {
     return fail(400, "許可する範囲を選んでください");
   }
 

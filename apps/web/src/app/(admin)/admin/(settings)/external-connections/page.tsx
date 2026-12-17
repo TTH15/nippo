@@ -21,6 +21,8 @@ const dateLabel = (value: string | null) => {
   return `${part.year}/${part.month}/${part.day}（${part.weekday}）`;
 };
 
+const timeFormat = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" });
+
 export default function ExternalConnectionsPage() {
   const { data, error, refresh } = useApi<McpConnectionsView>(PATH);
   const recentAuth = useRecentAuthAction();
@@ -82,6 +84,18 @@ export default function ExternalConnectionsPage() {
           </li>)}
         </ul>}
       </section>
+      {data.changes.length > 0 && <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-slate-900">AIによる変更</h2>
+        <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+          {data.changes.map(row => <li key={row.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3">
+            <div className="min-w-0 flex-1 basis-56">
+              <p className="break-words text-xs text-slate-500">{row.target}</p>
+              <p className="break-words text-sm text-slate-900">{row.detail}</p>
+            </div>
+            <p className="min-w-0 break-words text-xs text-slate-500">{dateLabel(row.at)} {timeFormat.format(new Date(row.at))}<br />{row.memberName}（{row.clientName}）</p>
+          </li>)}
+        </ul>
+      </section>}
     </>}
     <ConfirmDialog open={!!target} title="連携を解除" message={target ? `${target.clientName}（${target.memberName}）からハコ虎を使えなくなります。` : ""} confirmLabel="解除する"
       onClose={() => setTarget(null)} onConfirm={() => {
