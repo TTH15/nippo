@@ -46,10 +46,10 @@ try {
   await until('postgres', () => docker(['exec', `${tag}-db`, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']));
   sql(readFileSync('scripts/tests/fixtures/mcp-business-schema.sql', 'utf8'));
   // 画面と同じ割当関数と、過去日を守るトリガーも本番のSQLをそのまま使う。
-  for (const file of ['172_assign_shift_driver', '20261205123933_correct_shift_vehicle_with_history', '20261206224631_shift_external_vehicle_details', '20261216090000_mcp_foundation', '20261217070000_mcp_write_tools']) sql(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'));
+  for (const file of ['172_assign_shift_driver', '20261205123933_correct_shift_vehicle_with_history', '20261206224631_shift_external_vehicle_details', '20261216090000_mcp_foundation', '20261217070000_mcp_write_tools', '20261217090000_mcp_company_rules']) sql(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'));
   sql('CREATE TRIGGER guard_finalized_shift BEFORE INSERT OR UPDATE OR DELETE ON shifts FOR EACH ROW EXECUTE FUNCTION guard_finalized_shift()');
   sql(`INSERT INTO organizations VALUES('${orgA}','架空運送A','active'),('${orgB}','架空運送B','active');
-    INSERT INTO identities VALUES('${identity.admin}','a'),('${identity.viewer}','v'),('${identity.driver}','d'),('${identity.other}','o');
+    INSERT INTO identities(id,name) VALUES('${identity.admin}','a'),('${identity.viewer}','v'),('${identity.driver}','d'),('${identity.other}','o');
     INSERT INTO roles VALUES('${id(30)}','${orgA}','ADMIN'),('${id(31)}','${orgA}','SHIFT_ONLY'),('${id(32)}','${orgB}','ADMIN');
     INSERT INTO role_capabilities SELECT r, c FROM unnest(ARRAY['${id(30)}','${id(32)}']::uuid[]) r, unnest(ARRAY['can_view_shifts','can_view_vehicles','can_manage_org_settings','can_manage_shifts','can_dispatch']) c;
     INSERT INTO role_capabilities VALUES('${id(31)}','can_view_shifts');
@@ -70,6 +70,8 @@ try {
     '-e', `PGRST_DB_URI=postgres://postgres:fixture-only@${tag}-db:5432/postgres`, '-e', 'PGRST_DB_SCHEMAS=public', '-e', 'PGRST_DB_ANON_ROLE=service_role', 'public.ecr.aws/supabase/postgrest:v16.1']);
   // supabase-js は /rest/v1 を付けて呼ぶ。接頭辞と、fixtureでは使わない認証ヘッダーを外して渡す。
   gateway = http.createServer((req, res) => {
+    // 写真の署名だけは保存先の代わりに答える。
+    if (req.url.startsWith('/storage/v1/object/sign/')) { req.resume(); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ signedURL: `${req.url.replace('/storage/v1', '')}?token=fixture` })); }
     const { authorization: _a, apikey: _k, ...headers } = req.headers;
     const upstream = http.request({ host: '127.0.0.1', port: restPort, path: req.url.replace(/^\/rest\/v1/, ''), method: req.method, headers }, reply => { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); });
     upstream.on('error', () => { res.writeHead(502); res.end(); });
@@ -214,7 +216,7 @@ try {
   const denial = await interact(denyGo, denied.uid, 'deny', admin, {});
   check((await denyGo(denial.body.location)).headers.get('location').includes('error=access_denied'), 'denial returns to the client');
   const allScopes = browser(); const unscoped = await begin(allScopes, { scope: undefined });
-  equal((await interact(allScopes, unscoped.uid, 'details', admin)).body.scopes.length, 4, 'missing scope shows every choice');
+  equal((await interact(allScopes, unscoped.uid, 'details', admin)).body.scopes.length, 5, 'missing scope shows every choice');
 
   // ---- トークン ----
   const { code, verifier } = await connect('admin', { go });
@@ -383,6 +385,93 @@ try {
   const onlyDispatch = await tokenFor('admin', { scopes: ['shifts:read', 'dispatch:write'], overrides: wantAll });
   equal((await toolList(onlyDispatch.access_token)).map(t => t.name).filter(n => ['get_vehicle_availability', 'assign_vehicles', 'update_shifts'].includes(n)).sort(), ['assign_vehicles', 'get_vehicle_availability']);
 
+  // ---- 会社のルール ----
+  const ruleScopes = ['shifts:read', 'shifts:write', 'dispatch:write', 'rules:write'];
+  const keeper = await tokenFor('admin', { scopes: ruleScopes, overrides: { scope: ruleScopes.join(' ') } });
+  const nextMinute = () => sql('UPDATE mcp_connections SET window_calls=0');
+  const saveRule = (args, token = keeper.access_token) => { nextMinute(); return call(token, 'save_company_rule', args); };
+  const rulesOf = async token => (await call(token, 'get_context')).data.companyRules;
+  equal(await rulesOf(keeper.access_token), []);
+  const ban = { body: '佐藤 花子は中央コースに入れない', strength: 'must', check: { kind: 'driver_not_on_course', driverIds: [people.driver], courseIds: [id(40)] } };
+  const banned = (await saveRule(ban)).data.saved;
+  equal([banned.version, banned.enforced], [1, true]);
+  equal((await saveRule(ban)).data.saved.ruleId, banned.ruleId, 'sending it twice keeps one rule');
+  check((await saveRule({ ...ban, strength: 'prefer' })).data.error.message.includes('同じ文'), 'the same words are not silently replaced');
+  const only = (await saveRule({ body: `[1201](vehicle:${id(60)})は[管理](driver:${people.admin})だけが使う`, strength: 'must', check: { kind: 'vehicle_only_for', vehicleIds: [id(60)], driverIds: [people.admin] } })).data.saved;
+  const soft = (await saveRule({ body: '土曜は2人で回す', strength: 'prefer', validUntil: day(30) })).data.saved;
+  for (const bad of [{ kind: 'driver_not_on_course', driverIds: [people.other], courseIds: [id(40)] }, { kind: 'driver_not_on_course', driverIds: [people.driver], courseIds: [id(41)] }, { kind: 'vehicle_only_for', vehicleIds: [id(62)], driverIds: [people.driver] }]) {
+    equal((await saveRule({ body: '他社の対象', strength: 'must', check: bad })).data.error.code, 'VALIDATION_ERROR', 'other tenant target');
+  }
+  for (const [kind, target] of [['driver', people.other], ['course', id(41)], ['vehicle', id(62)]]) {
+    equal((await saveRule({ body: `[他社](${kind}:${target})の話`, strength: 'must' })).data.error.code, 'VALIDATION_ERROR', `other tenant mention: ${kind}`);
+  }
+  equal((await saveRule({ body: 'あ'.repeat(201), strength: 'must' })).data.error.code, 'VALIDATION_ERROR', 'one short sentence');
+  equal((await saveRule({ body: '期限切れ', strength: 'must', validUntil: day(-1) })).data.error.code, 'VALIDATION_ERROR');
+
+  // 別の人の別の接続にも同じルールが渡る。保存する権限が無い人には、できない理由も渡る。
+  const reader = await tokenFor('viewer', { scopes: ['shifts:read'] });
+  const readerContext = (await call(reader.access_token, 'get_context')).data;
+  equal(readerContext.companyRules.map(r => r.body), [ban.body, `[1201](vehicle:${id(60)})は[管理](driver:${people.admin})だけが使う`, '土曜は2人で回す'], 'everyone in the company shares the rules');
+  equal(readerContext.cannotDo.find(d => d.scope === 'rules:write').reason, 'no_permission');
+  equal((await call(onlyShifts.access_token, 'get_context')).data.cannotDo.find(d => d.scope === 'rules:write').reason, 'not_allowed_in_connection');
+  check(!(await toolList(reader.access_token)).some(t => t.name.includes('company_rule')), 'saving is not offered without permission');
+
+  // 反する変更は1件も保存しない。例外は、反したルールすべてを認めたときだけ通る。
+  const on = (slot, driverId, expectedDriverId = null) => ({ date: day(5), courseId: id(40), cycleNo: 0, slot, driverId, expectedDriverId });
+  const attempt = (name, changes, allowedRuleIds) => { nextMinute(); return call(keeper.access_token, name, { changes, ...(allowedRuleIds ? { allowedRuleIds } : {}) }); };
+  const refusedRule = await attempt('update_shifts', [on(1, people.viewer), on(2, people.driver)]);
+  equal([refusedRule.data.error.code, refusedRule.data.error.rules.map(r => [r.ruleId, r.slot])], ['RULE_VIOLATION', [[banned.ruleId, 2]]], JSON.stringify(refusedRule.data));
+  equal(sql(`SELECT count(*) FROM shifts WHERE shift_date='${day(5)}'`), '0', 'nothing is saved when a rule is broken');
+  equal((await attempt('update_shifts', [on(1, people.driver)], [only.ruleId])).data.error.code, 'RULE_VIOLATION', 'allowing another rule is not enough');
+  const excepted = await attempt('update_shifts', [on(1, people.driver)], [banned.ruleId]);
+  equal([excepted.isError, excepted.data.ruleNotices.map(r => r.ruleId)], [false, [banned.ruleId]]);
+  equal(sql("SELECT count(*) FROM mcp_audit_logs WHERE action='tool.company_rule_exception'"), '1', 'exceptions are recorded');
+  const carOn = (vehicleId, expectedDriverId) => ({ date: day(5), courseId: id(40), cycleNo: 0, slot: 1, vehicleId, expectedDriverId, expectedVehicleId: null });
+  equal((await attempt('assign_vehicles', [carOn(id(60), people.driver)])).data.error.rules[0].ruleId, only.ruleId, 'reserved vehicle');
+  equal((await attempt('assign_vehicles', [carOn(id(61), people.driver)])).isError, false, 'other vehicles are free');
+  sql(`UPDATE shifts SET driver_id='${people.admin}', vehicle_id='${id(60)}' WHERE shift_date='${day(5)}' AND slot=1`);
+  equal((await attempt('update_shifts', [on(1, people.viewer, people.admin)])).data.error.rules[0].ruleId, only.ruleId, 'changing the driver keeps the vehicle, so it is checked too');
+  equal((await attempt('update_shifts', [on(1, null, people.admin)])).isError, false, 'clearing a seat never breaks a rule');
+
+  // 直す・期限・消す。
+  equal((await saveRule({ ...ban, ruleId: banned.ruleId, version: 9 })).data.error.code, 'CONFLICT', 'someone else edited the rule');
+  equal((await saveRule({ ...ban, ruleId: banned.ruleId })).data.error.code, 'VALIDATION_ERROR');
+  equal((await saveRule({ ...ban, strength: 'prefer', ruleId: banned.ruleId, version: 1 })).data.saved.version, 2);
+  equal((await attempt('update_shifts', [on(1, people.driver)])).data.ruleNotices.map(r => r.strength), ['prefer'], 'a preference is saved and reported');
+  sql(`UPDATE org_operating_rules SET strength='must', valid_until='${day(4)}' WHERE id='${banned.ruleId}'`);
+  equal((await attempt('update_shifts', [on(2, people.driver)])).data.ruleNotices, [], 'a rule does not apply after its last day');
+  equal((await call(keeper.access_token, 'delete_company_rule', { ruleId: soft.ruleId, version: 7 })).data.error.code, 'CONFLICT');
+  equal((await call(keeper.access_token, 'delete_company_rule', { ruleId: soft.ruleId, version: 1 })).isError, false);
+  equal((await rulesOf(reader.access_token)).length, 2);
+  const ruleScreen = async token => (await fetch(`${origin}/api/admin/mcp/connections`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  const removeRule = async (token, rule, version = 1) => (await fetch(`${origin}/api/admin/mcp/rules?id=${rule}&version=${version}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })).status;
+  const onScreen = await ruleScreen(viewer);
+  const words = list => list.map(e => e.name ?? e.text ?? e.plate.number_numeric);
+  equal([onScreen.canManageRules, onScreen.rules.length, 'changes' in onScreen], [false, 2, false]);
+  equal(words(onScreen.rules[1].body), ['1201', 'は', '架空 管理', 'だけが使う'], 'mentions follow the registered names');
+  check(onScreen.rules.every(r => r.memberName === '架空 管理' && r.updatedAt), 'the screen shows only the last update');
+  const ruleHistory = async (token, input = {}) => (await call(token, 'get_rule_history', input)).data.items;
+  equal((await ruleHistory(keeper.access_token)).map(h => [h.action, h.by]), ['deleted', 'updated', 'created', 'created', 'created'].map(action => [action, '架空 管理']), 'the AI can tell who did what');
+  const edited = (await ruleHistory(keeper.access_token, { ruleId: banned.ruleId }))[0];
+  equal([edited.before.strength, edited.after.strength], ['must', 'prefer']);
+  check(await mcp(reader.access_token, async client => !(await client.listTools()).tools.some(t => t.name === 'get_rule_history' || t.name === 'get_shift_change_history')), 'readers have no history tools');
+  equal(await mcp(reader.access_token, client => client.callTool({ name: 'get_rule_history', arguments: {} })).then(r => !!r.isError, () => true), true);
+  // 顔写真は名簿を見られる人の画面だけ。AIにも渡さない。
+  sql(`UPDATE identities SET face_photo_path='${identity.admin}/face.jpg' WHERE id='${identity.admin}'`);
+  const photoOf = async token => (await ruleScreen(token)).rules.flatMap(r => r.body).find(e => e.type === 'driver')?.photoUrl;
+  equal(await photoOf(admin), null, 'no photo without permission to view members');
+  sql(`INSERT INTO role_capabilities VALUES('${id(30)}','can_view_members')`);
+  check((await photoOf(await adminJwt('admin'))).includes(`${identity.admin}/face.jpg?token=`), 'members who can see the roster get the photo');
+  equal(await photoOf(viewer), null);
+  check(!JSON.stringify((await call(keeper.access_token, 'get_context')).data).includes('face.jpg'), 'photos never reach the AI');
+  equal((await ruleScreen(await adminJwt('other', { org: orgB }))).rules, []);
+  equal([await removeRule(admin, banned.ruleId, 1), await removeRule(admin, banned.ruleId, '')], [409, 404], 'a rule edited since it was shown is not deleted');
+  equal([await removeRule(viewer, only.ruleId), await removeRule(await adminJwt('other', { org: orgB }), only.ruleId), await removeRule(admin, only.ruleId), await removeRule(admin, only.ruleId)], [403, 404, 200, 404]);
+  equal(sql('SELECT count(*) FROM org_operating_rule_logs'), '6', 'three saves, one edit, two deletions');
+  // 後の検査に影響しないよう片付ける。
+  sql(`DELETE FROM shifts WHERE shift_date='${day(5)}'; UPDATE org_operating_rules SET deleted_at=now();
+    UPDATE mcp_connections SET revoked_at=now() WHERE id=(SELECT id FROM mcp_connections WHERE driver_id='${people.viewer}' ORDER BY created_at DESC LIMIT 1)`);
+
   // 履歴。AIからの変更だけに接続が残り、画面からの変更と見分けられる。
   check(Number(sql('SELECT count(*) FROM shift_change_logs WHERE mcp_connection_id IS NOT NULL')) >= 8, 'every change is logged');
   equal(sql('SELECT count(*) FROM shift_change_logs WHERE mcp_connection_id IS NULL'), '0');
@@ -390,11 +479,14 @@ try {
   equal(sql('SELECT count(*) FROM shift_change_logs WHERE mcp_connection_id IS NULL'), '1', 'changes on screen are not marked as AI');
   check(Number(sql("SELECT count(*) FROM mcp_audit_logs WHERE action='tool.update_shifts' AND result='ok' AND request_id IS NOT NULL")) >= 4);
   check(Number(sql("SELECT count(*) FROM mcp_audit_logs WHERE action='tool.update_shifts' AND error_code='CONFLICT'")) >= 2);
-  const history = async token => (await (await fetch(`${origin}/api/admin/mcp/connections`, { headers: { Authorization: `Bearer ${token}` } })).json()).changes;
-  const shown = await history(admin);
-  check(shown.length >= 8 && shown.some(row => row.detail === '車両なし → 大阪 480 り 1201') && shown.some(row => row.detail === '2人 → 指定なし'), JSON.stringify(shown));
-  check(shown.every(row => row.clientName === '試験用アプリ' && !/\d{4}-\d{2}/.test(row.target)));
-  equal([await history(viewer), await history(await adminJwt('other', { org: orgB }))], [[], []], 'members and other tenants do not see them');
+nextMinute();
+  const changes = async (token, input = {}) => (await call(token, 'get_shift_change_history', input)).data.items;
+  const spoken = await changes(writer.access_token);
+  check(spoken.length >= 9 && spoken.every(row => row.by === '架空 管理' && row.course === '中央コース'), JSON.stringify(spoken));
+  check(spoken.some(row => row.what === '車両' && row.before === '車両なし' && row.after === '大阪 480 り 1201') && spoken.some(row => row.before === '2人' && row.after === '指定なし'), JSON.stringify(spoken));
+  check((await changes(writer.access_token, { from: day(4), to: day(4) })).some(row => row.after === '佐藤 花子'), 'changes made on screen are included');
+  check(!(await changes(onlyShifts.access_token)).some(row => row.what === '車両'), 'vehicles stay hidden without vehicle access');
+  equal([await changes(writer.access_token, { from: day(300) }), await changes(writer.access_token, { courseId: id(41) })], [[], []]);
 
   // 権限を外した瞬間から変更できない。DB側も、解除した接続と範囲外の操作を拒否する。
   sql(`DELETE FROM role_capabilities WHERE role_id='${id(30)}' AND capability IN ('can_manage_shifts','can_dispatch')`);

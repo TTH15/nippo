@@ -3,11 +3,10 @@ import { hasCapabilityCached, isAuthError, requirePermission } from "@/server/au
 import { isUuid } from "@/server/db/adminResourceScope";
 import { requireRecentAuth } from "@/server/auth/recentAuth";
 import { supabase } from "@/server/db/client";
-import { isMcpScope, MCP_SCOPES } from "@/lib/mcp/scopes";
 import type { McpConnectionsView } from "@/lib/mcp/types";
 import { isMcpEnabled, mcpConfig } from "@/server/mcp/config";
 import { isOrgEnabled } from "@/server/mcp/connections";
-import { loadRecentChanges } from "@/server/mcp/changeHistory";
+import { loadRuleRows } from "@/server/mcp/companyRules";
 
 export const dynamic = "force-dynamic";
 const failure = (error: unknown) => {
@@ -22,8 +21,10 @@ export async function GET(req: NextRequest) {
   if (!isMcpEnabled()) return NextResponse.json({ available: false } satisfies McpConnectionsView);
   try {
     const manage = await hasCapabilityCached(user, "can_manage_org_settings");
+    // 顔写真は名簿と同じ条件で見せる。
+    const photos = await hasCapabilityCached(user, "can_view_members");
     let query = supabase.from("mcp_connections")
-      .select("id, driver_id, client_name, scopes, activated_at, last_used_at, expires_at")
+      .select("id, driver_id, client_name")
       .eq("org_id", user.orgId).is("revoked_at", null).not("activated_at", "is", null).gt("expires_at", new Date().toISOString());
     if (!manage) query = query.eq("driver_id", user.driverId);
     const { data, error } = await query.order("created_at", { ascending: false }).order("id").limit(200);
@@ -38,10 +39,8 @@ export async function GET(req: NextRequest) {
       available: true, enabled: await isOrgEnabled(user.orgId!), canManage: manage, url: mcpConfig().resource,
       connections: (data ?? []).map(row => ({
         id: row.id, clientName: row.client_name, memberName: names.get(row.driver_id) ?? "", own: row.driver_id === user.driverId,
-        scopes: (row.scopes as string[]).filter(isMcpScope).map(scope => MCP_SCOPES[scope].label),
-        connectedAt: row.activated_at, lastUsedAt: row.last_used_at, expiresAt: row.expires_at,
       })),
-      changes: await loadRecentChanges(user.orgId!, manage ? null : user.driverId),
+      rules: await loadRuleRows(user.orgId!, photos), canManageRules: await hasCapabilityCached(user, "can_manage_shifts"),
     } satisfies McpConnectionsView, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }

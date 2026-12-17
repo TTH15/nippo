@@ -1,7 +1,7 @@
 -- 使い捨てDB専用。MCPの読み取りが参照する列だけを持つ最小の業務スキーマと架空データ。
 CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE TABLE organizations(id uuid PRIMARY KEY, name text, status text NOT NULL DEFAULT 'active');
-CREATE TABLE identities(id uuid PRIMARY KEY, name text);
+CREATE TABLE identities(id uuid PRIMARY KEY, name text, face_photo_path text);
 CREATE TABLE roles(id uuid PRIMARY KEY, org_id uuid, key text);
 CREATE TABLE role_capabilities(role_id uuid REFERENCES roles(id), capability text, PRIMARY KEY(role_id, capability));
 CREATE TABLE drivers(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(id), identity_id uuid REFERENCES identities(id), name text, display_name text,
@@ -9,13 +9,13 @@ CREATE TABLE drivers(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(i
   works_as_driver boolean NOT NULL DEFAULT true, active_from_month text, active_until_month text, created_at timestamptz DEFAULT '2026-01-01T00:00:00Z');
 CREATE TABLE member_capability_grants(driver_id uuid REFERENCES drivers(id), capability text, PRIMARY KEY(driver_id, capability));
 CREATE FUNCTION auth_session_is_revoked(p_session_id text, p_parent_session_id text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
-CREATE TABLE courses(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(id), name text, max_drivers integer NOT NULL DEFAULT 1, uses_cycles boolean DEFAULT false, archived_at timestamptz,
+CREATE TABLE courses(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(id), name text, color text, max_drivers integer NOT NULL DEFAULT 1, uses_cycles boolean DEFAULT false, archived_at timestamptz,
   meeting_place text, meeting_time text, arrival_time text, end_time text);
 CREATE TABLE course_cycles(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), course_id uuid REFERENCES courses(id), cycle_no integer, label text, max_drivers integer,
   meeting_place text, meeting_time text, arrival_time text, end_time text, active boolean DEFAULT true);
 CREATE TABLE driver_identities(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_id uuid REFERENCES drivers(id));
 CREATE TABLE driver_courses(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), driver_identity_id uuid REFERENCES driver_identities(id), course_id uuid REFERENCES courses(id), cycle_no integer NOT NULL DEFAULT 0);
-CREATE TABLE vehicles(id uuid PRIMARY KEY, owner_org_id uuid REFERENCES organizations(id), number_prefix text, number_class text, number_hiragana text, number_numeric text,
+CREATE TABLE vehicles(id uuid PRIMARY KEY, owner_org_id uuid REFERENCES organizations(id), number_prefix text, number_class text, number_hiragana text, number_numeric text, plate_color text NOT NULL DEFAULT 'black',
   manufacturer text, brand text, is_disposed boolean DEFAULT false, is_unavailable boolean DEFAULT false);
 CREATE TABLE vehicle_loans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), vehicle_id uuid REFERENCES vehicles(id), loan_date date);
 CREATE TABLE shifts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), shift_date date, course_id uuid REFERENCES courses(id), cycle_no integer DEFAULT 0, slot integer DEFAULT 1,

@@ -660,6 +660,12 @@
     "guard": "can_manage_org_settings"
   },
   {
+    "method": "DELETE",
+    "endpoint": "/api/admin/mcp/rules",
+    "description": "外部連携・会社のルールの削除",
+    "guard": "can_manage_shifts"
+  },
+  {
     "method": "GET",
     "endpoint": "/api/admin/misc-reports/oil-change",
     "description": "misc reports・oil changeの取得",

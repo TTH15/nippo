@@ -11,6 +11,7 @@ export const MCP_SCOPES = {
   "vehicles:read": { label: "車両の空き状況を見る", capability: "can_view_vehicles", write: false },
   "shifts:write": { label: "シフト・必要人数を変更する", capability: "can_manage_shifts", write: true, requires: "shifts:read" },
   "dispatch:write": { label: "配車を変更する（車両の空き状況も見る）", capability: "can_dispatch", write: true, requires: "shifts:read" },
+  "rules:write": { label: "会社のルールを保存・変更する", capability: "can_manage_shifts", write: true, requires: "shifts:read" },
 } as const satisfies Record<string, ScopeDefinition>;
 
 export type McpScope = keyof typeof MCP_SCOPES;

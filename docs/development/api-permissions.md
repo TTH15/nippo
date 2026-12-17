@@ -162,6 +162,7 @@
 | DELETE | `/api/admin/mcp/connections` | 外部連携・接続の削除 | can_view_shifts |
 | GET | `/api/admin/mcp/connections` | 外部連携・接続の取得 | can_view_shifts |
 | PUT | `/api/admin/mcp/connections` | 外部連携・接続の更新 | can_manage_org_settings |
+| DELETE | `/api/admin/mcp/rules` | 外部連携・会社のルールの削除 | can_manage_shifts |
 | GET | `/api/admin/misc-reports/oil-change` | misc reports・oil changeの取得 | can_view_vehicles |
 | POST | `/api/admin/misc-reports/oil-change/approve` | misc reports・oil changeを承認 | can_manage_vehicles |
 | POST | `/api/admin/misc-reports/oil-change/reject` | misc reports・oil changeを差戻し | can_manage_vehicles |

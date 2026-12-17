@@ -36,6 +36,10 @@ describe("保存できなかったとき", () => {
     expect(other.code).toBe("VALIDATION_ERROR");
     expect(other.message).not.toContain("secret_table");
   });
+  it("会社のルールに反したときは、どのルールかを渡す", () => {
+    expect(toWriteError({ code: "MCP02", details: '[{"ruleId":"r1"}]' })).toMatchObject({ code: "RULE_VIOLATION", rules: [{ ruleId: "r1" }] });
+    expect(toWriteError({ code: "MCP02", details: "{" })).toMatchObject({ code: "RULE_VIOLATION", rules: [] });
+  });
   it("応答が届かないときは、保存していないと言い切らない", () => {
     const error = toWriteError({ message: "fetch failed" });
     expect(error.code).toBe("UNAVAILABLE");

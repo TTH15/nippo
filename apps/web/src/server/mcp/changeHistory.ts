@@ -1,49 +1,43 @@
+// 「誰が変えたか」に答えるための履歴。画面からの変更もAIからの変更も、同じ shift_change_logs に残っている。
 import { supabase } from "@/server/db/client";
-import { plateOf } from "./businessData";
-import type { McpChangeRow } from "@/lib/mcp/types";
+import { entityText } from "@/lib/entity";
+import { assertScope, canSeeVehicles, type ActorContext } from "./actor";
+import { SCHEMA_VERSION } from "./businessData";
+import { loadEntities, nameOf } from "./entities";
 
 const MAX_ROWS = 50;
-type LogRow = {
-  id: string; created_at: string; actor_driver_id: string; mcp_connection_id: string; action: string;
-  shift_date: string; course_id: string; cycle_no: number | null; slot: number | null; before: Value | null; after: Value | null;
-};
-type Value = { driverId?: string | null; vehicleId?: string | null; usesExternalVehicle?: boolean; state?: string | null; requiredCount?: number | null };
+const DRIVER = ["assign_driver", "clear_driver"], VEHICLE = ["assign_vehicle", "correct_vehicle"];
+// driver_id は、シフトメモの反映が残す形。
+type Value = { driverId?: string | null; driver_id?: string | null; vehicleId?: string | null; usesExternalVehicle?: boolean; label?: string; state?: string | null; requiredCount?: number | null };
+type LogRow = { created_at: string; actor_driver_id: string | null; action: string; shift_date: string | null; course_id: string | null; cycle_no: number | null; slot: number | null; before: Value | null; after: Value | null };
 
-const weekday = new Intl.DateTimeFormat("ja-JP", { timeZone: "UTC", weekday: "short" });
-const dateLabel = (date: string) => `${date.replaceAll("-", "/")}（${weekday.format(new Date(`${date}T00:00:00Z`))}）`;
 const requirementLabel = (value: Value | null) => value?.state === "working" ? `${value.requiredCount}人`
   : value?.state === "closed" ? "休業" : value?.state === "undecided" ? "未確定" : "指定なし";
 
-/** AIアプリからの変更を新しい順に返す。driverId を渡すと本人の接続からの変更だけ。 */
-export async function loadRecentChanges(orgId: string, driverId: string | null): Promise<McpChangeRow[]> {
-  let query = supabase.from("shift_change_logs")
-    .select("id, created_at, actor_driver_id, mcp_connection_id, action, shift_date, course_id, cycle_no, slot, before, after")
-    .eq("org_id", orgId).not("mcp_connection_id", "is", null);
-  if (driverId) query = query.eq("actor_driver_id", driverId);
-  const { data, error } = await query.order("created_at", { ascending: false }).order("id").limit(MAX_ROWS);
+/** シフトを管理する人だけ。車両を見られない接続には配車を含めない。 */
+export async function getShiftChangeHistory(actor: ActorContext, input: { from?: string; to?: string; courseId?: string }) {
+  assertScope(actor, "shifts:write");
+  let query = supabase.from("shift_change_logs").select("created_at, actor_driver_id, action, shift_date, course_id, cycle_no, slot, before, after")
+    .eq("org_id", actor.orgId).in("action", [...DRIVER, "set_requirement", ...(canSeeVehicles(actor) ? VEHICLE : [])]);
+  if (input.from) query = query.gte("shift_date", input.from);
+  if (input.to) query = query.lte("shift_date", input.to);
+  if (input.courseId) query = query.eq("course_id", input.courseId);
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id").limit(MAX_ROWS + 1);
   if (error) throw error;
   const rows = (data ?? []) as LogRow[];
-  if (!rows.length) return [];
-  const unique = (values: (string | null | undefined)[]) => [...new Set(values.filter((value): value is string => !!value))];
   const values = rows.flatMap(row => [row.before, row.after]);
-  const [drivers, courses, vehicles, connections] = await Promise.all([
-    supabase.from("drivers").select("id, name").eq("org_id", orgId).in("id", unique([...rows.map(row => row.actor_driver_id), ...values.map(value => value?.driverId)])),
-    supabase.from("courses").select("id, name").eq("org_id", orgId).in("id", unique(rows.map(row => row.course_id))),
-    supabase.from("vehicles").select("id, number_prefix, number_class, number_hiragana, number_numeric").eq("owner_org_id", orgId).in("id", unique(values.map(value => value?.vehicleId))),
-    supabase.from("mcp_connections").select("id, client_name").eq("org_id", orgId).in("id", unique(rows.map(row => row.mcp_connection_id))),
-  ]);
-  const failed = drivers.error ?? courses.error ?? vehicles.error ?? connections.error;
-  if (failed) throw failed;
-  const people = new Map((drivers.data ?? []).map(row => [row.id, row.name ?? ""]));
-  const courseNames = new Map((courses.data ?? []).map(row => [row.id, row.name ?? ""]));
-  const plates = new Map((vehicles.data ?? []).map(row => [row.id, plateOf(row)]));
-  const clients = new Map((connections.data ?? []).map(row => [row.id, row.client_name]));
+  const entities = await loadEntities(actor.orgId, {
+    drivers: [...rows.map(row => row.actor_driver_id), ...values.map(value => value?.driverId ?? value?.driver_id)], courses: rows.map(row => row.course_id), vehicles: values.map(value => value?.vehicleId),
+  }, false);
+  const named = (id: string | null | undefined, none: string) => { const found = id ? entities.get(id) : undefined; return found ? entityText(found) : id ? "不明" : none; };
   const label = (action: string, value: Value | null) => action === "set_requirement" ? requirementLabel(value)
-    : action === "assign_vehicle" ? value?.usesExternalVehicle ? "他社車両" : value?.vehicleId ? plates.get(value.vehicleId) ?? "不明な車両" : "車両なし"
-      : value?.driverId ? people.get(value.driverId) ?? "不明な担当者" : "担当者なし";
-  return rows.map(row => ({
-    id: row.id, at: row.created_at, memberName: people.get(row.actor_driver_id) ?? "", clientName: clients.get(row.mcp_connection_id) ?? "",
-    target: [dateLabel(row.shift_date), courseNames.get(row.course_id) ?? "", row.cycle_no ? `C${row.cycle_no}` : "", row.slot ? `枠${row.slot}` : "必要人数"].filter(Boolean).join(" "),
-    detail: `${label(row.action, row.before)} → ${label(row.action, row.after)}`,
-  }));
+    : VEHICLE.includes(action) ? value?.usesExternalVehicle || value?.label === "他社車両" ? "他社車両" : named(value?.vehicleId, "車両なし")
+      : named(value?.driverId ?? value?.driver_id, "担当なし");
+  return {
+    schemaVersion: SCHEMA_VERSION, truncated: rows.length > MAX_ROWS,
+    items: rows.slice(0, MAX_ROWS).map(row => ({
+      at: row.created_at, by: nameOf(entities, row.actor_driver_id) || null, date: row.shift_date, course: named(row.course_id, "コースなし"), cycleNo: row.cycle_no ?? 0, slot: row.slot,
+      what: row.action === "set_requirement" ? "必要人数" : VEHICLE.includes(row.action) ? "車両" : "担当者", before: label(row.action, row.before), after: label(row.action, row.after),
+    })),
+  };
 }
