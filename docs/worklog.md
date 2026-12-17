@@ -26,6 +26,7 @@ Claude Code の Stop フック（`~/.claude/bin/worklog-check.sh`）により、
 
 ## 直近のエントリ（2026-12）
 
+- 2026-12-17 15:21 公開CIのviteの監査指摘を解消 — [本文](worklog/2026-12.md)
 - 2026-12-16 17:49 外部AI連携（MCP）の接続基盤を追加 — [本文](worklog/2026-12.md)
 - 2026-12-16 17:30 公開CIのsemverの監査指摘を解消 — [本文](worklog/2026-12.md)
 
