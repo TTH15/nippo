@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectPath, isInteractionId, rememberConnect, takeConnectPath } from "./connectReturn";
-import { grantableScopes } from "./scopes";
+import { grantableScopes, toggleScope } from "./scopes";
 
 const uid = "abcdefghij0123456789_";
 
@@ -10,6 +10,20 @@ describe("外部連携の範囲", () => {
     expect(grantableScopes(["shifts:read", "vehicles:read", "bank:read"], new Set(["can_view_shifts"]))).toEqual(["shifts:read"]);
     expect(grantableScopes([], new Set(["can_view_shifts"]))).toEqual([]);
     expect(grantableScopes(["toString"], new Set(["can_view_shifts"]))).toEqual([]);
+  });
+});
+
+describe("変更の範囲", () => {
+  it("編集権限と、今の状態を見る範囲の両方がそろったときだけ渡せる", () => {
+    const all = new Set(["can_view_shifts", "can_manage_shifts", "can_dispatch"]);
+    expect(grantableScopes(["shifts:read", "shifts:write", "dispatch:write"], all)).toEqual(["shifts:read", "shifts:write", "dispatch:write"]);
+    expect(grantableScopes(["shifts:write", "dispatch:write"], all)).toEqual([]);
+    expect(grantableScopes(["shifts:read", "shifts:write"], new Set(["can_view_shifts"]))).toEqual(["shifts:read"]);
+    expect(grantableScopes(["shifts:read", "shifts:write"], new Set(["can_manage_shifts"]))).toEqual([]);
+  });
+  it("変更を選ぶと閲覧も選び、閲覧を外すと変更も外す", () => {
+    expect(toggleScope([], "shifts:write", true)).toEqual(["shifts:read", "shifts:write"]);
+    expect(toggleScope(["shifts:read", "vehicles:read", "shifts:write", "dispatch:write"], "shifts:read", false)).toEqual(["vehicles:read"]);
   });
 });
 

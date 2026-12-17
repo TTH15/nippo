@@ -7,6 +7,7 @@ import { isMcpScope, MCP_SCOPES } from "@/lib/mcp/scopes";
 import type { McpConnectionsView } from "@/lib/mcp/types";
 import { isMcpEnabled, mcpConfig } from "@/server/mcp/config";
 import { isOrgEnabled } from "@/server/mcp/connections";
+import { loadRecentChanges } from "@/server/mcp/changeHistory";
 
 export const dynamic = "force-dynamic";
 const failure = (error: unknown) => {
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest) {
         scopes: (row.scopes as string[]).filter(isMcpScope).map(scope => MCP_SCOPES[scope].label),
         connectedAt: row.activated_at, lastUsedAt: row.last_used_at, expiresAt: row.expires_at,
       })),
+      changes: await loadRecentChanges(user.orgId!, manage ? null : user.driverId),
     } satisfies McpConnectionsView, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }

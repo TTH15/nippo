@@ -7,6 +7,7 @@ import { Skeleton } from "@/lib/components/Skeleton";
 import { Button } from "@/lib/ui/button";
 import { apiFetch } from "@/lib/api";
 import { isInteractionId, rememberConnect, takeConnectPath } from "@/lib/mcp/connectReturn";
+import { toggleScope } from "@/lib/mcp/scopes";
 import type { McpApprovalView } from "@/lib/mcp/types";
 
 /** 連携先アプリへ渡す範囲を、本人が確認して許可する画面。 */
@@ -45,6 +46,7 @@ export function McpConnect({ uid, navigate = url => window.location.assign(url) 
     }
   }
   const locked = busy || recentAuth.checking || recentAuth.verifying;
+  const changes = !!view?.scopes.some(scope => scope.write && chosen.includes(scope.scope));
   const usable = !!view?.enabled && view.scopes.some(scope => scope.available);
 
   return <main className="mx-auto min-h-screen w-full max-w-md space-y-5 px-4 py-10">
@@ -61,9 +63,9 @@ export function McpConnect({ uid, navigate = url => window.location.assign(url) 
         <legend className="mb-2 text-sm font-semibold text-slate-900">許可する範囲</legend>
         {view.scopes.map(scope => <CheckboxField key={scope.scope} variant="row" label={scope.label} description={scope.available ? undefined : "あなたの権限では許可できません"}
           checked={chosen.includes(scope.scope)} disabled={locked || !scope.available}
-          onCheckedChange={next => setChosen(previous => next ? [...previous, scope.scope] : previous.filter(item => item !== scope.scope))} />)}
+          onCheckedChange={next => setChosen(previous => toggleScope(previous, scope.scope, next))} />)}
         {!view.scopes.length && <p className="text-sm text-slate-600">許可できる範囲がありません。</p>}
-        {usable && <p className="text-sm text-slate-600">ドライバーの氏名を含む情報が、このアプリに渡ります。</p>}
+        {usable && <p className="text-sm text-slate-600">ドライバーの氏名を含む情報が、このアプリに渡ります。{changes && "AIによる変更は、すぐに正式なシフトへ保存されます。"}</p>}
       </fieldset>}
       {recentAuth.verification}
       <div className="grid grid-cols-2 gap-3">

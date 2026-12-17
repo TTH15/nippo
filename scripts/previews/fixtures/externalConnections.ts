@@ -1,6 +1,6 @@
 import type { PreviewFixture } from "@/lib/preview/fixtureStore";
-import { MCP_SCOPES } from "@/lib/mcp/scopes";
-import type { McpApprovalView, McpConnectionRow, McpConnectionsView } from "@/lib/mcp/types";
+import { MCP_SCOPE_NAMES, MCP_SCOPES } from "@/lib/mcp/scopes";
+import type { McpApprovalView, McpChangeRow, McpConnectionRow, McpConnectionsView } from "@/lib/mcp/types";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const reauth = (path: string, state: { verified: boolean }) => {
@@ -13,8 +13,14 @@ const reauthState = (verified: boolean) => ({ recent: verified, canUseSms: true,
 const row = (n: number, own: boolean, longName = false): McpConnectionRow => ({
   id: id(n), clientName: longName ? "とても長い名前の架空AIアシスタント業務連携アプリケーション" : n % 2 ? "Claude" : "ChatGPT",
   memberName: longName ? "架空長名前のとても長い氏名の担当者" : own ? "架空 管理" : `架空 担当${n}`, own,
-  scopes: n % 3 ? [MCP_SCOPES["shifts:read"].label, MCP_SCOPES["vehicles:read"].label] : [MCP_SCOPES["shifts:read"].label],
+  scopes: n % 3 ? Object.values(MCP_SCOPES).map(scope => scope.label) : [MCP_SCOPES["shifts:read"].label],
   connectedAt: "2026-12-10T01:00:00Z", lastUsedAt: n % 4 ? "2026-12-15T23:30:00Z" : null, expiresAt: "2027-03-10T01:00:00Z",
+});
+
+const change = (n: number, longName = false): McpChangeRow => ({
+  id: id(900 + n), at: "2026-12-16T02:15:00Z", memberName: longName ? "架空長名前のとても長い氏名の担当者" : "架空 管理", clientName: "Claude",
+  target: `2026/12/18（金） ${longName ? "とても長い名前の架空中央配送センター第二コース" : "中央コース"} ${n % 3 === 2 ? "必要人数" : `枠${n + 1}`}`,
+  detail: ["架空 一郎 → 架空 花子", "車両なし → 大阪 480 り 1201", "2人 → 3人"][n % 3],
 });
 
 export const externalConnectionsFixture: PreviewFixture<{ enabled: boolean; verified: boolean; rows: McpConnectionRow[] }> = {
@@ -33,7 +39,8 @@ export const externalConnectionsFixture: PreviewFixture<{ enabled: boolean; veri
     if (path !== "/api/admin/mcp/connections") return undefined;
     if (scenario === "unavailable") return { available: false } satisfies McpConnectionsView;
     const canManage = role === "admin";
-    return { available: true, enabled: state.enabled, canManage, url: "https://example.invalid/api/mcp", connections: canManage ? state.rows : state.rows.filter(item => item.own) } satisfies McpConnectionsView;
+    return { available: true, enabled: state.enabled, canManage, url: "https://example.invalid/api/mcp", connections: canManage ? state.rows : state.rows.filter(item => item.own),
+      changes: scenario === "empty" || scenario === "disabled" ? [] : Array.from({ length: scenario === "large" ? 50 : 3 }, (_, i) => change(i, scenario === "long-name")) } satisfies McpConnectionsView;
   },
   write: (state, { path, method, params, body }, { scenario }) => {
     if (path !== "/api/admin/mcp/connections") return reauth(path, state);
@@ -58,7 +65,7 @@ export const mcpConnectFixture: PreviewFixture<{ verified: boolean }> = {
     return {
       clientName: scenario === "long-name" ? "とても長い名前の架空AIアシスタント業務連携アプリケーション" : "Claude", clientHost: "claude.ai",
       organizationName: scenario === "long-name" ? "架空運送ホールディングス関西統括配送株式会社" : "架空運送", enabled: scenario !== "disabled", days: 90,
-      scopes: [{ scope: "shifts:read", label: MCP_SCOPES["shifts:read"].label, available: true }, { scope: "vehicles:read", label: MCP_SCOPES["vehicles:read"].label, available: scenario !== "partial" }],
+      scopes: MCP_SCOPE_NAMES.map(scope => ({ scope, label: MCP_SCOPES[scope].label, write: MCP_SCOPES[scope].write, available: scenario !== "partial" || scope === "shifts:read" })),
     } satisfies McpApprovalView;
   },
   write: (state, { path }) => path.endsWith("/approve") ? { location: "approved" } : path.endsWith("/deny") ? { location: "denied" } : reauth(path, state),

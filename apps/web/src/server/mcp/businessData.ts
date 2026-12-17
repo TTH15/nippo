@@ -6,7 +6,7 @@ import { isMemberInPeriod, type DriverMembershipPeriod } from "@/lib/drivers/act
 import { todayJST } from "@/lib/date";
 import { datesBetween, framesOf, loadReadiness, loadReadinessSettings } from "@/server/shifts/readinessData";
 import { resolveStaffing, shiftDate, type StaffingBaseline, type StaffingRequirement } from "@/server/shifts/readiness";
-import { assertScope, McpToolError, type ActorContext } from "./actor";
+import { assertScope, assertVehicleAccess, canSeeVehicles, McpToolError, type ActorContext } from "./actor";
 
 export const SCHEMA_VERSION = "1";
 export const MAX_DAYS = 31;
@@ -29,7 +29,7 @@ type AssignmentRow = {
 const envelope = () => ({ schemaVersion: SCHEMA_VERSION, timezone: "Asia/Tokyo", asOf: new Date().toISOString() });
 const driverName = (driver: Pick<DriverRow, "name" | "display_name">) => (driver.name || driver.display_name || "").trim();
 const worksAsDriver = (driver: DriverRow) => driver.works_as_driver === true || driver.role === "DRIVER";
-const plateOf = (vehicle: VehicleRow) => [vehicle.number_prefix, vehicle.number_class, vehicle.number_hiragana, vehicle.number_numeric].filter(Boolean).join(" ");
+export const plateOf = (vehicle: Pick<VehicleRow, "number_prefix" | "number_class" | "number_hiragana" | "number_numeric">) => [vehicle.number_prefix, vehicle.number_class, vehicle.number_hiragana, vehicle.number_numeric].filter(Boolean).join(" ");
 const modelOf = (vehicle: VehicleRow) => [vehicle.manufacturer, vehicle.brand].filter(Boolean).join(" ") || null;
 
 const isDate = (value: string) => {
@@ -107,7 +107,7 @@ export async function getShiftContext(actor: ActorContext, input: { from: string
     { courseId: row.course_id, cycleNo: row.cycle_no ?? 0, weekday: row.weekday, state: row.state, requiredCount: row.required_count }]));
   const requirements = new Map(requirementRows.map((row): [string, StaffingRequirement] => [`${row.shift_date}|${row.course_id}|${row.cycle_no ?? 0}`,
     { date: row.shift_date, courseId: row.course_id, cycleNo: row.cycle_no ?? 0, state: row.state, requiredCount: row.required_count }]));
-  const showVehicles = actor.scopes.has("vehicles:read");
+  const showVehicles = canSeeVehicles(actor);
   const ownVehicles = new Set(showVehicles ? (await loadVehicles(actor.orgId)).map(vehicle => vehicle.id) : []);
 
   return {
@@ -125,7 +125,8 @@ export async function getShiftContext(actor: ActorContext, input: { from: string
     requirements: datesBetween(input.from, input.to).flatMap(date => frames.map(frame => {
       const staffing = resolveStaffing(date, frame.courseId, frame.cycleNo, requirements, baselines);
       // 未登録を「未確定」や「0人」に丸めない。
-      return { date, courseId: frame.courseId, cycleNo: frame.cycleNo, state: staffing.from === "none" ? "unset" as const : staffing.state, requiredCount: staffing.requiredCount };
+      return { date, courseId: frame.courseId, cycleNo: frame.cycleNo, state: staffing.from === "none" ? "unset" as const : staffing.state, requiredCount: staffing.requiredCount,
+        source: staffing.from };
     })),
     assignments: assignments.map(row => ({
       date: row.shift_date, courseId: row.course_id, cycleNo: row.cycle_no ?? 0, slot: row.slot ?? 1, driverId: row.driver_id,
@@ -161,7 +162,7 @@ export async function getOperationSummary(actor: ActorContext, input: { from?: s
 }
 
 export async function getVehicleAvailability(actor: ActorContext, input: { date: string }) {
-  assertScope(actor, "vehicles:read");
+  assertVehicleAccess(actor);
   assertPeriod(input.date, input.date);
   const [courses, allVehicles] = await Promise.all([loadCourses(actor.orgId), loadVehicles(actor.orgId)]);
   const vehicles = allVehicles.filter(vehicle => !vehicle.is_disposed);
@@ -200,7 +201,7 @@ export function matchEntities(query: string, candidates: { id: string; names: st
 }
 
 export async function resolveEntities(actor: ActorContext, input: { type: "driver" | "course" | "vehicle"; queries: string[] }) {
-  assertScope(actor, input.type === "vehicle" ? "vehicles:read" : "shifts:read");
+  if (input.type === "vehicle") assertVehicleAccess(actor); else assertScope(actor, "shifts:read");
   let candidates: { id: string; names: string[] }[];
   if (input.type === "driver") {
     const today = todayJST();
@@ -213,4 +214,58 @@ export async function resolveEntities(actor: ActorContext, input: { type: "drive
       .map(vehicle => ({ id: vehicle.id, names: [plateOf(vehicle), vehicle.number_numeric ?? ""].filter(Boolean) }));
   }
   return { ...envelope(), type: input.type, results: input.queries.map(query => ({ query, ...matchEntities(query, candidates) })) };
+}
+
+export type AssignmentWarning = {
+  kind: "day_off" | "same_day_assignment" | "not_eligible" | "outside_membership" | "vehicle_shared";
+  date: string; courseId: string; cycleNo: number; slot?: number; driverId?: string; vehicleId?: string; slotName?: string | null;
+};
+type SavedAssignment = { date: string; courseId: string; cycleNo: number; slot?: number; before: Record<string, unknown>; after: Record<string, unknown> };
+
+/** 保存した割当のうち、人が見直したほうがよい点。保存は止めない。 */
+export async function loadAssignmentWarnings(actor: ActorContext, saved: SavedAssignment[]): Promise<AssignmentWarning[]> {
+  assertScope(actor, "shifts:read");
+  const text = (value: unknown) => typeof value === "string" ? value : null;
+  const assigned = saved.filter(item => text(item.after.driverId) && item.after.driverId !== item.before.driverId);
+  const dispatched = saved.filter(item => text(item.after.vehicleId) && item.after.vehicleId !== item.before.vehicleId);
+  if (!assigned.length && !dispatched.length) return [];
+  // 離れた日付の間まで読まない。変更は1回50件までなので日付も50個以内。
+  const dates = [...new Set([...assigned, ...dispatched].map(item => item.date))];
+  const [courses, drivers] = await Promise.all([loadCourses(actor.orgId), loadDrivers(actor.orgId)]);
+  const driverById = new Map(drivers.map(driver => [driver.id, driver]));
+  const driverIds = [...new Set(assigned.map(item => text(item.after.driverId)!))].filter(id => driverById.has(id));
+  const [assignments, requests] = await Promise.all([
+    byIds<AssignmentRow>(courses.map(course => course.id), (slice, from, to) => supabase
+      // tenant-scope-ok: slice は自社の courses（org_id）から作った集合
+      .from("shifts").select("id, shift_date, course_id, cycle_no, slot, driver_id, vehicle_id, uses_external_vehicle")
+      .in("course_id", slice).in("shift_date", dates).order("id").range(from, to)),
+    byIds<{ driver_id: string; request_date: string; slot_id: string | null; shift_request_slots: { name: string } | { name: string }[] | null }>(driverIds, (slice, from, to) => supabase
+      // tenant-scope-ok: slice は自社の drivers（org_id）に含まれるものだけ
+      .from("shift_requests").select("id, driver_id, request_date, slot_id, shift_request_slots(name)").in("driver_id", slice)
+      .in("request_date", dates).order("id").range(from, to)),
+  ]);
+  const warnings: AssignmentWarning[] = [];
+  const same = (row: AssignmentRow, item: SavedAssignment) => row.course_id === item.courseId && (row.cycle_no ?? 0) === item.cycleNo && (row.slot ?? 1) === item.slot;
+  for (const item of assigned) {
+    const driverId = text(item.after.driverId)!;
+    const driver = driverById.get(driverId);
+    const at = { date: item.date, courseId: item.courseId, cycleNo: item.cycleNo, slot: item.slot, driverId };
+    for (const request of requests) if (request.driver_id === driverId && request.request_date === item.date) {
+      const slot = Array.isArray(request.shift_request_slots) ? request.shift_request_slots[0] : request.shift_request_slots;
+      warnings.push({ kind: "day_off", ...at, slotName: request.slot_id ? slot?.name ?? null : null });
+    }
+    // 同じコースの別の便は通常の働き方なので、別コースか同じ便の重なりだけを知らせる。
+    if (assignments.some(row => row.shift_date === item.date && row.driver_id === driverId && !same(row, item)
+      && (row.course_id !== item.courseId || (row.cycle_no ?? 0) === item.cycleNo))) warnings.push({ kind: "same_day_assignment", ...at });
+    const eligible = (driver?.driver_identities ?? []).flatMap(identity => identity.driver_courses ?? []);
+    if (!eligible.some(link => link.course_id === item.courseId && ((link.cycle_no ?? 0) === 0 || link.cycle_no === item.cycleNo))) warnings.push({ kind: "not_eligible", ...at });
+    if (driver && !isMemberInPeriod(driver, item.date, item.date)) warnings.push({ kind: "outside_membership", ...at });
+  }
+  for (const item of dispatched) {
+    const vehicleId = text(item.after.vehicleId)!;
+    if (assignments.some(row => row.shift_date === item.date && row.vehicle_id === vehicleId && !same(row, item))) {
+      warnings.push({ kind: "vehicle_shared", date: item.date, courseId: item.courseId, cycleNo: item.cycleNo, slot: item.slot, vehicleId });
+    }
+  }
+  return warnings;
 }

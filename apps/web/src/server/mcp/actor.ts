@@ -16,9 +16,10 @@ export type ActorContext = Readonly<{
   scopes: ReadonlySet<McpScope>;
 }>;
 
-export type McpErrorCode = "FORBIDDEN" | "VALIDATION_ERROR" | "RATE_LIMITED" | "UNAVAILABLE";
+export type McpErrorCode = "FORBIDDEN" | "VALIDATION_ERROR" | "CONFLICT" | "RATE_LIMITED" | "UNAVAILABLE";
 export class McpToolError extends Error {
-  constructor(readonly code: McpErrorCode, message: string) { super(message); }
+  /** position は、まとめて渡された変更のうち原因になったものの位置（0から）。 */
+  constructor(readonly code: McpErrorCode, message: string, readonly position?: number) { super(message); }
 }
 
 /** 実効範囲 = トークンの範囲 ∩ 接続で許可した範囲 ∩ 本人がいま持つ権限。 */
@@ -39,6 +40,12 @@ export async function resolveActor(connection: Connection, tokenScopes: Iterable
 
 export function assertScope(actor: ActorContext, scope: McpScope) {
   if (!actor.scopes.has(scope)) throw new McpToolError("FORBIDDEN", "この操作は許可されていません。ハコ虎の外部連携で範囲を確認してください");
+}
+
+/** 車両の情報。配車する人は、割り当てる車を選ぶために見る必要がある。 */
+export const canSeeVehicles = (actor: ActorContext) => actor.scopes.has("vehicles:read") || actor.scopes.has("dispatch:write");
+export function assertVehicleAccess(actor: ActorContext) {
+  if (!canSeeVehicles(actor)) assertScope(actor, "vehicles:read");
 }
 
 export function toToolError(error: unknown): McpToolError {
