@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveGrants } from "@/server/auth";
 import { AuthzUnavailableError } from "@/server/auth/authzError";
-import { grantableScopes, type McpScope } from "@/lib/mcp/scopes";
+import { grantableScopes, MCP_SCOPE_NAMES, type McpScope } from "@/lib/mcp/scopes";
 import { supabase } from "@/server/db/client";
 import type { Connection } from "./connections";
 
@@ -14,12 +14,14 @@ export type ActorContext = Readonly<{
   orgName: string;
   driverId: string;
   scopes: ReadonlySet<McpScope>;
+  /** 使えない範囲と理由。本人の権限が無いのか、接続で許可していないだけかを区別する。 */
+  denied: readonly { scope: McpScope; reason: "no_permission" | "not_allowed_in_connection" }[];
 }>;
 
-export type McpErrorCode = "FORBIDDEN" | "VALIDATION_ERROR" | "CONFLICT" | "RATE_LIMITED" | "UNAVAILABLE";
+export type McpErrorCode = "FORBIDDEN" | "VALIDATION_ERROR" | "CONFLICT" | "RULE_VIOLATION" | "RATE_LIMITED" | "UNAVAILABLE";
 export class McpToolError extends Error {
   /** position は、まとめて渡された変更のうち原因になったものの位置（0から）。 */
-  constructor(readonly code: McpErrorCode, message: string, readonly position?: number) { super(message); }
+  constructor(readonly code: McpErrorCode, message: string, readonly position?: number, readonly rules?: unknown[]) { super(message); }
 }
 
 /** 実効範囲 = トークンの範囲 ∩ 接続で許可した範囲 ∩ 本人がいま持つ権限。 */
@@ -27,6 +29,8 @@ export async function resolveActor(connection: Connection, tokenScopes: Iterable
   const { capabilities } = await resolveGrants(connection.driverId);
   const delegated = new Set(connection.scopes);
   const requested = [...tokenScopes].filter(scope => delegated.has(scope));
+  const scopes = new Set(grantableScopes(requested, capabilities));
+  const held = new Set(grantableScopes(MCP_SCOPE_NAMES, capabilities));
   return {
     channel: "mcp",
     requestId: randomUUID(),
@@ -34,7 +38,8 @@ export async function resolveActor(connection: Connection, tokenScopes: Iterable
     orgId: connection.orgId,
     orgName: connection.orgName,
     driverId: connection.driverId,
-    scopes: new Set(grantableScopes(requested, capabilities)),
+    scopes,
+    denied: MCP_SCOPE_NAMES.filter(scope => !scopes.has(scope)).map(scope => ({ scope, reason: held.has(scope) ? "not_allowed_in_connection" : "no_permission" })),
   };
 }
 

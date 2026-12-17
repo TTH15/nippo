@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectPath, isInteractionId, rememberConnect, takeConnectPath } from "./connectReturn";
+import { parseRuleText, plainRuleText } from "./ruleText";
 import { grantableScopes, toggleScope } from "./scopes";
 
 const uid = "abcdefghij0123456789_";
@@ -24,6 +25,16 @@ describe("変更の範囲", () => {
   it("変更を選ぶと閲覧も選び、閲覧を外すと変更も外す", () => {
     expect(toggleScope([], "shifts:write", true)).toEqual(["shifts:read", "shifts:write"]);
     expect(toggleScope(["shifts:read", "vehicles:read", "shifts:write", "dispatch:write"], "shifts:read", false)).toEqual(["vehicles:read"]);
+  });
+});
+
+describe("ルールの文", () => {
+  it("人・コース・車両の印を取り出し、ほかの文はそのまま残す", () => {
+    const uuid = "00000000-0000-4000-8000-000000000001";
+    const body = `[山田](driver:${uuid})は[EC](course:${uuid})に入れない`;
+    expect(parseRuleText(body)).toEqual([{ type: "driver", text: "山田", id: uuid }, { type: "text", text: "は" }, { type: "course", text: "EC", id: uuid }, { type: "text", text: "に入れない" }]);
+    expect(plainRuleText(body)).toBe("山田はECに入れない");
+    for (const plain of ["土曜は2人で回す", "[外部](https://example.invalid)", "[山田](driver:abc)"]) expect(parseRuleText(plain)).toEqual([{ type: "text", text: plain }]);
   });
 });
 

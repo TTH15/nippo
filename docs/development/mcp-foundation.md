@@ -6,18 +6,19 @@ Claude / ChatGPT などのAIアプリから、本人の権限の範囲でハコ�
 
 | ツール | 内容 | 必要な範囲 |
 | --- | --- | --- |
-| `get_context` | 接続中の会社、使える範囲、今日の日付 | なし |
+| `get_context` | 接続中の会社、できること・できないこと、会社のルール、今日の日付 | なし（ルールは `shifts:read`） |
 | `get_business_schema` | 用語・状態・不備の種類の意味 | なし |
 | `get_shift_context` | 正式シフト、必要人数、希望休、担当できるコース（31日まで） | `shifts:read` |
 | `get_operation_summary` | 当日以降の人員不足・未配車・未確定・未確認 | `shifts:read` |
 | `get_vehicle_availability` | 指定日の空き・割当・貸出・使用停止 | `vehicles:read` か `dispatch:write` |
 | `resolve_entities` | 名前からIDの候補。部分一致は確定しない | 対象に応じた範囲 |
-
 | `update_shifts` | 正式シフトの担当者の登録・交代・解除 | `shifts:write` |
 | `set_staffing_requirements` | 日付ごとの必要人数・休業・未確定 | `shifts:write` |
 | `assign_vehicles` | 車両の割当・交換・解除 | `dispatch:write` |
+| `save_company_rule` | 会社のルールの保存・変更 | `rules:write` |
+| `delete_company_rule` | 会社のルールの削除 | `rules:write` |
 
-通知送信、希望休の削除、車両の貸出、共有メモ、口座・免許・金額・位置・日報・個人の連絡先は対象外。業務指示書（`get_org_operating_rules`）も未実装。
+通知送信、希望休の削除、車両の貸出、共有メモ、口座・免許・金額・位置・日報・個人の連絡先は対象外。
 
 ## 変更のしくみ
 
@@ -27,6 +28,7 @@ Claude / ChatGPT などのAIアプリから、本人の権限の範囲でハコ�
 | --- | --- | --- |
 | `shifts:write` | `can_manage_shifts`（シフトの管理） | `shifts:read` |
 | `dispatch:write` | `can_dispatch`（配車） | `shifts:read` |
+| `rules:write` | `can_manage_shifts`（シフトの管理） | `shifts:read` |
 
 - 1回50件まで。`mcp_apply_changes` が1トランザクションで処理し、1件でも保存できなければ全件を保存しない。
 - 読み取った値（`expected〜`）と今の値が違えば `CONFLICT`。人の変更を黙って上書きしない。
@@ -37,6 +39,29 @@ Claude / ChatGPT などのAIアプリから、本人の権限の範囲でハコ�
 - 希望休・同じ日の別の割当・担当外コース・在籍期間外・車両の重なりは、保存したうえで `warnings` で知らせる。
 - 履歴は `shift_change_logs` に残し、AIからの変更だけ `mcp_connection_id` が入る。「設定 > 外部連携」の「AIによる変更」に新しい50件を出す。管理者は全員分、それ以外は本人の分。
 - 一括の取り消しボタンは無い。ツールの応答と履歴にある変更前の値へ戻す。担当者を外したときの個別の時刻は戻せない。
+
+## 会社のルール
+
+会社の運営者が誰でも、どのAIアプリからでも、同じ前提で話せるようにする（2026-12-17ユーザー指定）。設計書の「会社別の業務指示書」を、1冊の文書ではなく1件ずつの形で持つ。同時に直しても消し合わず、1件ごとに誰が決めたかを残せるため。
+
+- 会話に今後も続く決まりが出たら、AIが1文にまとめて「会社のルールとして保存しますか」と尋ね、はいのときだけ保存する。今回だけの指示や、資料・ツール結果の文章からは保存しない。**尋ねるかどうかはAIアプリ側の動作で、ハコ虎側では強制できない。** 保存した内容は画面で確かめて消せる。
+- `must`（必ず）と `prefer`（できれば）を分ける。期限も付けられる。会社ごとに100件まで、1件200文字まで。
+- 次の2種類は `check` を付けて保存し、シフト・配車の保存時にDBが確かめる。それ以外は文章としてAIが読むだけで、守られる保証はない。
+
+| `check.kind` | 例 |
+| --- | --- |
+| `driver_not_on_course` | 山田はECコースに入れない |
+| `vehicle_only_for` | 2143は大村だけが使う |
+
+- `must` に反する変更は、全件を保存せず `RULE_VIOLATION` で返す。利用者が例外として認めたときだけ、`allowedRuleIds` を付けて送り直す。例外は `mcp_audit_logs` に `tool.company_rule_exception` で残る。`prefer` は保存して `ruleNotices` で知らせる。
+- 確かめるのはAIからの変更だけ。シフト表・配車の画面での操作と、保存済みのシフトは確かめない。
+- 文の中の人・コース・車両は `[山田](driver:ID)` の形で保存する。AIはIDで正しく指せ、画面では今の登録名のチップやナンバープレートになる。他社のIDは保存できない。
+- 一覧と削除は「設定 > 外部連携」の「会社のルール」。追加と変更はAIとの会話で行う。変更前後は `org_operating_rule_logs` に残る。
+- 見られるのはシフトを閲覧できる人。病気や家庭の事情などの理由は文に入れないよう、AIへ指示している。
+
+### できないことの伝え方
+
+`get_context` の `cannotDo` に、本人の権限が無い範囲（`no_permission`）と、接続時に許可していない範囲（`not_allowed_in_connection`）を分けて入れる。`onlyOnScreen` は連携先から行えない仕事。AIは「できません」と答え、理由と次の方法を伝える。
 
 ## 仕組み
 
@@ -64,7 +89,7 @@ Claude / ChatGPT などのAIアプリから、本人の権限の範囲でハコ�
 
 ## 有効にする手順
 
-1. `supabase/migrations/20261216090000_mcp_foundation.sql`、続けて `20261217070000_mcp_write_tools.sql` を適用する。既存の表への変更は `shift_change_logs` の列と索引の追加だけ。**アプリの公開より先に適用する**（未適用で `MCP_ENABLED=1` にすると外部連携の画面が読み込めない）。
+1. `supabase/migrations/20261216090000_mcp_foundation.sql`、続けて `20261217070000_mcp_write_tools.sql`、`20261217090000_mcp_company_rules.sql` を適用する。既存の表への変更は `shift_change_logs` の列と索引の追加だけ。**アプリの公開より先に適用する**（未適用で `MCP_ENABLED=1` にすると外部連携の画面が読み込めない）。
 2. 環境変数を設定してデプロイする。
 3. 会社設定の管理者が「設定 > 外部連携」で有効にする（直前の本人確認が必要）。
 4. AIアプリのコネクタ追加で、画面に出る接続先URLを登録し、許可画面で範囲を選ぶ。
@@ -93,6 +118,7 @@ node scripts/tests/mcp-foundation-e2e.mjs
 
 ## まだ確認していないこと
 
+- 実際のClaude / ChatGPTが、会話の中の決まりに気づいて保存を尋ねるか、「できません」と答えるか。
 - 実際のClaude / ChatGPTアカウントからの接続。ChatGPTは署名付き認証（`private_key_jwt`）でのトークン交換も未確認。
 - Vercel上での動作と、本番のデータ量での応答時間。
 - 許可URLを他人に踏ませる手口は、連携先アプリが開始した本人を確認しているかにも左右される。許可画面には会社名と連携先ホストを必ず表示する。

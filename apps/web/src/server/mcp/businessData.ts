@@ -42,7 +42,7 @@ export function assertPeriod(from: string, to: string) {
   if (to > shiftDate(from, MAX_DAYS - 1)) throw new McpToolError("VALIDATION_ERROR", `期間は${MAX_DAYS}日以内で指定してください`);
 }
 
-async function byIds<T>(ids: string[], query: (ids: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+export async function byIds<T>(ids: string[], query: (ids: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
   const rows: T[] = [];
   for (let i = 0; i < ids.length; i += IN_CLAUSE_BATCH_SIZE) {
     const slice = ids.slice(i, i + IN_CLAUSE_BATCH_SIZE);

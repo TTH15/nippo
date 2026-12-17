@@ -8,6 +8,7 @@ import type { McpConnectionsView } from "@/lib/mcp/types";
 import { isMcpEnabled, mcpConfig } from "@/server/mcp/config";
 import { isOrgEnabled } from "@/server/mcp/connections";
 import { loadRecentChanges } from "@/server/mcp/changeHistory";
+import { loadRuleRows } from "@/server/mcp/companyRules";
 
 export const dynamic = "force-dynamic";
 const failure = (error: unknown) => {
@@ -38,10 +39,11 @@ export async function GET(req: NextRequest) {
       available: true, enabled: await isOrgEnabled(user.orgId!), canManage: manage, url: mcpConfig().resource,
       connections: (data ?? []).map(row => ({
         id: row.id, clientName: row.client_name, memberName: names.get(row.driver_id) ?? "", own: row.driver_id === user.driverId,
-        scopes: (row.scopes as string[]).filter(isMcpScope).map(scope => MCP_SCOPES[scope].label),
+        scopes: (row.scopes as string[]).filter(isMcpScope).map(scope => ({ label: MCP_SCOPES[scope].short, write: MCP_SCOPES[scope].write })),
         connectedAt: row.activated_at, lastUsedAt: row.last_used_at, expiresAt: row.expires_at,
       })),
       changes: await loadRecentChanges(user.orgId!, manage ? null : user.driverId),
+      rules: await loadRuleRows(user.orgId!), canManageRules: await hasCapabilityCached(user, "can_manage_shifts"),
     } satisfies McpConnectionsView, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }

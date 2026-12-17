@@ -29,7 +29,7 @@ const segmentLabels = {
   "spot-jobs": "スポット案件", "source-images": "原票画像", "photo-capture-tasks": "撮影項目", location: "位置情報",
   parking: "駐車", "check-in": "稼働開始", "check-out": "退勤", dashboard: "ダッシュボード", map: "地図",
   join: "参加", otp: "認証コード", line: "LINE", webhook: "Webhook", cron: "定期処理",
-  mcp: "外部連携", connections: "接続",
+  mcp: "外部連携", connections: "接続", rules: "会社のルール",
 };
 const special = new Map([
   ["POST /api/apply", "公開応募。入力検証・レート制限を個別確認"],
