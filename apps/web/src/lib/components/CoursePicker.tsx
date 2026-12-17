@@ -7,7 +7,7 @@ import { faCheck, faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
 // ============================================================
 // コース選択（承認モーダル・ドライバー編集などで共用）。
 // コースは数十件あり一列に並べると読めないため、
-//   ① キャリア（ヤマト / Amazon / 郵便局…）で見出しグループ化
+//   ① キャリア（ヤマト / Amazon / 郵便局…）と、会社が作った区分（EC / リテール…）で見出しグループ化
 //   ② 各チップにコース色のドット（シフト表と同じ色の記憶が使える）
 //   ③ 絞り込み入力（コースが増えても寿命が長い対策）
 // の3点で走査コストを下げる。選択済みはチェック＋濃色で明示する。
@@ -19,6 +19,8 @@ export type PickableCourse = {
   color?: string | null;
   /** キャリア名（グループ見出し）。無い場合は「その他」にまとめる */
   carrier_name?: string | null;
+  /** キャリアの中の区分。使っていない会社では無い */
+  group_name?: string | null;
 };
 
 const OTHER_GROUP = "その他";
@@ -43,7 +45,7 @@ export function CoursePicker({
     const filtered = q
       ? courses.filter(
           (c) =>
-            c.name.toLowerCase().includes(q) || (c.carrier_name ?? "").toLowerCase().includes(q),
+            c.name.toLowerCase().includes(q) || (c.carrier_name ?? "").toLowerCase().includes(q) || (c.group_name ?? "").toLowerCase().includes(q),
         )
       : courses;
     const map = new Map<string, PickableCourse[]>();
@@ -58,6 +60,9 @@ export function CoursePicker({
       if (a === OTHER_GROUP) return 1;
       if (b === OTHER_GROUP) return -1;
       return bx.length - ax.length;
+    }).flatMap(([carrier, list]) => {
+      const names = [...new Set(list.map((c) => c.group_name ?? null))].sort((a, b) => Number(a === null) - Number(b === null));
+      return names.map((group) => ({ carrier, group, list: list.filter((c) => (c.group_name ?? null) === group) }));
     });
   }, [courses, query]);
 
@@ -84,10 +89,11 @@ export function CoursePicker({
       {groups.length === 0 ? (
         <p className="py-2 text-xs text-slate-400">{query ? "該当するコースがありません" : emptyLabel}</p>
       ) : (
-        groups.map(([carrier, list]) => (
-          <div key={carrier}>
+        groups.map(({ carrier, group, list }) => (
+          <div key={`${carrier}|${group ?? ""}`}>
             <p className="mb-1 text-[11px] font-semibold text-slate-400">
               {carrier}
+              {group && <span className="ml-1.5 text-slate-600">{group}</span>}
               <span className="ml-1 font-normal text-slate-300">{list.length}</span>
             </p>
             <div className="flex flex-wrap gap-1.5">

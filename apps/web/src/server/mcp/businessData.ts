@@ -12,7 +12,7 @@ export const SCHEMA_VERSION = "1";
 export const MAX_DAYS = 31;
 const MAX_ASSIGNMENTS = 3000;
 
-type CourseRow = Parameters<typeof framesOf>[0][number];
+type CourseRow = Parameters<typeof framesOf>[0][number] & { group_id: string | null };
 type DriverRow = DriverMembershipPeriod & {
   id: string; name: string | null; display_name: string | null; works_as_driver: boolean | null; role: string | null;
   driver_identities: { driver_courses: { course_id: string; cycle_no: number | null }[] | null }[] | null;
@@ -52,8 +52,11 @@ export async function byIds<T>(ids: string[], query: (ids: string[], from: numbe
 }
 
 const loadCourses = (orgId: string) => fetchAllRows<CourseRow>((from, to) => supabase.from("courses")
-  .select("id, name, uses_cycles, archived_at, meeting_place, meeting_time, arrival_time, end_time, course_cycles(cycle_no, label, meeting_place, meeting_time, arrival_time, end_time, active)")
+  .select("id, name, group_id, uses_cycles, archived_at, meeting_place, meeting_time, arrival_time, end_time, course_cycles(cycle_no, label, meeting_place, meeting_time, arrival_time, end_time, active)")
   .eq("org_id", orgId).order("id").range(from, to));
+const loadGroups = (orgId: string) => fetchAllRows<{ id: string; name: string; carriers: { name: string } | { name: string }[] | null }>((from, to) => supabase.from("course_groups")
+  .select("id, name, carriers(name)").eq("org_id", orgId).order("id").range(from, to));
+const carrierName = (group: { carriers: { name: string } | { name: string }[] | null }) => (Array.isArray(group.carriers) ? group.carriers[0] : group.carriers)?.name ?? null;
 const loadDrivers = (orgId: string) => fetchAllRows<DriverRow>((from, to) => supabase.from("drivers")
   .select("id, name, display_name, role, status, works_as_driver, active_from_month, active_until_month, created_at, driver_identities(driver_courses(course_id, cycle_no))")
   .eq("org_id", orgId).order("id").range(from, to));
@@ -68,7 +71,7 @@ const loadAssignments = (courseIds: string[], start: string, end: string) => byI
 export async function getShiftContext(actor: ActorContext, input: { from: string; to: string; courseIds?: string[] }) {
   assertScope(actor, "shifts:read");
   assertPeriod(input.from, input.to);
-  const [allCourses, allDrivers] = await Promise.all([loadCourses(actor.orgId), loadDrivers(actor.orgId)]);
+  const [allCourses, allDrivers, groups] = await Promise.all([loadCourses(actor.orgId), loadDrivers(actor.orgId), loadGroups(actor.orgId)]);
   const wanted = input.courseIds ? new Set(input.courseIds) : null;
   const courses = wanted ? allCourses.filter(course => wanted.has(course.id)) : allCourses;
   // 他社のコースIDも、存在しないIDと同じ扱いにする。
@@ -113,8 +116,9 @@ export async function getShiftContext(actor: ActorContext, input: { from: string
   return {
     ...envelope(),
     period: { from: input.from, to: input.to },
+    courseGroups: groups.map(group => ({ id: group.id, name: group.name, carrier: carrierName(group) })),
     courses: courses.filter(course => !course.archived_at || assignedCourses.has(course.id)).map(course => ({
-      id: course.id, name: course.name ?? "", archived: !!course.archived_at,
+      id: course.id, name: course.name ?? "", groupId: course.group_id, archived: !!course.archived_at,
       cycles: frames.filter(frame => frame.courseId === course.id).map(frame => ({ cycleNo: frame.cycleNo, label: frame.cycleLabel })),
     })),
     drivers: drivers.map(driver => ({
@@ -200,7 +204,7 @@ export function matchEntities(query: string, candidates: { id: string; names: st
   return { status, candidates: found.slice(0, 10).map(candidate => ({ id: candidate.id, name: candidate.names[0] })) };
 }
 
-export async function resolveEntities(actor: ActorContext, input: { type: "driver" | "course" | "vehicle"; queries: string[] }) {
+export async function resolveEntities(actor: ActorContext, input: { type: "driver" | "course" | "course_group" | "vehicle"; queries: string[] }) {
   if (input.type === "vehicle") assertVehicleAccess(actor); else assertScope(actor, "shifts:read");
   let candidates: { id: string; names: string[] }[];
   if (input.type === "driver") {
@@ -209,6 +213,8 @@ export async function resolveEntities(actor: ActorContext, input: { type: "drive
       .map(driver => ({ id: driver.id, names: [driverName(driver), driver.display_name?.trim() ?? ""].filter(Boolean) }));
   } else if (input.type === "course") {
     candidates = (await loadCourses(actor.orgId)).filter(course => !course.archived_at).map(course => ({ id: course.id, names: [course.name ?? ""].filter(Boolean) }));
+  } else if (input.type === "course_group") {
+    candidates = (await loadGroups(actor.orgId)).map(group => ({ id: group.id, names: [group.name, [carrierName(group), group.name].filter(Boolean).join(" ")] }));
   } else {
     candidates = (await loadVehicles(actor.orgId)).filter(vehicle => !vehicle.is_disposed)
       .map(vehicle => ({ id: vehicle.id, names: [plateOf(vehicle), vehicle.number_numeric ?? ""].filter(Boolean) }));

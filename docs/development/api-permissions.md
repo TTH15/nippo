@@ -71,6 +71,8 @@
 | GET | `/api/admin/counterparties/summary` | 取引先・集計の取得 | can_view_billing（金額は can_view_sales＋can_view_profit） |
 | GET | `/api/admin/course-billing` | ?course_id=... → そのコースのキャリア配下 unit と現単価 | いずれか [can_view_billing, can_manage_courses] |
 | PUT | `/api/admin/course-billing` | 単価保存（新テーブル upsert ＋ 旧 course_rates 同期） | いずれか [can_manage_billing, can_manage_courses] |
+| DELETE | `/api/admin/course-groups` | コースの区分を削除（コースは残す） | can_manage_courses |
+| POST | `/api/admin/course-groups` | コースの区分を追加・変更 | can_manage_courses |
 | GET | `/api/admin/course-rates` | 全コースの単価 | いずれか [can_view_billing, can_manage_courses] |
 | PATCH | `/api/admin/course-rates` | コース単価を更新 | いずれか [can_manage_billing, can_manage_courses] |
 | GET | `/api/admin/course-report-fields` | コース報告項目の取得 | いずれか [can_view_billing, can_manage_courses] |

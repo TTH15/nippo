@@ -9,23 +9,23 @@ import { SCHEMA_VERSION } from "./businessData";
 import { loadEntities, nameOf } from "./entities";
 import { toWriteError } from "./writes";
 
-export type RuleCheck = { kind: "driver_not_on_course"; driverIds: string[]; courseIds: string[] } | { kind: "vehicle_only_for"; vehicleIds: string[]; driverIds: string[] };
+export type RuleCheck = { kind: "driver_not_on_course"; driverIds: string[]; courseIds?: string[]; groupIds?: string[] } | { kind: "vehicle_only_for"; vehicleIds: string[]; driverIds: string[] };
 export type RuleInput = { ruleId?: string; version?: number; body: string; strength: "must" | "prefer"; validUntil?: string | null; check?: RuleCheck | null };
 type Row = {
-  id: string; body: string; strength: "must" | "prefer"; check_kind: RuleCheck["kind"] | null; driver_ids: string[]; course_ids: string[]; vehicle_ids: string[];
+  id: string; body: string; strength: "must" | "prefer"; check_kind: RuleCheck["kind"] | null; driver_ids: string[]; course_ids: string[]; group_ids: string[]; vehicle_ids: string[];
   valid_until: string | null; version: number; updated_at: string; updated_by: string | null;
 };
 
 /** 期限が切れたルールは渡さない。件数は保存時に100件までに抑えている。 */
 async function loadRows(orgId: string): Promise<Row[]> {
   const { data, error } = await supabase.from("org_operating_rules")
-    .select("id, body, strength, check_kind, driver_ids, course_ids, vehicle_ids, valid_until, version, updated_at, updated_by")
+    .select("id, body, strength, check_kind, driver_ids, course_ids, group_ids, vehicle_ids, valid_until, version, updated_at, updated_by")
     .eq("org_id", orgId).is("deleted_at", null).or(`valid_until.is.null,valid_until.gte.${todayJST()}`).order("created_at").order("id").limit(200);
   if (error) throw error;
   return (data ?? []) as Row[];
 }
 
-const checkOf = (row: Row): RuleCheck | null => row.check_kind === "driver_not_on_course" ? { kind: row.check_kind, driverIds: row.driver_ids, courseIds: row.course_ids }
+const checkOf = (row: Row): RuleCheck | null => row.check_kind === "driver_not_on_course" ? { kind: row.check_kind, driverIds: row.driver_ids, courseIds: row.course_ids, groupIds: row.group_ids }
   : row.check_kind === "vehicle_only_for" ? { kind: row.check_kind, vehicleIds: row.vehicle_ids, driverIds: row.driver_ids } : null;
 
 export async function loadCompanyRules(actor: ActorContext) {
@@ -39,6 +39,7 @@ export async function saveCompanyRule(actor: ActorContext, input: RuleInput) {
   assertScope(actor, "rules:write");
   if (!input.ruleId !== (input.version === undefined)) throw new McpToolError("VALIDATION_ERROR", "直すときは ruleId と version の両方を指定してください");
   if (plainRuleText(input.body).length > 200) throw new McpToolError("VALIDATION_ERROR", "ルールは200文字以内の1文にしてください");
+  if (input.check?.kind === "driver_not_on_course" && !input.check.courseIds?.length && !input.check.groupIds?.length) throw new McpToolError("VALIDATION_ERROR", "コースか区分を指定してください");
   const { kind, ...targets } = input.check ?? { kind: null };
   const { data, error } = await supabase.rpc("mcp_save_rule", {
     p_org: actor.orgId, p_actor: actor.driverId, p_connection: actor.connectionId, p_request: actor.requestId, p_rule: input.ruleId ?? null, p_version: input.version ?? null,
@@ -79,14 +80,14 @@ export async function getRuleHistory(actor: ActorContext, ruleId?: string) {
   };
 }
 
-/** 画面用。人・コース・車両は、チップやナンバープレートで描ける形に直す。 */
+/** 画面用。人・コース・区分・車両は、チップやナンバープレートで描ける形に直す。 */
 export async function loadRuleRows(orgId: string, withPhotos: boolean): Promise<McpRuleRow[]> {
   const rows = (await loadRows(orgId)).map(row => ({ row, parts: parseRuleText(row.body) }));
   if (!rows.length) return [];
-  const mentioned = (type: "driver" | "course" | "vehicle") => rows.flatMap(({ parts }) => parts.flatMap(part => part.type === type ? [part.id] : []));
+  const mentioned = (type: "driver" | "course" | "group" | "vehicle") => rows.flatMap(({ parts }) => parts.flatMap(part => part.type === type ? [part.id] : []));
   const entities = await loadEntities(orgId, {
     drivers: [...mentioned("driver"), ...rows.map(({ row }) => row.updated_by)],
-    courses: mentioned("course"), vehicles: mentioned("vehicle"),
+    courses: mentioned("course"), groups: mentioned("group"), vehicles: mentioned("vehicle"),
   }, withPhotos);
   return rows.map(({ row, parts }) => ({
     id: row.id, version: row.version, must: row.strength === "must", validUntil: row.valid_until, updatedAt: row.updated_at, memberName: nameOf(entities, row.updated_by),

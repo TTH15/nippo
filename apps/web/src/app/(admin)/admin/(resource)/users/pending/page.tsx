@@ -25,7 +25,7 @@ import { CoursePicker } from "@/lib/components/CoursePicker";
 // 従来どおり「本人確認待ち」リストに現れる（移行中の既存ドライバーも同リスト）。
 // ============================================================
 
-type Course = { id: string; name: string; color: string; carrier_name?: string | null };
+type Course = { id: string; name: string; color: string; carrier_name?: string | null; group_name?: string | null };
 type PendingDriver = {
   id: string;
   name: string;

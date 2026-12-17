@@ -1,4 +1,4 @@
-// 画面に出す人・コース・車両を、IDから自社の分だけ引く。写真は can_view_members を持つ人の画面だけに付け、AIには渡さない。
+// 画面に出す人・コース・区分・車両を、IDから自社の分だけ引く。写真は can_view_members を持つ人の画面だけに付け、AIには渡さない。
 import { supabase } from "@/server/db/client";
 import type { Entity } from "@/lib/entity";
 import { signKyc } from "@/server/kyc/storage";
@@ -18,10 +18,11 @@ async function signPhotos(drivers: Driver[]): Promise<Map<string, string>> {
 }
 const unique = (ids: (string | null | undefined)[]) => [...new Set(ids.filter((id): id is string => !!id))];
 
-export async function loadEntities(orgId: string, ids: { drivers: (string | null | undefined)[]; courses: (string | null | undefined)[]; vehicles: (string | null | undefined)[] }, withPhotos: boolean): Promise<Map<string, Entity>> {
-  const [drivers, courses, vehicles] = await Promise.all([
+export async function loadEntities(orgId: string, ids: { drivers: (string | null | undefined)[]; courses: (string | null | undefined)[]; groups?: (string | null | undefined)[]; vehicles: (string | null | undefined)[] }, withPhotos: boolean): Promise<Map<string, Entity>> {
+  const [drivers, courses, groups, vehicles] = await Promise.all([
     byIds<Driver>(unique(ids.drivers), (slice, from, to) => supabase.from("drivers").select("id, name, identities(id, face_photo_path)").eq("org_id", orgId).in("id", slice).order("id").range(from, to)),
     byIds<{ id: string; name: string | null; color: string | null }>(unique(ids.courses), (slice, from, to) => supabase.from("courses").select("id, name, color").eq("org_id", orgId).in("id", slice).order("id").range(from, to)),
+    byIds<{ id: string; name: string }>(unique(ids.groups ?? []), (slice, from, to) => supabase.from("course_groups").select("id, name").eq("org_id", orgId).in("id", slice).order("id").range(from, to)),
     byIds<Vehicle>(unique(ids.vehicles), (slice, from, to) => supabase.from("vehicles")
       .select("id, number_prefix, number_class, number_hiragana, number_numeric, plate_color").eq("owner_org_id", orgId).in("id", slice).order("id").range(from, to)),
   ]);
@@ -29,6 +30,7 @@ export async function loadEntities(orgId: string, ids: { drivers: (string | null
   return new Map<string, Entity>([
     ...drivers.map(row => [row.id, { type: "driver", name: row.name ?? "", photoUrl: photos.get(row.id) ?? null }] as [string, Entity]),
     ...courses.map(row => [row.id, { type: "course", name: row.name ?? "", color: row.color }] as [string, Entity]),
+    ...groups.map(row => [row.id, { type: "group", name: row.name }] as [string, Entity]),
     ...vehicles.map(row => [row.id, { type: "vehicle", plate: row }] as [string, Entity]),
   ]);
 }

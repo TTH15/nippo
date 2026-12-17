@@ -17,6 +17,7 @@ import {
   faPalette,
   faCircleExclamation,
   faBuilding,
+  faPen,
 } from "@fortawesome/free-solid-svg-icons";
 import { faAmazon } from "@fortawesome/free-brands-svg-icons";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
@@ -43,6 +44,8 @@ import {
   toCyclePayload,
   type CycleDraft,
 } from "./CourseCyclesEditor";
+import { splitByGroup, type CourseGroup } from "@/lib/courseGroups";
+import { CourseGroupModal } from "./CourseGroupModal";
 import { CourseFlowConnector } from "./CourseFlowConnector";
 import { CourseTimeField } from "./CourseTimeField";
 import {
@@ -73,6 +76,8 @@ type Course = {
   max_drivers?: number | null;
   carrier?: CourseCarrier | null;
   carrier_id?: string | null;
+  group_id?: string | null;
+  group_name?: string | null;
   summary_title?: string | null;
   daily_lease?: number | null;
   /** 画像から読んだ件数の目視確認を省くコースか（件数が報酬に効かないコース向け・migration 182） */
@@ -141,6 +146,7 @@ type CourseFormState = {
   color: string;
   max_drivers: string;
   carrierId: string;
+  groupId: string;
   summary_title: string;
   daily_lease: string;
   principal_invoice_address_id: string;
@@ -157,6 +163,7 @@ const EMPTY_COURSE_FORM: CourseFormState = {
   color: COLORS[0],
   max_drivers: "2",
   carrierId: "",
+  groupId: "",
   summary_title: "",
   daily_lease: "",
   principal_invoice_address_id: "",
@@ -175,6 +182,10 @@ export default function CoursesPage() {
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [invoiceAddresses, setInvoiceAddresses] = useState<InvoiceAddress[]>([]);
   const [carriers, setCarriers] = useState<Carrier[]>([]);
+  // null は、区分を保存できない環境（DB更新の適用前）。区分に関する操作を出さない。
+  const [courseGroups, setCourseGroups] = useState<CourseGroup[] | null>(null);
+  const [groupFilter, setGroupFilter] = useState("");
+  const [groupEditor, setGroupEditor] = useState<{ carrier: { id: string; name: string }; group: CourseGroup | null } | null>(null);
   const [slots, setSlots] = useState<TimeSlot[]>([]);
   // 選択キャリアから旧 carrier テキスト(YAMATO/AMAZON/OTHER)を導出（移行期の互換用）
   const legacyCarrierOf = (carrierId: string): CourseCarrier => {
@@ -231,10 +242,15 @@ export default function CoursesPage() {
   const editErrorFor = (field: CourseSettingsValidationField) =>
     editValidationVisible ? editSettingsErrors.find((error) => error.field === field) : undefined;
 
+  const visibleGroups = useMemo(() => (courseGroups ?? []).filter((group) =>
+    courses.some((course) => course.group_id === group.id && (showArchivedCourses ? course.archived_at : !course.archived_at))), [courseGroups, courses, showArchivedCourses]);
+  // 消えた区分で絞り込んだままにしない
+  const activeGroupId = visibleGroups.some((group) => group.id === groupFilter) ? groupFilter : "";
+
   // キャリア別にコースをグルーピング（カラム=キャリアマスタ順、未設定は末尾）
   const carrierGroups = useMemo(() => {
     const byCarrier = new Map<string, Course[]>();
-    for (const c of courses.filter((course) => showArchivedCourses ? !!course.archived_at : !course.archived_at)) {
+    for (const c of courses.filter((course) => (showArchivedCourses ? !!course.archived_at : !course.archived_at) && (!activeGroupId || course.group_id === activeGroupId))) {
       const key = c.carrier_id ?? NO_CARRIER_KEY;
       const arr = byCarrier.get(key) ?? [];
       arr.push(c);
@@ -259,7 +275,7 @@ export default function CoursesPage() {
       groups.push({ key: NO_CARRIER_KEY, name: "キャリア未設定", code: null, courses: none });
     }
     return groups;
-  }, [courses, carriers, showArchivedCourses]);
+  }, [courses, carriers, showArchivedCourses, activeGroupId]);
 
   const reorderCourses = async (newOrder: Course[]) => {
     if (!canWrite) return;
@@ -317,6 +333,7 @@ export default function CoursesPage() {
     refresh: refreshBundle,
   } = useApi<{
     courses: Course[];
+    groups: CourseGroup[] | null;
     drivers: Driver[];
     addresses: InvoiceAddress[];
     carriers: { id: string; name: string; code: string | null }[];
@@ -324,7 +341,7 @@ export default function CoursesPage() {
   }>("admin/courses:bundle", {
     fetcher: async () => {
       const [coursesRes, usersRes, invoiceAddressesRes, carriersRes, slotsRes] = await Promise.all([
-        apiFetch<{ courses: Course[] }>("/api/admin/courses?include_archived=1"),
+        apiFetch<{ courses: Course[]; groups?: CourseGroup[] | null }>("/api/admin/courses?include_archived=1"),
         // 名簿・請求の権限が無いロールでは 403 になる。コース一覧（設定権限）まで
         // 巻き込まず、担当ドライバー・請求先の候補が空になるだけに留める。
         // all=1: ページングなしの全件（既定 limit=20 のままだと21人目以降の
@@ -342,6 +359,7 @@ export default function CoursesPage() {
       ]);
       return {
         courses: coursesRes.courses,
+        groups: coursesRes.groups ?? null,
         // API 側が works_as_driver=true で絞るため、role による除外はしない
         drivers: usersRes.drivers,
         addresses: invoiceAddressesRes.addresses ?? [],
@@ -362,6 +380,7 @@ export default function CoursesPage() {
     // 保存中は同期しない（「保存前のサーバー状態」で楽観更新が巻き戻るのを防ぐ・P3）
     if (saveInflightRef.current > 0) return;
     setCourses(bundle.courses);
+    setCourseGroups(bundle.groups);
     setDrivers(bundle.drivers);
     setInvoiceAddresses(bundle.addresses);
     setCarriers(bundle.carriers);
@@ -482,6 +501,7 @@ export default function CoursesPage() {
           max_drivers: Math.max(1, parseInt(newCourse.max_drivers, 10) || 1),
           carrier_id: newCourse.carrierId || null,
           carrier: legacyCarrierOf(newCourse.carrierId),
+          ...(newCourse.groupId ? { group_id: newCourse.groupId } : {}),
           summary_title: newCourse.summary_title.trim() ? newCourse.summary_title.trim() : null,
           ...(canViewPricing ? { daily_lease: Math.max(0, parseInt(newCourse.daily_lease, 10) || 0) } : {}),
           principal_invoice_address_id: newCourse.principal_invoice_address_id || null,
@@ -538,6 +558,7 @@ export default function CoursesPage() {
       color: course.color || COLORS[0],
       max_drivers: String(Math.max(1, course.max_drivers ?? 1)),
       carrierId: course.carrier_id ?? "",
+      groupId: course.group_id ?? "",
       summary_title: course.summary_title ?? "",
       daily_lease: course.daily_lease != null && Number(course.daily_lease) > 0 ? String(course.daily_lease) : "",
       principal_invoice_address_id: course.principal_invoice_address_id ?? "",
@@ -591,6 +612,7 @@ export default function CoursesPage() {
         payload.carrier_id = editForm.carrierId || null;
         payload.carrier = legacyCarrierOf(editForm.carrierId);
       }
+      if (changed("groupId")) payload.group_id = editForm.groupId || null;
       if (changed("summary_title")) payload.summary_title = editForm.summary_title.trim() ? editForm.summary_title.trim() : null;
       if (canViewPricing && changed("daily_lease")) payload.daily_lease = dailyLease;
       if (changed("principal_invoice_address_id")) payload.principal_invoice_address_id = editForm.principal_invoice_address_id || null;
@@ -641,6 +663,7 @@ export default function CoursesPage() {
         max_drivers: Math.max(1, parseInt(editForm.max_drivers, 10) || 1),
         carrier: legacyCarrierOf(editForm.carrierId),
         carrier_id: editForm.carrierId || null,
+        group_id: editForm.groupId || null,
         summary_title: editForm.summary_title.trim() ? editForm.summary_title.trim() : null,
         daily_lease: dailyLease,
         principal_invoice_address_id: editForm.principal_invoice_address_id || null,
@@ -688,6 +711,8 @@ export default function CoursesPage() {
       setSaving(false);
     }
   };
+
+  const groupOptions = (carrierId: string) => (courseGroups ?? []).filter((group) => group.carrier_id === carrierId).map((group) => ({ value: group.id, label: group.name }));
 
   const getDriversForCourse = (courseId: string) => {
     return drivers.filter((d) => driverHasCourse(d, courseId));
@@ -948,21 +973,67 @@ export default function CoursesPage() {
           <p className="text-sm text-slate-400">コースがまだありません。「新規追加」から作成してください。</p>
         ) : (
           <div className="space-y-6">
-            {carrierGroups.map((group) => (
+            {visibleGroups.length > 0 && (
+              <div role="group" aria-label="区分で絞り込み" className="flex flex-wrap gap-1.5">
+                {[{ id: "", name: "すべて" }, ...visibleGroups].map((group) => (
+                  <button key={group.id} type="button" aria-pressed={activeGroupId === group.id} onClick={() => setGroupFilter(group.id)}
+                    className={`min-h-11 max-w-full truncate rounded-lg border px-3.5 text-sm font-medium transition-colors sm:min-h-9 ${activeGroupId === group.id
+                      ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
+                    {group.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            {carrierGroups.map((group) => {
+              const carrier = carriers.find((item) => item.id === group.key);
+              const ownGroups = (courseGroups ?? []).filter((item) => item.carrier_id === group.key);
+              const editable = canWrite && !showArchivedCourses && courseGroups !== null && !!carrier;
+              return (
               <section key={group.key}>
-                <div className="flex items-center gap-2 mb-2 px-0.5">
+                <div className="flex min-h-9 items-center gap-2 mb-2 px-0.5">
                   <FontAwesomeIcon icon={carrierIcon(group.code)} className="w-4 h-4 text-slate-500" />
                   <h2 className="text-sm font-semibold text-slate-700">{group.name}</h2>
                   <span className="text-xs text-slate-400">{group.courses.length}コース</span>
+                  {editable && !activeGroupId && (
+                    <Button type="button" variant="ghost" size="sm" className="ml-auto h-11 text-slate-500 sm:h-8" onClick={() => setGroupEditor({ carrier, group: null })}>
+                      <FontAwesomeIcon icon={faPlus} className="w-3 h-3" />区分
+                    </Button>
+                  )}
                 </div>
-                <div className="space-y-2">
-                  {group.courses.map((course) => renderCourseRow(course, group))}
+                <div className="space-y-4">
+                  {splitByGroup(group.courses, ownGroups).filter((section) => section.courses.length > 0 || (editable && !activeGroupId)).map((section) => (
+                    <div key={section.group?.id ?? NO_CARRIER_KEY}>
+                      {ownGroups.length > 0 && (
+                        <div className="mb-1.5 flex min-h-9 items-center gap-2 px-0.5">
+                          <h3 className="min-w-0 truncate text-xs font-semibold text-slate-600">{section.group?.name ?? "区分なし"}</h3>
+                          <span className="shrink-0 text-xs text-slate-400">{section.courses.length}コース</span>
+                          {editable && section.group && (
+                            <button type="button" aria-label={`${section.group.name}を編集`} onClick={() => setGroupEditor({ carrier, group: section.group })}
+                              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 sm:size-9">
+                              <FontAwesomeIcon icon={faPen} className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div className="space-y-2">
+                        {section.courses.map((course) => renderCourseRow(course, { key: group.key, courses: section.courses }))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </section>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      {groupEditor && (
+        <CourseGroupModal key={groupEditor.group?.id ?? "new"} carrier={groupEditor.carrier} group={groupEditor.group}
+          courses={courses.filter((course) => !course.archived_at && course.carrier_id === groupEditor.carrier.id)
+            .map((course) => ({ ...course, carrier_name: groupEditor.carrier.name }))}
+          onClose={() => setGroupEditor(null)} onSaved={refreshBundle} />
+      )}
 
       {/* 担当ドライバーの割当モーダル（コース側からの導線） */}
       {assignTarget && (
@@ -1062,11 +1133,18 @@ export default function CoursesPage() {
                   <CustomSelect
                     options={carriers.map((c) => ({ value: c.id, label: c.name }))}
                     value={newCourse.carrierId}
-                    onChange={(v) => setNewCourse((f) => ({ ...f, carrierId: v }))}
+                    onChange={(v) => setNewCourse((f) => ({ ...f, carrierId: v, groupId: "" }))}
                     clearable={false}
                     size="md"
                   />
                 </div>
+                {groupOptions(newCourse.carrierId).length > 0 && (
+                  <div>
+                    <label className="block text-sm font-medium text-slate-600 mb-1">区分</label>
+                    <CustomSelect ariaLabel="区分" options={[{ value: "", label: "なし" }, ...groupOptions(newCourse.carrierId)]} value={newCourse.groupId}
+                      onChange={(v) => setNewCourse((f) => ({ ...f, groupId: v }))} clearable={false} size="md" />
+                  </div>
+                )}
                 {/* 時間に関する設定を1箇所に集約（時間帯=分類 / 標準時間=実時刻。役割は別物） */}
                 <div className="rounded-lg border border-slate-200 p-3 space-y-3">
                   <p className="text-sm font-semibold text-slate-700">時間</p>
@@ -1288,8 +1366,15 @@ export default function CoursesPage() {
                       <div>
                         <label className="mb-1.5 block text-xs font-medium text-slate-500">キャリア</label>
                         <CustomSelect options={carriers.map((c) => ({ value: c.id, label: c.name }))} value={editForm.carrierId}
-                          onChange={(value) => setEditForm((form) => ({ ...form, carrierId: value }))} clearable={false} size="md" />
+                          onChange={(value) => setEditForm((form) => value === form.carrierId ? form : { ...form, carrierId: value, groupId: "" })} clearable={false} size="md" />
                       </div>
+                      {groupOptions(editForm.carrierId).length > 0 && (
+                        <div>
+                          <label className="mb-1.5 block text-xs font-medium text-slate-500">区分</label>
+                          <CustomSelect ariaLabel="区分" options={[{ value: "", label: "なし" }, ...groupOptions(editForm.carrierId)]} value={editForm.groupId}
+                            onChange={(value) => setEditForm((form) => ({ ...form, groupId: value }))} clearable={false} size="md" />
+                        </div>
+                      )}
                       <div>
                         <label className="mb-1.5 block text-xs font-medium text-slate-500">取引先（請求先）</label>
                         <CustomSelect options={[{ value: "", label: "未設定" }, ...invoiceAddresses.map((address) => ({ value: address.id, label: address.name }))]}

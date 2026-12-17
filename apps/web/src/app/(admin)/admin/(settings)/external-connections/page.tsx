@@ -4,10 +4,10 @@ import { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCopy } from "@fortawesome/free-solid-svg-icons";
 import { AdminLayout } from "@/lib/components/AdminLayout";
-import { CheckboxField } from "@/lib/components/CheckboxField";
 import { ConfirmDialog } from "@/lib/components/ConfirmDialog";
 import { reauthHeaders, useRecentAuthAction } from "@/lib/components/RecentAuth";
 import { Skeleton } from "@/lib/components/Skeleton";
+import { ToggleSwitch } from "@/lib/components/ToggleSwitch";
 import { Button } from "@/lib/ui/button";
 import { apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -26,6 +26,7 @@ export default function ExternalConnectionsPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
+  const [urlShown, setUrlShown] = useState(false);
   const locked = busy || recentAuth.checking || recentAuth.verifying;
 
   async function perform(action: () => Promise<unknown>, done: string) {
@@ -38,8 +39,8 @@ export default function ExternalConnectionsPage() {
 
   async function copy(url: string) {
     setFailure("");
-    try { await navigator.clipboard.writeText(url); setMessage("接続先をコピーしました"); }
-    catch { setFailure("コピーできませんでした。接続先を選択してコピーしてください"); }
+    try { await navigator.clipboard.writeText(url); setMessage("接続用URLをコピーしました"); }
+    catch { setUrlShown(true); setFailure("コピーできませんでした。URLを選択してコピーしてください"); }
   }
 
   return <AdminLayout><main className="min-w-0 space-y-4">
@@ -53,15 +54,16 @@ export default function ExternalConnectionsPage() {
     {data && !data.available && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">準備中です。</p>}
     {data?.available && <>
       <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-semibold text-slate-900">AIアプリとの連携</h2>
-        {data.canManage ? <CheckboxField className="w-fit" label={data.enabled ? "有効" : "無効"} aria-label="AIアプリとの連携を有効にする" checked={data.enabled} disabled={locked}
-          onCheckedChange={next => next ? void recentAuth.run(grant => perform(() => save(true, grant), "連携を有効にしました")) : setConfirmStop(true)} />
-          : <p className="text-sm text-slate-600">{data.enabled ? "有効" : "無効"}</p>}
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-900">AIアプリとの連携</h2>
+          {data.canManage ? <ToggleSwitch className="-mr-1" label="AIアプリとの連携" checked={data.enabled} disabled={locked}
+            onCheckedChange={next => next ? void recentAuth.run(grant => perform(() => save(true, grant), "連携を有効にしました")) : setConfirmStop(true)} />
+            : <p className="text-sm text-slate-600">{data.enabled ? "有効" : "無効"}</p>}
+        </div>
         {recentAuth.verification}
         {data.enabled && <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-slate-500">接続先</span>
-          <code className="min-w-0 select-all break-all rounded bg-slate-100 px-2 py-1 text-sm text-slate-800">{data.url}</code>
-          <Button variant="outline" onClick={() => void copy(data.url)}><FontAwesomeIcon icon={faCopy} aria-hidden="true" />コピー</Button>
+          <Button variant="outline" onClick={() => void copy(data.url)}><FontAwesomeIcon icon={faCopy} aria-hidden="true" />接続用URLをコピー</Button>
+          {urlShown && <code className="min-w-0 select-all break-all rounded bg-slate-100 px-2 py-1 text-sm text-slate-800">{data.url}</code>}
         </div>}
         {data.connections.length > 0 && <ul className="divide-y divide-slate-100 border-t border-slate-100">
           {data.connections.map(row => <li key={row.id} className="flex items-center gap-3 py-2 last:pb-0">

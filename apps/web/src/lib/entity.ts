@@ -4,6 +4,8 @@ import type { VehiclePlateData } from "@repo/core/types";
 export type Entity =
   | { type: "driver"; name: string; photoUrl?: string | null }
   | { type: "course"; name: string; color?: string | null }
+  /** コースの区分（キャリアとコースの間のまとまり） */
+  | { type: "group"; name: string }
   | { type: "vehicle"; plate: VehiclePlateData }
   /** 人や車両が入っていない枠。dashed を外すと、他社車両のように中身はあるが番号が無い枠になる。 */
   | { type: "slot"; of: "driver" | "vehicle"; text: string; dashed?: boolean }

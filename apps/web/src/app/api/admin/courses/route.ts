@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, isAuthError } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
+import { groupErrorMessage, loadCourseGroups } from "@/server/courses/groups";
 import { normalizeTimeInput, normalizePlaceInput } from "@/server/shiftSlots/timeInput";
 
 export const dynamic = "force-dynamic";
@@ -25,23 +26,26 @@ export async function GET(req: NextRequest) {
     .eq("org_id", orgId)
     .order("sort_order");
   if (!includeArchived) coursesQuery = coursesQuery.is("archived_at", null);
-  const { data: courses, error } = await coursesQuery;
+  const [{ data: courses, error }, groupResult] = await Promise.all([coursesQuery, loadCourseGroups(orgId)]);
 
-  if (error) {
-    console.error(error);
+  if (error || groupResult.error) {
+    console.error(error ?? groupResult.error);
     return NextResponse.json({ error: "DB error" }, { status: 500 });
   }
 
+  const { groups } = groupResult;
+  const groupNames = new Map((groups ?? []).map((g) => [g.id, g.name]));
   const rows = (courses ?? []).map((c: Record<string, unknown>) => ({
     ...serializeOperationalCourse(c, user.capabilities),
     carrier_name: (c.carriers as { name?: string } | null)?.name ?? null,
+    group_name: groupNames.get(c.group_id as string) ?? null,
     // 便番号順に整える（入れ子 join の順序は保証されない）
     course_cycles: ((c.course_cycles as { cycle_no: number }[] | null) ?? [])
       .slice()
       .sort((a, b) => a.cycle_no - b.cycle_no),
   }));
 
-  return NextResponse.json({ courses: rows });
+  return NextResponse.json({ courses: rows, groups });
 }
 
 // POST: コース追加
@@ -63,6 +67,7 @@ export async function POST(req: NextRequest) {
       principal_invoice_address_id: principalInvoiceAddressIdRaw,
       counterparty_invoice_address_id: counterpartyInvoiceAddressIdRaw,
       slot_id: slotIdRaw,
+      group_id: groupIdRaw,
     } = body as {
       name?: string;
       color?: string;
@@ -74,6 +79,7 @@ export async function POST(req: NextRequest) {
       principal_invoice_address_id?: string | null;
       counterparty_invoice_address_id?: string | null;
       slot_id?: string | null;
+      group_id?: string | null;
       meeting_place?: string | null;
       meeting_time?: string | null;
       arrival_time?: string | null;
@@ -153,6 +159,7 @@ export async function POST(req: NextRequest) {
       counterparty_invoice_address_id: counterpartyInvoiceAddressId,
       slot_id: typeof slotIdRaw === "string" && slotIdRaw ? slotIdRaw : null,
     };
+    if (typeof groupIdRaw === "string" && groupIdRaw) insertRow.group_id = groupIdRaw;
     if (summaryTitle !== undefined) {
       insertRow.summary_title = typeof summaryTitle === "string" && summaryTitle.trim() !== "" ? summaryTitle.trim() : null;
     }
@@ -172,6 +179,8 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) {
+      const groupError = groupErrorMessage(error);
+      if (groupError) return NextResponse.json({ error: groupError }, { status: 400 });
       console.error(error);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
