@@ -1,11 +1,11 @@
 // 会社のルール。運営者の誰がどのAIを使っても、同じ前提を渡す。
 import { supabase } from "@/server/db/client";
 import { todayJST } from "@/lib/date";
-import type { Entity } from "@/lib/components/EntityLabel";
+import type { Entity } from "@/lib/entity";
 import { parseRuleText, plainRuleText } from "@/lib/mcp/ruleText";
 import type { McpRuleRow } from "@/lib/mcp/types";
 import { assertScope, McpToolError, type ActorContext } from "./actor";
-import { byIds, SCHEMA_VERSION } from "./businessData";
+import { SCHEMA_VERSION } from "./businessData";
 import { loadEntities, nameOf } from "./entities";
 import { toWriteError } from "./writes";
 
@@ -13,13 +13,13 @@ export type RuleCheck = { kind: "driver_not_on_course"; driverIds: string[]; cou
 export type RuleInput = { ruleId?: string; version?: number; body: string; strength: "must" | "prefer"; validUntil?: string | null; check?: RuleCheck | null };
 type Row = {
   id: string; body: string; strength: "must" | "prefer"; check_kind: RuleCheck["kind"] | null; driver_ids: string[]; course_ids: string[]; vehicle_ids: string[];
-  valid_until: string | null; version: number;
+  valid_until: string | null; version: number; updated_at: string; updated_by: string | null;
 };
 
 /** 期限が切れたルールは渡さない。件数は保存時に100件までに抑えている。 */
 async function loadRows(orgId: string): Promise<Row[]> {
   const { data, error } = await supabase.from("org_operating_rules")
-    .select("id, body, strength, check_kind, driver_ids, course_ids, vehicle_ids, valid_until, version")
+    .select("id, body, strength, check_kind, driver_ids, course_ids, vehicle_ids, valid_until, version, updated_at, updated_by")
     .eq("org_id", orgId).is("deleted_at", null).or(`valid_until.is.null,valid_until.gte.${todayJST()}`).order("created_at").order("id").limit(200);
   if (error) throw error;
   return (data ?? []) as Row[];
@@ -58,29 +58,38 @@ export async function deleteCompanyRule(actor: ActorContext, input: { ruleId: st
   return { schemaVersion: SCHEMA_VERSION, deleted: { ruleId: input.ruleId } };
 }
 
-type LogRow = { id: number; rule_id: string; created_at: string; actor_driver_id: string | null; previous: string | null; mcp_connections: { client_name: string } | { client_name: string }[] | null };
-const loadLogs = (orgId: string, ruleIds: string[]) => byIds<LogRow>(ruleIds, (slice, from, to) => supabase.from("org_operating_rule_logs")
-  .select("id, rule_id, created_at, actor_driver_id, previous:before->>version, mcp_connections(client_name)").eq("org_id", orgId).in("rule_id", slice).order("id", { ascending: false }).range(from, to));
+type Snapshot = { body: string; strength: "must" | "prefer"; valid_until: string | null } | null;
+const MAX_HISTORY = 50;
+/** 誰がいつ作り、直し、消したか。新しい順。消したルールも含む。 */
+export async function getRuleHistory(actor: ActorContext, ruleId?: string) {
+  assertScope(actor, "rules:write");
+  let query = supabase.from("org_operating_rule_logs").select("rule_id, created_at, actor_driver_id, before, after").eq("org_id", actor.orgId);
+  if (ruleId) query = query.eq("rule_id", ruleId);
+  const { data, error } = await query.order("id", { ascending: false }).limit(MAX_HISTORY + 1);
+  if (error) throw error;
+  const rows = (data ?? []) as { rule_id: string; created_at: string; actor_driver_id: string | null; before: Snapshot; after: Snapshot }[];
+  const entities = await loadEntities(actor.orgId, { drivers: rows.map(row => row.actor_driver_id), courses: [], vehicles: [] }, false);
+  const value = (snapshot: Snapshot) => snapshot && { body: plainRuleText(snapshot.body), strength: snapshot.strength, validUntil: snapshot.valid_until };
+  return {
+    schemaVersion: SCHEMA_VERSION, truncated: rows.length > MAX_HISTORY,
+    items: rows.slice(0, MAX_HISTORY).map(row => ({
+      at: row.created_at, by: nameOf(entities, row.actor_driver_id) || null, ruleId: row.rule_id, action: !row.before ? "created" : row.after ? "updated" : "deleted",
+      before: value(row.before), after: value(row.after),
+    })),
+  };
+}
 
 /** 画面用。人・コース・車両は、チップやナンバープレートで描ける形に直す。 */
 export async function loadRuleRows(orgId: string, withPhotos: boolean): Promise<McpRuleRow[]> {
   const rows = (await loadRows(orgId)).map(row => ({ row, parts: parseRuleText(row.body) }));
   if (!rows.length) return [];
-  const logs = await loadLogs(orgId, rows.map(({ row }) => row.id));
   const mentioned = (type: "driver" | "course" | "vehicle") => rows.flatMap(({ parts }) => parts.flatMap(part => part.type === type ? [part.id] : []));
   const entities = await loadEntities(orgId, {
-    drivers: [...mentioned("driver"), ...rows.flatMap(({ row }) => row.driver_ids), ...logs.map(log => log.actor_driver_id)],
-    courses: [...mentioned("course"), ...rows.flatMap(({ row }) => row.course_ids)], vehicles: [...mentioned("vehicle"), ...rows.flatMap(({ row }) => row.vehicle_ids)],
+    drivers: [...mentioned("driver"), ...rows.map(({ row }) => row.updated_by)],
+    courses: mentioned("course"), vehicles: mentioned("vehicle"),
   }, withPhotos);
-  const list = (ids: string[]): Entity[] => ids.map(id => entities.get(id) ?? { type: "text", text: "不明" });
   return rows.map(({ row, parts }) => ({
-    id: row.id, version: row.version, must: row.strength === "must", validUntil: row.valid_until,
-    history: logs.filter(log => log.rule_id === row.id).slice(0, 10).map(log => ({
-      id: String(log.id), kind: log.previous === null ? "created" : "updated", at: log.created_at, memberName: nameOf(entities, log.actor_driver_id) || "不明",
-      clientName: (Array.isArray(log.mcp_connections) ? log.mcp_connections[0] : log.mcp_connections)?.client_name ?? "",
-    })),
+    id: row.id, version: row.version, must: row.strength === "must", validUntil: row.valid_until, updatedAt: row.updated_at, memberName: nameOf(entities, row.updated_by),
     body: parts.map((part): Entity => (part.type === "text" ? undefined : entities.get(part.id)) ?? { type: "text", text: part.text }),
-    check: row.check_kind === "driver_not_on_course" ? { kind: row.check_kind, subjects: list(row.driver_ids), targets: list(row.course_ids) }
-      : row.check_kind === "vehicle_only_for" ? { kind: row.check_kind, subjects: list(row.vehicle_ids), targets: list(row.driver_ids) } : null,
   }));
 }

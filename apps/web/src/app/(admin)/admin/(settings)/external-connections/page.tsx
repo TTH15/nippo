@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCopy } from "@fortawesome/free-solid-svg-icons";
 import { AdminLayout } from "@/lib/components/AdminLayout";
@@ -12,8 +12,6 @@ import { Button } from "@/lib/ui/button";
 import { apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import type { McpConnectionRow, McpConnectionsView, McpRuleRow } from "@/lib/mcp/types";
-import { ChangeList } from "./ChangeList";
-import { dateLabel } from "./format";
 import { RuleList, ruleText } from "./RuleList";
 
 const PATH = "/api/admin/mcp/connections";
@@ -65,23 +63,10 @@ export default function ExternalConnectionsPage() {
           <code className="min-w-0 select-all break-all rounded bg-slate-100 px-2 py-1 text-sm text-slate-800">{data.url}</code>
           <Button variant="outline" onClick={() => void copy(data.url)}><FontAwesomeIcon icon={faCopy} aria-hidden="true" />コピー</Button>
         </div>}
-      </section>
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-slate-900">接続中</h2>
-        {!data.connections.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">接続はありません。</p>}
-        {data.connections.length > 0 && <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
-          {data.connections.map(row => <li key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
-            <div className="min-w-0 flex-1 basis-56">
-              <p className="break-words text-sm font-semibold text-slate-900">{row.clientName}</p>
-              <p className="break-words text-sm text-slate-600">{row.memberName}</p>
-            </div>
-            <dl className="grid min-w-0 basis-56 grid-cols-[2.5rem_1fr] gap-x-2 gap-y-1 text-xs">
-              {([["見る", false], ["変更", true]] as const).map(([label, write]) => { const items = row.scopes.filter(scope => scope.write === write); return items.length > 0 && <Fragment key={label}>
-                <dt className="text-slate-500">{label}</dt><dd className="font-semibold text-slate-800">{items.map(scope => scope.label).join("・")}</dd>
-              </Fragment>; })}
-            </dl>
-            <p className="text-xs text-slate-500">最終利用 {dateLabel(row.lastUsedAt)}<br />期限 {dateLabel(row.expiresAt)}</p>
-            <Button variant="outline" className="ml-auto" disabled={locked} aria-label={`${row.memberName}の${row.clientName}を解除`} onClick={() => setTarget(row)}>解除</Button>
+        {data.connections.length > 0 && <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          {data.connections.map(row => <li key={row.id} className="flex items-center gap-3 py-2 last:pb-0">
+            <p className="min-w-0 flex-1 break-words text-sm text-slate-900">{row.memberName}<span className="ml-2 text-slate-500">{row.clientName}</span></p>
+            <Button variant="outline" size="sm" disabled={locked} aria-label={`${row.memberName}の${row.clientName}を解除`} onClick={() => setTarget(row)}>解除</Button>
           </li>)}
         </ul>}
       </section>
@@ -90,10 +75,6 @@ export default function ExternalConnectionsPage() {
         {!data.rules.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">ルールはありません。AIとの会話から追加できます。</p>}
         {data.rules.length > 0 && <RuleList rules={data.rules} canManage={data.canManageRules} locked={locked} onDelete={setRule} />}
       </section>
-      {data.changes.length > 0 && <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-slate-900">AIによる変更</h2>
-        <ChangeList changes={data.changes} />
-      </section>}
     </>}
     <ConfirmDialog open={!!target} title="連携を解除" message={target ? `${target.clientName}（${target.memberName}）からハコ虎を使えなくなります。` : ""} confirmLabel="解除する"
       onClose={() => setTarget(null)} onConfirm={() => {

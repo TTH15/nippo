@@ -1,43 +1,43 @@
+// 「誰が変えたか」に答えるための履歴。画面からの変更もAIからの変更も、同じ shift_change_logs に残っている。
 import { supabase } from "@/server/db/client";
-import type { Entity } from "@/lib/components/EntityLabel";
+import { entityText } from "@/lib/entity";
+import { assertScope, canSeeVehicles, type ActorContext } from "./actor";
+import { SCHEMA_VERSION } from "./businessData";
 import { loadEntities, nameOf } from "./entities";
-import type { McpChangeRow } from "@/lib/mcp/types";
 
 const MAX_ROWS = 50;
-type LogRow = {
-  id: string; created_at: string; actor_driver_id: string; mcp_connection_id: string; action: string;
-  shift_date: string; course_id: string; cycle_no: number | null; slot: number | null; before: Value | null; after: Value | null;
-};
-type Value = { driverId?: string | null; vehicleId?: string | null; usesExternalVehicle?: boolean; state?: string | null; requiredCount?: number | null };
+const DRIVER = ["assign_driver", "clear_driver"], VEHICLE = ["assign_vehicle", "correct_vehicle"];
+// driver_id は、シフトメモの反映が残す形。
+type Value = { driverId?: string | null; driver_id?: string | null; vehicleId?: string | null; usesExternalVehicle?: boolean; label?: string; state?: string | null; requiredCount?: number | null };
+type LogRow = { created_at: string; actor_driver_id: string | null; action: string; shift_date: string | null; course_id: string | null; cycle_no: number | null; slot: number | null; before: Value | null; after: Value | null };
 
 const requirementLabel = (value: Value | null) => value?.state === "working" ? `${value.requiredCount}人`
   : value?.state === "closed" ? "休業" : value?.state === "undecided" ? "未確定" : "指定なし";
 
-/** AIアプリからの変更を新しい順に返す。driverId を渡すと本人の接続からの変更だけ。 */
-export async function loadRecentChanges(orgId: string, driverId: string | null, withPhotos: boolean): Promise<McpChangeRow[]> {
-  let query = supabase.from("shift_change_logs")
-    .select("id, created_at, actor_driver_id, mcp_connection_id, action, shift_date, course_id, cycle_no, slot, before, after")
-    .eq("org_id", orgId).not("mcp_connection_id", "is", null);
-  if (driverId) query = query.eq("actor_driver_id", driverId);
-  const { data, error } = await query.order("created_at", { ascending: false }).order("id").limit(MAX_ROWS);
+/** シフトを管理する人だけ。車両を見られない接続には配車を含めない。 */
+export async function getShiftChangeHistory(actor: ActorContext, input: { from?: string; to?: string; courseId?: string }) {
+  assertScope(actor, "shifts:write");
+  let query = supabase.from("shift_change_logs").select("created_at, actor_driver_id, action, shift_date, course_id, cycle_no, slot, before, after")
+    .eq("org_id", actor.orgId).in("action", [...DRIVER, "set_requirement", ...(canSeeVehicles(actor) ? VEHICLE : [])]);
+  if (input.from) query = query.gte("shift_date", input.from);
+  if (input.to) query = query.lte("shift_date", input.to);
+  if (input.courseId) query = query.eq("course_id", input.courseId);
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id").limit(MAX_ROWS + 1);
   if (error) throw error;
   const rows = (data ?? []) as LogRow[];
-  if (!rows.length) return [];
   const values = rows.flatMap(row => [row.before, row.after]);
-  const [entities, connections] = await Promise.all([
-    loadEntities(orgId, { drivers: [...rows.map(row => row.actor_driver_id), ...values.map(value => value?.driverId)], courses: rows.map(row => row.course_id), vehicles: values.map(value => value?.vehicleId) }, withPhotos),
-    supabase.from("mcp_connections").select("id, client_name").eq("org_id", orgId).in("id", [...new Set(rows.map(row => row.mcp_connection_id))]),
-  ]);
-  if (connections.error) throw connections.error;
-  const clients = new Map((connections.data ?? []).map(row => [row.id, row.client_name]));
-  const text = (value: string): Entity => ({ type: "text", text: value });
-  const label = (action: string, value: Value | null): Entity => action === "set_requirement" ? text(requirementLabel(value))
-    : action === "assign_vehicle" ? value?.usesExternalVehicle ? { type: "slot", of: "vehicle", text: "他社車両" } : value?.vehicleId ? entities.get(value.vehicleId) ?? text("不明な車両") : { type: "slot", of: "vehicle", text: "車両なし", dashed: true }
-      : value?.driverId ? entities.get(value.driverId) ?? text("不明な担当者") : { type: "slot", of: "driver", text: "担当なし", dashed: true };
-  return rows.map(row => ({
-    id: row.id, at: row.created_at, memberName: nameOf(entities, row.actor_driver_id), clientName: clients.get(row.mcp_connection_id) ?? "",
-    date: row.shift_date, course: entities.get(row.course_id) ?? text("不明なコース"),
-    frame: [row.cycle_no ? `C${row.cycle_no}` : "", row.slot ? `枠${row.slot}` : "必要人数"].filter(Boolean).join(" "),
-    before: label(row.action, row.before), after: label(row.action, row.after),
-  }));
+  const entities = await loadEntities(actor.orgId, {
+    drivers: [...rows.map(row => row.actor_driver_id), ...values.map(value => value?.driverId ?? value?.driver_id)], courses: rows.map(row => row.course_id), vehicles: values.map(value => value?.vehicleId),
+  }, false);
+  const named = (id: string | null | undefined, none: string) => { const found = id ? entities.get(id) : undefined; return found ? entityText(found) : id ? "不明" : none; };
+  const label = (action: string, value: Value | null) => action === "set_requirement" ? requirementLabel(value)
+    : VEHICLE.includes(action) ? value?.usesExternalVehicle || value?.label === "他社車両" ? "他社車両" : named(value?.vehicleId, "車両なし")
+      : named(value?.driverId ?? value?.driver_id, "担当なし");
+  return {
+    schemaVersion: SCHEMA_VERSION, truncated: rows.length > MAX_ROWS,
+    items: rows.slice(0, MAX_ROWS).map(row => ({
+      at: row.created_at, by: nameOf(entities, row.actor_driver_id) || null, date: row.shift_date, course: named(row.course_id, "コースなし"), cycleNo: row.cycle_no ?? 0, slot: row.slot,
+      what: row.action === "set_requirement" ? "必要人数" : VEHICLE.includes(row.action) ? "車両" : "担当者", before: label(row.action, row.before), after: label(row.action, row.after),
+    })),
+  };
 }

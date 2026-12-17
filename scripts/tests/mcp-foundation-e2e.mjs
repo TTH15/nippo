@@ -447,17 +447,21 @@ try {
   const removeRule = async (token, rule, version = 1) => (await fetch(`${origin}/api/admin/mcp/rules?id=${rule}&version=${version}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })).status;
   const onScreen = await ruleScreen(viewer);
   const words = list => list.map(e => e.name ?? e.text ?? e.plate.number_numeric);
-  equal([onScreen.canManageRules, onScreen.rules.map(r => [words(r.check.subjects), words(r.check.targets)])], [false, [[['佐藤 花子'], ['中央コース']], [['1201'], ['架空 管理']]]]);
+  equal([onScreen.canManageRules, onScreen.rules.length, 'changes' in onScreen], [false, 2, false]);
   equal(words(onScreen.rules[1].body), ['1201', 'は', '架空 管理', 'だけが使う'], 'mentions follow the registered names');
-  const historyOf = rule => rule.history.map(h => [h.kind, h.memberName, h.clientName]);
-  check(onScreen.rules.every(r => historyOf(r).at(-1)[0] === 'created' && r.history.every(h => h.clientName && h.memberName !== '不明')), JSON.stringify(onScreen.rules.map(historyOf)));
-  equal(onScreen.rules.flatMap(historyOf).filter(([kind]) => kind === 'updated').length, 1, 'the one edit is in the history');
+  check(onScreen.rules.every(r => r.memberName === '架空 管理' && r.updatedAt), 'the screen shows only the last update');
+  const ruleHistory = async (token, input = {}) => (await call(token, 'get_rule_history', input)).data.items;
+  equal((await ruleHistory(keeper.access_token)).map(h => [h.action, h.by]), ['deleted', 'updated', 'created', 'created', 'created'].map(action => [action, '架空 管理']), 'the AI can tell who did what');
+  const edited = (await ruleHistory(keeper.access_token, { ruleId: banned.ruleId }))[0];
+  equal([edited.before.strength, edited.after.strength], ['must', 'prefer']);
+  check(await mcp(reader.access_token, async client => !(await client.listTools()).tools.some(t => t.name === 'get_rule_history' || t.name === 'get_shift_change_history')), 'readers have no history tools');
+  equal(await mcp(reader.access_token, client => client.callTool({ name: 'get_rule_history', arguments: {} })).then(r => !!r.isError, () => true), true);
   // 顔写真は名簿を見られる人の画面だけ。AIにも渡さない。
-  sql(`UPDATE identities SET face_photo_path='${identity.driver}/face.jpg' WHERE id='${identity.driver}'`);
-  const photoOf = async token => (await ruleScreen(token)).rules[0].check.subjects[0].photoUrl;
+  sql(`UPDATE identities SET face_photo_path='${identity.admin}/face.jpg' WHERE id='${identity.admin}'`);
+  const photoOf = async token => (await ruleScreen(token)).rules.flatMap(r => r.body).find(e => e.type === 'driver')?.photoUrl;
   equal(await photoOf(admin), null, 'no photo without permission to view members');
   sql(`INSERT INTO role_capabilities VALUES('${id(30)}','can_view_members')`);
-  check((await photoOf(await adminJwt('admin'))).includes(`${identity.driver}/face.jpg?token=`), 'members who can see the roster get the photo');
+  check((await photoOf(await adminJwt('admin'))).includes(`${identity.admin}/face.jpg?token=`), 'members who can see the roster get the photo');
   equal(await photoOf(viewer), null);
   check(!JSON.stringify((await call(keeper.access_token, 'get_context')).data).includes('face.jpg'), 'photos never reach the AI');
   equal((await ruleScreen(await adminJwt('other', { org: orgB }))).rules, []);
@@ -475,11 +479,14 @@ try {
   equal(sql('SELECT count(*) FROM shift_change_logs WHERE mcp_connection_id IS NULL'), '1', 'changes on screen are not marked as AI');
   check(Number(sql("SELECT count(*) FROM mcp_audit_logs WHERE action='tool.update_shifts' AND result='ok' AND request_id IS NOT NULL")) >= 4);
   check(Number(sql("SELECT count(*) FROM mcp_audit_logs WHERE action='tool.update_shifts' AND error_code='CONFLICT'")) >= 2);
-  const history = async token => (await (await fetch(`${origin}/api/admin/mcp/connections`, { headers: { Authorization: `Bearer ${token}` } })).json()).changes;
-  const shown = await history(admin);
-  check(shown.length >= 8 && shown.some(row => row.before.of === 'vehicle' && row.before.text === '車両なし' && row.after.plate?.number_numeric === '1201') && shown.some(row => row.before.text === '2人' && row.after.text === '指定なし'), JSON.stringify(shown));
-  check(shown.every(row => row.clientName === '試験用アプリ' && row.course.name === '中央コース'));
-  equal([await history(viewer), await history(await adminJwt('other', { org: orgB }))], [[], []], 'members and other tenants do not see them');
+nextMinute();
+  const changes = async (token, input = {}) => (await call(token, 'get_shift_change_history', input)).data.items;
+  const spoken = await changes(writer.access_token);
+  check(spoken.length >= 9 && spoken.every(row => row.by === '架空 管理' && row.course === '中央コース'), JSON.stringify(spoken));
+  check(spoken.some(row => row.what === '車両' && row.before === '車両なし' && row.after === '大阪 480 り 1201') && spoken.some(row => row.before === '2人' && row.after === '指定なし'), JSON.stringify(spoken));
+  check((await changes(writer.access_token, { from: day(4), to: day(4) })).some(row => row.after === '佐藤 花子'), 'changes made on screen are included');
+  check(!(await changes(onlyShifts.access_token)).some(row => row.what === '車両'), 'vehicles stay hidden without vehicle access');
+  equal([await changes(writer.access_token, { from: day(300) }), await changes(writer.access_token, { courseId: id(41) })], [[], []]);
 
   // 権限を外した瞬間から変更できない。DB側も、解除した接続と範囲外の操作を拒否する。
   sql(`DELETE FROM role_capabilities WHERE role_id='${id(30)}' AND capability IN ('can_manage_shifts','can_dispatch')`);

@@ -3,21 +3,9 @@
 import { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUser } from "@fortawesome/free-solid-svg-icons";
-import type { VehiclePlateData } from "@repo/core/types";
+import { plateText, type Entity } from "@/lib/entity";
 import { CourseChip } from "./CourseChip";
 import { VehiclePlate } from "./VehiclePlate";
-
-/** 画面に出す人・コース・車両。文字列に埋め込まず、この形で渡して EntityLabel で描く。 */
-export type Entity =
-  | { type: "driver"; name: string; photoUrl?: string | null }
-  | { type: "course"; name: string; color?: string | null }
-  | { type: "vehicle"; plate: VehiclePlateData }
-  /** 人や車両が入っていない枠。dashed を外すと、他社車両のように中身はあるが番号が無い枠になる。 */
-  | { type: "slot"; of: "driver" | "vehicle"; text: string; dashed?: boolean }
-  | { type: "text"; text: string };
-
-export const plateText = (plate: VehiclePlateData) => [plate.number_prefix, plate.number_class, plate.number_hiragana, plate.number_numeric].filter(Boolean).join(" ");
-export const entityText = (entity: Entity) => entity.type === "text" || entity.type === "slot" ? entity.text : entity.type === "vehicle" ? plateText(entity.plate) : entity.name;
 
 /** 写真は名簿を見られる人にだけAPIが渡す。無いとき・期限切れで読めないときは人アイコン。 */
 export function PersonChip({ name, photoUrl }: { name: string; photoUrl?: string | null }) {

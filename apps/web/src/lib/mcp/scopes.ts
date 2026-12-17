@@ -1,18 +1,17 @@
 import type { Capability } from "@/server/auth/capabilities";
 
-/** short は、見る・変更を見出しで分けた一覧に並べる短い名前。 */
-type ScopeDefinition = { label: string; short: string; capability: Capability; write: boolean; requires?: string };
+type ScopeDefinition = { label: string; capability: Capability; write: boolean; requires?: string };
 
 /**
  * 外部AIへ委任できる範囲。ここに無い操作は、本人が権限を持っていても連携先からは行えない。
  * requires は一緒に許可が必要な範囲。今の状態を読めないまま変更させない。
  */
 export const MCP_SCOPES = {
-  "shifts:read": { label: "シフト・希望休・必要人数を見る", short: "シフト", capability: "can_view_shifts", write: false },
-  "vehicles:read": { label: "車両の空き状況を見る", short: "車両", capability: "can_view_vehicles", write: false },
-  "shifts:write": { label: "シフト・必要人数を変更する", short: "シフト", capability: "can_manage_shifts", write: true, requires: "shifts:read" },
-  "dispatch:write": { label: "配車を変更する（車両の空き状況も見る）", short: "配車", capability: "can_dispatch", write: true, requires: "shifts:read" },
-  "rules:write": { label: "会社のルールを保存・変更する", short: "会社のルール", capability: "can_manage_shifts", write: true, requires: "shifts:read" },
+  "shifts:read": { label: "シフト・希望休・必要人数を見る", capability: "can_view_shifts", write: false },
+  "vehicles:read": { label: "車両の空き状況を見る", capability: "can_view_vehicles", write: false },
+  "shifts:write": { label: "シフト・必要人数を変更する", capability: "can_manage_shifts", write: true, requires: "shifts:read" },
+  "dispatch:write": { label: "配車を変更する（車両の空き状況も見る）", capability: "can_dispatch", write: true, requires: "shifts:read" },
+  "rules:write": { label: "会社のルールを保存・変更する", capability: "can_manage_shifts", write: true, requires: "shifts:read" },
 } as const satisfies Record<string, ScopeDefinition>;
 
 export type McpScope = keyof typeof MCP_SCOPES;

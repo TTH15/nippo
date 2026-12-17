@@ -1,6 +1,6 @@
 // 画面に出す人・コース・車両を、IDから自社の分だけ引く。写真は can_view_members を持つ人の画面だけに付け、AIには渡さない。
 import { supabase } from "@/server/db/client";
-import type { Entity } from "@/lib/components/EntityLabel";
+import type { Entity } from "@/lib/entity";
 import { signKyc } from "@/server/kyc/storage";
 import { byIds } from "./businessData";
 
