@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, isAuthError } from "@/server/auth";
 import { CAPABILITIES, type Capability } from "@/server/auth";
+import { isFixedRole } from "@/server/auth/capabilities";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 
@@ -8,8 +9,8 @@ export const dynamic = "force-dynamic";
 
 // ============================================================
 // ロールの更新・削除（§2-6）。can_manage_members でゲート。
-// system ロール: label/capabilities/sort_order は編集可、key 変更と削除は不可。
-// custom ロール: 全て編集可。削除はそのロールを使う membership が無いときのみ。
+// 固定ロール（管理者・ドライバー）: label/capabilities/sort_order は編集可、key 変更と削除は不可。
+// その他のロール: 全て編集可。削除はそのロールを使う membership が無いときのみ。
 // ============================================================
 
 const VALID = new Set<string>(CAPABILITIES);
@@ -88,12 +89,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
   const { data: role } = await supabase
     .from("roles")
-    .select("id, is_system")
+    .select("id, key, is_system")
     .eq("id", id)
     .eq("org_id", orgId)
     .maybeSingle();
   if (!role) return NextResponse.json({ error: "ロールが見つかりません" }, { status: 404 });
-  if (role.is_system) return NextResponse.json({ error: "システム既定ロールは削除できません" }, { status: 400 });
+  if (isFixedRole(role)) return NextResponse.json({ error: "管理者とドライバーのロールは削除できません" }, { status: 400 });
 
   // 使用中（このロールの membership が存在）なら削除不可
   const { count } = await supabase

@@ -5,14 +5,17 @@ import type { ReactNode } from "react";
 import { forecastOilChangesByVehicle, type OilForecast } from "@/lib/oil/oilForecast";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faCheck,
+  faCar,
   faChevronLeft,
   faChevronRight,
   faFileImport,
   faGear,
   faOilCan,
   faRotateRight,
+  faUser,
 } from "@fortawesome/free-solid-svg-icons";
+import { DayVehiclesModal } from "./DayVehiclesModal";
+import { loanReason } from "@/lib/vehicleUnavailability";
 import { DayHeadcount, courseCellSurface, shiftDayTone } from "./ShiftGridPresentation";
 import { reportDateDefaultJST, todayJST } from "@/lib/date";
 import { ShiftWorkspaceContext, useShiftPeriod, useMemoNavigationGuard } from "@/lib/shiftMemo/workspace";
@@ -34,7 +37,7 @@ import { getDisplayName } from "@/lib/displayName";
 import { hasCapability } from "@/lib/capabilities";
 import { slotDisplayLabel } from "@/lib/timeSlot";
 import {
-  formatPlateNumeric,
+  formatPlateOneLine,
   VehiclePlate,
   type VehiclePlateData,
 } from "@/lib/components/VehiclePlate";
@@ -55,6 +58,7 @@ import { ImageExportDialog } from "@/lib/components/ImageExportDialog";
 import { ShiftDriverOrderDialog, type ShiftDriverOrderItem } from "@/lib/components/ShiftDriverOrderDialog";
 import { captureDispatchImage } from "@/lib/captureDispatchImage";
 import ShiftSubmitSettingsModal from "./ShiftSubmitSettingsModal";
+import { UsualCountModal } from "./UsualCountModal";
 import PendingChangesBar, { PENDING_CHANGES_KEY } from "./PendingChangesBar";
 import ShiftReadinessPanel, { SHIFT_READINESS_KEY } from "./ShiftReadinessPanel";
 import ShiftImportModal, { isImportableShiftFile, mergeImportFiles } from "./ShiftImportModal";
@@ -142,16 +146,6 @@ function DuplicateVehicleFrame({ active, title, children }: { active: boolean; t
   );
 }
 
-function formatPlateOneLine(v: VehiclePlateData): string {
-  const parts = [
-    v.number_prefix ?? "",
-    v.number_class ?? "",
-    v.number_hiragana ?? "",
-    v.number_numeric ? formatPlateNumeric(v.number_numeric) : "",
-  ].filter((x) => String(x).trim() !== "");
-  return parts.join(" ").trim() || "—";
-}
-
 function courseAbbrevTooltip(course: Course): string {
   const abbr = courseShiftLabel(course);
   const base = abbr !== course.name ? `${abbr}（${course.name}）` : abbr;
@@ -176,7 +170,7 @@ function VehicleOptionList({
   linkedPlates,
   otherPlates,
   takenBy,
-  loanedIds,
+  unavailableReasons,
   onChange,
   onSelectExternal,
   disabled,
@@ -189,33 +183,28 @@ function VehicleOptionList({
   otherPlates: VehiclePlateData[];
   /** その日すでに他ドライバーが使用中の車両 id → 使用者名 */
   takenBy?: Map<string, string>;
-  /** その日貸出中の車両 id（紐付け不可） */
-  loanedIds?: Set<string>;
+  /** その日使えない車両 id → 理由（紐付け不可） */
+  unavailableReasons?: Map<string, string>;
   onChange: (id: string | null) => void;
   onSelectExternal?: () => void;
   disabled?: boolean;
 }) {
   const row = (v: VehiclePlateData) => {
     const selected = !mixed && valueId === v.id;
-    const isLoaned = loanedIds?.has(v.id) ?? false;
-    const isUnavailable = !!v.is_unavailable;
-    const unavailableReason = v.unavailable_reason?.trim();
+    const unavailableReason = unavailableReasons?.get(v.id);
+    const blocked = !!unavailableReason && !selected;
     const takenByName = !selected ? takenBy?.get(v.id) : undefined;
     // 他ドライバー使用中はクリック可（確認後に重複割り当て）。
-    // 貸出中と一時使用不可は新規選択できない（既に選択中なら表示は維持する）。
+    // 使えない期間の車は新規選択できない（既に選択中なら表示は維持する）。
     return (
       <button
         key={v.id}
         type="button"
-        disabled={disabled || isLoaned || (isUnavailable && !selected)}
+        disabled={disabled || blocked}
         aria-pressed={selected}
         title={
-          isLoaned
-            ? "貸出中"
-            : isUnavailable
-              ? unavailableReason
-                ? `一時使用不可：${unavailableReason}`
-                : "一時使用不可"
+          unavailableReason
+            ? unavailableReason
             : takenByName
               ? `${takenByName} さんが使用中（クリックで重複割り当ての確認）`
               : undefined
@@ -223,26 +212,21 @@ function VehicleOptionList({
         className={cn(
           "relative flex w-full min-w-0 flex-col items-center self-start rounded-lg border-2 p-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-sky-700",
           selected ? "border-slate-900 bg-slate-100" : "border-transparent hover:bg-slate-50",
-          (isLoaned || (isUnavailable && !selected)) && "cursor-not-allowed",
+          blocked && "cursor-not-allowed",
         )}
         onClick={() => {
-          if (isLoaned || (isUnavailable && !selected)) return;
+          if (blocked) return;
           onChange(v.id);
         }}
       >
         {/* プレートは pointer-events-none（親がクリックを持つ）ため、長押しの対象は囲いに置く */}
         <span className="sr-only">{formatPlateOneLine(v)}</span>
-        <div aria-hidden="true" className={cn("relative w-full", (isLoaned || takenByName) ? "grayscale opacity-45" : isUnavailable && "opacity-55")} data-vehicle-plate-id={v.id}>
-          <VehiclePlate vehicle={v} compact className="!max-w-[12rem] w-full min-w-0 pointer-events-none mx-auto" />
+        <div aria-hidden="true" className={cn("relative w-full", (unavailableReason || takenByName) && "grayscale opacity-45")} data-vehicle-plate-id={v.id}>
+          <VehiclePlate vehicle={{ ...v, is_unavailable: false }} compact className="!max-w-[12rem] w-full min-w-0 pointer-events-none mx-auto" />
         </div>
-        {selected && (
-          <span aria-hidden="true" className="pointer-events-none absolute right-0 top-0 flex size-4 items-center justify-center rounded-bl-md rounded-tr-md bg-slate-900 text-white">
-            <FontAwesomeIcon icon={faCheck} className="size-2.5" />
-          </span>
-        )}
-        {(isLoaned || isUnavailable || takenByName) && (
+        {(unavailableReason || takenByName) && (
           <span className="mt-1 w-full break-words px-0.5 text-center text-[10px] font-semibold leading-tight text-slate-600">
-            {isLoaned ? "貸出中" : isUnavailable ? unavailableReason || "一時使用不可" : `${takenByName} さん使用中`}
+            {unavailableReason ?? `${takenByName} さん使用中`}
           </span>
         )}
       </button>
@@ -264,7 +248,7 @@ function VehicleOptionList({
           )}
           onClick={() => onChange(null)}
         >
-          {!mixed && !valueId && !isExternal ? "✓ 車両なし" : "車両なし"}
+          車両なし
         </button>
         {onSelectExternal && (
           <button
@@ -278,7 +262,7 @@ function VehicleOptionList({
             )}
             onClick={() => onSelectExternal()}
           >
-            {!mixed && isExternal ? "✓ 他社車両" : "他社車両"}
+            他社車両
           </button>
         )}
       </div>
@@ -291,7 +275,6 @@ function VehicleOptionList({
       {otherPlates.length > 0 && (
         <div className="border-t border-slate-200/80 pt-1.5">
           <p className="px-1 pb-1 text-[10px] font-semibold text-slate-600">その他の車両</p>
-          <p className="px-1 pb-1 text-[9px] leading-snug text-slate-500">全社マスタ・未紐づけ含む</p>
           <div className="grid max-h-52 grid-cols-2 gap-1 overflow-y-auto p-0.5">{otherPlates.map((v) => row(v))}</div>
         </div>
       )}
@@ -519,6 +502,7 @@ export default function ShiftsPage() {
     nextSlot: number;
     remainingCycleNos?: number[];
   } | null>(null);
+  const [usualCountCourseId, setUsualCountCourseId] = useState<string | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   // 同時編集カーソル（誰がどのセルを触っているか）。表示中は自動接続・未設定なら黙って無効。
   const [presenceName] = useState(() => getStoredDriver()?.name ?? "運営");
@@ -593,7 +577,9 @@ export default function ShiftsPage() {
   // 他社車両フラグの即時反映用ローカル上書き（driver×day → boolean）。
   const [localExternalByDriverDay, setLocalExternalByDriverDay] = useState<Map<string, boolean>>(new Map());
   // 車両の日毎の貸出中（{vehicle_id, loan_date}）。
-  const [vehicleLoans, setVehicleLoans] = useState<{ vehicle_id: string; loan_date: string }[]>([]);
+  const [vehicleLoans, setVehicleLoans] = useState<{ vehicle_id: string; loan_date: string; note?: string | null }[]>([]);
+  /** 車の一覧（空き・使えない・配車中）を開いている日 */
+  const [vehiclesDate, setVehiclesDate] = useState<string | null>(null);
   const [fleetVehicles, setFleetVehicles] = useState<VehiclePlateData[]>([]);
 
   // オイル交換の予測: 「この予定どおりに走ると、この日に交換の距離へ届く」。
@@ -1185,15 +1171,18 @@ export default function ShiftsPage() {
     return placements.map(p => displayShiftAt(date, p)).find(row => row?.vehicle_id)?.vehicle_id ?? null;
   };
 
-  // その日に貸出中の車両 id（date → Set<vehicle_id>）。
-  const loanedByDate = useMemo(() => {
-    const m = new Map<string, Set<string>>();
+  // その日に使えない車両と理由（date → vehicle_id → 理由）。終わり未定はどの日にも割り当てできない（APIの判定と同じ）。
+  const unavailableByDate = useMemo(() => {
+    const m = new Map<string, Map<string, string>>();
+    for (const date of displayDates) {
+      m.set(date, new Map(fleetVehicles.filter(v => v.is_unavailable).map(v => [v.id, v.unavailable_reason?.trim() || "使用不可"])));
+    }
     for (const l of vehicleLoans) {
-      if (!m.has(l.loan_date)) m.set(l.loan_date, new Set());
-      m.get(l.loan_date)!.add(l.vehicle_id);
+      const day = m.get(l.loan_date);
+      if (day && !day.has(l.vehicle_id)) day.set(l.vehicle_id, loanReason(l.note));
     }
     return m;
-  }, [vehicleLoans]);
+  }, [vehicleLoans, fleetVehicles, displayDates]);
 
   const shiftsByCell = useMemo(() => new Map(shifts.map(row =>
     [getCellKey(row.shift_date, row.course_id, row.slot, row.cycle_no ?? 0), row] as const)), [shifts]);
@@ -1249,12 +1238,19 @@ export default function ShiftsPage() {
       vehiclesByDriver.set(id, ids.filter((vid): vid is string => !!vid));
       if (rows.length && rows.every(row => localExternalByDriverDay.get(key) ?? row?.uses_external_vehicle)) externalOnly.add(id);
     }
-    return [date, dailyFleetAvailability({
-      fleet: fleetVehicles, loanedIds: loanedByDate.get(date), workingDriverIds: workingIds,
+    // 便ごとに車が違う人もいるため、その日に使う車をすべて数える
+    const usedBy = new Map<string, string>();
+    for (const [driverId, ids] of vehiclesByDriver) for (const vehicleId of new Set(ids)) {
+      const driver = drivers.find(d => d.id === driverId);
+      const name = driver ? getDisplayName(driver) : "別のドライバー";
+      usedBy.set(vehicleId, usedBy.has(vehicleId) ? `${usedBy.get(vehicleId)}・${name}` : name);
+    }
+    return [date, { usedBy, ...dailyFleetAvailability({
+      fleet: fleetVehicles, loanedIds: new Set(unavailableByDate.get(date)?.keys()), workingDriverIds: workingIds,
       vehicleOf: id => vehiclesByDriver.get(id), isExternal: id => externalOnly.has(id),
-    })];
+    }) }];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  })), [displayDates, fleetVehicles, loanedByDate, workingDriverIdsByDate, localVehicleByDriverDay, localExternalByDriverDay, localShifts, shifts]);
+  })), [displayDates, drivers, fleetVehicles, unavailableByDate, workingDriverIdsByDate, localVehicleByDriverDay, localExternalByDriverDay, localShifts, shifts]);
 
   /** その日に2人以上へ割り当てられている車両 id（シフト表のナンバーを赤枠にする） */
   const duplicateVehicleIdsByDate = useMemo(
@@ -1296,12 +1292,9 @@ export default function ShiftsPage() {
   const setVehicleForDriverOnDate = (date: string, driverId: string, vehicleId: string | null) => {
     if (!canDispatch) return;
     if (vehicleId) {
-      // 貸出中は割り当て不可（従来通り）。
-      if (loanedByDate.get(date)?.has(vehicleId)) {
-        setErrorState({
-          title: "車両を割り当てできません",
-          message: "この車両は同じ日が貸出中のため、シフトに紐付けできません。",
-        });
+      const reason = unavailableByDate.get(date)?.get(vehicleId);
+      if (reason) {
+        setErrorState({ title: "車両を割り当てできません", message: `この車両はこの日使えません（${reason}）。` });
         return;
       }
       // 他ドライバーと重複する場合は、ブロックせず確認（OKなら重複割り当て）。
@@ -1318,76 +1311,6 @@ export default function ShiftsPage() {
       }
     }
     applyVehicleForDriverOnDate(date, driverId, vehicleId);
-  };
-
-  const isVehicleLoaned = (vehicleId: string, date: string) => loanedByDate.get(date)?.has(vehicleId) ?? false;
-
-  // ============================================================
-  // 貸出表の一括設定（A3）: セルを押しながらなぞると、始点の反転値（ON/OFF）で塗る。
-  // ON へ塗るとき、同日のシフトに紐付いている車両はスキップし、離した時にまとめて通知。
-  // ============================================================
-  const loanPaintRef = useRef<{ loaned: boolean; skipped: number } | null>(null);
-
-  const applyLoanPaint = (vehicleId: string, date: string) => {
-    const paint = loanPaintRef.current;
-    if (!paint) return;
-    if (isVehicleLoaned(vehicleId, date) === paint.loaned) return;
-    if (paint.loaned && vehicleHoldersByDate.get(date)?.has(vehicleId)) {
-      paint.skipped++;
-      return;
-    }
-    void toggleVehicleLoan(vehicleId, date);
-  };
-
-  const startLoanPaint = (vehicleId: string, date: string) => {
-    if (!canLoan) return;
-    loanPaintRef.current = { loaned: !isVehicleLoaned(vehicleId, date), skipped: 0 };
-    applyLoanPaint(vehicleId, date);
-  };
-
-  useEffect(() => {
-    const endLoanPaint = () => {
-      const paint = loanPaintRef.current;
-      if (!paint) return;
-      loanPaintRef.current = null;
-      if (paint.skipped > 0) {
-        setErrorState({
-          title: "一部は貸出中にできませんでした",
-          message:
-            `${paint.skipped} 件は同日のシフトに車両が紐付いているため、貸出中にできません。\n` +
-            "先にシフト側の紐付けを解除してください。",
-        });
-      }
-    };
-    window.addEventListener("mouseup", endLoanPaint);
-    return () => window.removeEventListener("mouseup", endLoanPaint);
-  }, []);
-
-  /** 車両の日毎の貸出中をトグル（楽観更新＋失敗時リロード）。 */
-  const toggleVehicleLoan = async (vehicleId: string, date: string) => {
-    if (!canLoan) return;
-    const loaned = !isVehicleLoaned(vehicleId, date);
-    setVehicleLoans((prev) =>
-      loaned
-        ? [...prev, { vehicle_id: vehicleId, loan_date: date }]
-        : prev.filter((l) => !(l.vehicle_id === vehicleId && l.loan_date === date)),
-    );
-    setAutoSaving((n) => n + 1);
-    try {
-      await apiFetch("/api/admin/shifts/vehicle-loans", {
-        method: "POST",
-        body: JSON.stringify({ vehicleId, date, loaned }),
-      });
-      scheduleRevalidate(); // キャッシュ確定（連続操作をまとめる）
-    } catch (e) {
-      setErrorState({
-        title: "貸出設定に失敗しました",
-        message: e instanceof Error ? e.message : "もう一度お試しください。",
-      });
-      void load({ silent: true });
-    } finally {
-      setAutoSaving((n) => Math.max(0, n - 1));
-    }
   };
 
   /** 他社車両フラグの設定（ON時は自社車両をクリア）。 */
@@ -1530,6 +1453,15 @@ export default function ShiftsPage() {
     }
   };
 
+  /** コース別の見出しから「いつもの人数」を変える。保存できてから表に反映する。 */
+  const saveCourseUsualCount = async (courseId: string, count: number) => {
+    await apiFetch(`/api/admin/courses/${courseId}`, {
+      method: "PUT",
+      body: JSON.stringify({ max_drivers: count }),
+    });
+    setCourses((list) => list.map((c) => (c.id === courseId ? { ...c, max_drivers: count } : c)));
+  };
+
   /** 「いつもの人数」（courses.max_drivers）を更新。失敗しても割当自体は成立している前提 */
   const updateCourseUsualCount = async (courseId: string, count: number) => {
     const prev = courses;
@@ -1545,7 +1477,7 @@ export default function ShiftsPage() {
       setCourses(prev);
       setErrorState({
         title: "いつもの人数を更新できませんでした",
-        message: "この日の割当自体は保存されています。コース管理画面から人数を変更してください。",
+        message: "この日の割当自体は保存されています。表示の並びをコース軸にして、「いつも○人」から変更してください。",
         detail: e instanceof Error ? e.message : undefined,
       });
     }
@@ -2499,7 +2431,7 @@ export default function ShiftsPage() {
           {/* 操作ボタン群（エクスポート／更新／設定）は右寄せにし、狭い幅では折り返す。
               シフト表の AI 取り込みはボタンではなく、画面へのファイルドロップが入口。 */}
           {workspaceView === "shift" && <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-            <ShiftExportMenu disabled={loading} onSchedule={() => setShiftExportOpen(true)} onDispatch={handleMobileDayExport} />
+            <ShiftExportMenu disabled={loading} dispatchOnly={isMobile === true} onSchedule={() => setShiftExportOpen(true)} onDispatch={handleMobileDayExport} />
             <button
               type="button"
               onClick={async () => {
@@ -2601,7 +2533,7 @@ export default function ShiftsPage() {
                 </button>
                 <div className="min-w-0 text-center">
                   <DatePicker ariaLabel="表示する日付" value={new Date(date + "T12:00:00")} onChange={selectMobileDate} displayFormat="yyyy/M/d（E）" className={cn("h-11 justify-center border-0 bg-transparent px-1 text-xs font-bold shadow-none", isToday && "text-amber-600")} />
-                  <DayHeadcount count={workingCount} balance={fleetAvailabilityByDate.get(date)?.balance} size="md" />
+                  <DayHeadcount count={workingCount} balance={fleetAvailabilityByDate.get(date)?.balance} size="md" onOpenVehicles={() => setVehiclesDate(date)} />
                   {leaseFilter !== "all" && leaseIndex && <p className="text-[11px] text-slate-500">全体 {count}人</p>}
                 </div>
                 <button
@@ -2808,7 +2740,7 @@ export default function ShiftsPage() {
                             <span className="line-clamp-2 leading-tight break-words" title={formatDate(date)}>
                               {formatDate(date)}
                             </span>
-                            <DayHeadcount count={count} balance={fleetAvailabilityByDate.get(date)?.balance} />
+                            <DayHeadcount count={count} balance={fleetAvailabilityByDate.get(date)?.balance} onOpenVehicles={() => setVehiclesDate(date)} />
                           </th>
                         );
                       })}
@@ -2835,10 +2767,21 @@ export default function ShiftsPage() {
                             >
                               {courseShiftLabel(course)}
                             </span>
-                            <span className="mt-0.5 block text-[10px] text-slate-400">
-                              {display.shift && slotLabelById(course.slot_id) ? `${slotLabelById(course.slot_id)}・` : ""}
-                              いつも{usualSlots}人
-                            </span>
+                            {display.shift && slotLabelById(course.slot_id) && (
+                              <span className="mt-0.5 block text-[10px] text-slate-400">{slotLabelById(course.slot_id)}</span>
+                            )}
+                            {canManageCourses ? (
+                              <button
+                                type="button"
+                                onClick={() => setUsualCountCourseId(course.id)}
+                                aria-label={`${courseShiftLabel(course)}のいつもの人数（${usualSlots}人）を変更`}
+                                className="mt-1 flex min-h-8 items-center whitespace-nowrap rounded-md border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50"
+                              >
+                                いつも{usualSlots}人
+                              </button>
+                            ) : (
+                              <span className="mt-0.5 block whitespace-nowrap text-[10px] text-slate-400">いつも{usualSlots}人</span>
+                            )}
                           </td>
                           {displayDates.map((date) => {
                             const tone = shiftDayTone(date, today);
@@ -2922,7 +2865,7 @@ export default function ShiftsPage() {
                           <span className="line-clamp-2 leading-tight break-words" title={formatDate(date)}>
                             {formatDate(date)}
                           </span>
-                          <DayHeadcount count={count} balance={fleetAvailabilityByDate.get(date)?.balance} />
+                          <DayHeadcount count={count} balance={fleetAvailabilityByDate.get(date)?.balance} onOpenVehicles={() => setVehiclesDate(date)} />
                         </th>
                       );
                     })}
@@ -3335,100 +3278,14 @@ export default function ShiftsPage() {
 
             {/* 希望休の一覧/解除は上のグリッドのセルクリック（管理モーダル）に集約。下部の一覧は廃止。 */}
 
-            {/* 車両の貸出中（日毎）— 運用で触る頻度が高いため凡例より上に配置 */}
-            <CollapsibleSection
-              title="車両の貸出中（日毎）"
-              hint={`この期間 ${vehicleLoans.filter((l) => displayDates.includes(l.loan_date)).length} 件`}
-            >
-              <div className="overflow-x-auto table-scroll">
-                <table className="text-xs border-collapse">
-                  <thead>
-                    <tr>
-                      <th className="sticky left-0 z-10 bg-white px-2 py-1.5 text-left min-w-[7.5rem] border-r border-b border-slate-200/95 font-medium text-slate-600">
-                        車両
-                      </th>
-                      {displayDates.map((date) => {
-                        const tone = shiftDayTone(date, today);
-                        const dd = Number(date.split("-")[2]);
-                        return (
-                          <th key={date} className={`w-10 min-w-10 px-0.5 py-1.5 text-center font-medium border-b border-slate-200/95 ${tone.header}`}>
-                            {dd}
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...fleetVehicles]
-                      .sort((a, b) => formatPlateOneLine(a).localeCompare(formatPlateOneLine(b), "ja"))
-                      .map((v) => (
-                      <tr key={v.id} className="border-t border-slate-100">
-                        <td className="sticky left-0 z-10 bg-white px-2 py-1 border-r border-slate-200/95">
-                          <VehiclePlate vehicle={v} compact className="max-w-[7rem] pointer-events-none" />
-                        </td>
-                        {displayDates.map((date) => {
-                          const on = isVehicleLoaned(v.id, date);
-                          return (
-                            <td key={date} className="px-0.5 py-0.5 text-center">
-                              <button
-                                type="button"
-                                disabled={!canLoan}
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  startLoanPaint(v.id, date);
-                                }}
-                                onMouseEnter={() => applyLoanPaint(v.id, date)}
-                                title={on ? "貸出中（タップで解除・なぞって一括）" : "タップで貸出中に（なぞって一括）"}
-                                className={cn(
-                                  "w-9 h-9 rounded-md border text-[11px] font-semibold transition-colors disabled:opacity-50 select-none",
-                                  on
-                                    ? "bg-amber-600 border-amber-600 text-white"
-                                    : "border-slate-200 bg-white text-slate-300 hover:border-slate-300",
-                                )}
-                              >
-                                {on ? "貸" : ""}
-                              </button>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CollapsibleSection>
-
-            <CollapsibleSection title="凡例・表の見かた">
-              <div className="flex flex-wrap gap-6 text-xs text-slate-500">
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-6 rounded border border-slate-200 bg-slate-50" />
-                  <span>コース未登録のドライバーはこの表に含まれません</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-6 rounded border border-dashed border-slate-200 bg-white" />
-                  <span>未割当のセル（＋）。タップで割当できます</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-6 rounded border border-slate-300 bg-gradient-to-br from-slate-100 to-slate-200" />
-                  <span>割当済（コース色＝そのコース。略記／正式名は編集パネルと同じ）</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-6 rounded border border-amber-400 bg-amber-50" />
-                  <span>未保存の変更</span>
-                </div>
-                <div className="flex items-center gap-1.5 basis-full md:basis-auto">
-                  <span className="text-slate-500">
-                    車両は紐づけ一覧を優先表示し、「その他の車両」からマスタ上のその他の車両も選べます。
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 basis-full">
-                  <span className="text-slate-500">
-                    コース札・車両札は別々にドラッグできます。同じ行は離した日まで、別の行はその日へコピーします。
-                    「コース軸」に切り替えると、行=コースで埋まり具合を確認できます。
-                    スマホでは1日ずつの日別ビューになります（ドラッグや軸の切替はPC向けの機能です）。
-                  </span>
-                </div>
-              </div>
+            <CollapsibleSection title="凡例">
+              <ul className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-slate-600">
+                <li className="flex items-center gap-2 whitespace-nowrap"><FontAwesomeIcon icon={faUser} className="size-3 text-slate-500" aria-hidden="true" />稼働する人数</li>
+                <li className="flex items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1 font-medium text-emerald-600"><FontAwesomeIcon icon={faCar} className="size-3" aria-hidden="true" />+1</span>余っている車</li>
+                <li className="flex items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1 font-medium text-red-600"><FontAwesomeIcon icon={faCar} className="size-3" aria-hidden="true" />−1</span>足りない車</li>
+                <li className="flex items-center gap-2 whitespace-nowrap"><span className="h-4 w-7 rounded bg-slate-900 ring-2 ring-red-500 ring-offset-1" aria-hidden="true" />同じ車を2人以上が使用</li>
+                <li className="flex items-center gap-2 whitespace-nowrap"><span className="rounded border border-dashed border-amber-500 px-1 text-[10px] font-semibold text-amber-700">オイル見込み</span>交換の距離に届く日</li>
+              </ul>
             </CollapsibleSection>
           </div>
         )}
@@ -3659,6 +3516,14 @@ export default function ShiftsPage() {
         );
       })()}
 
+      {usualCountCourseId && (() => {
+        const course = courses.find((c) => c.id === usualCountCourseId);
+        return course && (
+          <UsualCountModal key={course.id} courseName={courseShiftLabel(course)} count={Math.max(1, course.max_drivers ?? 1)}
+            onSave={(count) => saveCourseUsualCount(course.id, count)} onClose={() => setUsualCountCourseId(null)} />
+        );
+      })()}
+
       {/* いつもの人数を超える割当の確認（この日だけ増枠 or 既定人数ごと更新） */}
       {overCapacityPrompt && (() => {
         const { date, driverId, courseId, cycleNo, nextSlot, remainingCycleNos } = overCapacityPrompt;
@@ -3793,7 +3658,7 @@ export default function ShiftsPage() {
           return { id: s.id, label: [course ? courseShiftLabel(course) : "コース", course && s.cycle_no ? courseCycleBadge(course,s.cycle_no) : ""].filter(Boolean).join(" "), value: s.uses_external_vehicle ? "external" : s.vehicle_id ?? "" };
         })} options={fleetVehicles.map(v => {
           const holder = getOtherVehicleHolderName(date,v.id,driverId);
-          return { value: v.id, label: formatPlateOneLine(v) + (holder ? "（"+holder+"さんも使用）" : ""), disabled: !!v.is_unavailable || !!loanedByDate.get(date)?.has(v.id) };
+          return { value: v.id, label: formatPlateOneLine(v) + (holder ? "（"+holder+"さんも使用）" : ""), disabled: !!unavailableByDate.get(date)?.has(v.id) };
         })} onVehicleSaved={canDispatch ? mutateShifts : undefined} driverId={driverId} driverName={getDisplayName(driver)} date={date} canUnlock={hasCapability("can_manage_members") && hasCapability("can_manage_shifts") && hasCapability("can_edit_reports")} onClose={() => setEditingCell(null)} onOpened={mutateCorrections} />;
         const correctionSession = correctionData?.sessions?.find(session => session.driver_id === driverId && session.shift_date === date);
         const placements = findDriverPlacementsOnDate(localShifts, date, driverId);
@@ -4038,7 +3903,7 @@ export default function ShiftsPage() {
                         linkedPlates={linkedPlates}
                         otherPlates={otherPlates}
                         takenBy={takenByMap}
-                        loanedIds={loanedByDate.get(date)}
+                        unavailableReasons={unavailableByDate.get(date)}
                         onChange={(id) => {
                           setEditingCell({ date, driverId });
                           setVehicleForDriverOnDate(date, driverId, id);
@@ -4238,6 +4103,10 @@ export default function ShiftsPage() {
         courses={courses}
         onClose={() => setSettingsModalOpen(false)}
       />
+      {vehiclesDate && <DayVehiclesModal date={vehiclesDate} vehicles={fleetVehicles} canEdit={canLoan}
+        reasons={unavailableByDate.get(vehiclesDate) ?? new Map()}
+        usedBy={fleetAvailabilityByDate.get(vehiclesDate)?.usedBy ?? new Map()}
+        onChanged={() => load({ silent: true })} onClose={() => setVehiclesDate(null)} />}
       <ShiftImportModal
         open={importModalOpen}
         year={yearMonth.year}

@@ -92,12 +92,6 @@ export function FieldEditorCard({
         if (event.target === event.currentTarget) onSelect();
       }}
     >
-      {active && (
-        <span
-          aria-hidden="true"
-          className="absolute bottom-4 left-0 top-4 w-1 rounded-r bg-amber-400"
-        />
-      )}
       <div className="flex items-start gap-1 px-2 pt-4 sm:px-3 sm:pt-5">
         <div className="pt-0.5">{handle}</div>
         <div

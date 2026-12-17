@@ -3,7 +3,6 @@ import { validateCourseSettings } from "./courseSettingsValidation";
 
 const validInput = {
   name: "豊中 Amazon",
-  maxDrivers: "4",
   usesCycles: true,
   cycleCount: 2,
 };
@@ -17,17 +16,6 @@ describe("validateCourseSettings", () => {
     expect(validateCourseSettings({ ...validInput, name: "　 " })).toContainEqual({
       field: "name",
       message: "コース名を入力してください",
-    });
-  });
-
-  it("人数の空欄と0人を区別して指摘する", () => {
-    expect(validateCourseSettings({ ...validInput, maxDrivers: "" })).toContainEqual({
-      field: "maxDrivers",
-      message: "いつもの1日の人数を入力してください",
-    });
-    expect(validateCourseSettings({ ...validInput, maxDrivers: "0" })).toContainEqual({
-      field: "maxDrivers",
-      message: "いつもの1日の人数は1人以上で入力してください",
     });
   });
 

@@ -267,7 +267,7 @@ DB オーナーの技術的全能は消せないため、①構造（PII を返�
 **Phase 1（実装済み・migration 120）**
 - `platform_admins`（identity 基準・org membership と独立）＋ `requirePlatformAdmin`
 - `/platform` ダッシュボード: org 別の**集計のみ**（active/KYC済ドライバー数・当月の日報/稼働/通知/LINE通数・最終日報・参加コード）
-- `/apply`（公開申請フォーム）→ `org_applications` 台帳 → `/platform/applications` で審査 → 承認で org ブートストラップ（organizations＋system ロール4種＝`DEFAULT_ROLE_CAPABILITIES` 正本＋初代 ADMIN 招待14日）
+- `/apply`（公開申請フォーム）→ `org_applications` 台帳 → `/platform/applications` で審査 → 承認で org ブートストラップ（organizations＋固定ロール2種（管理者・ドライバー）＝`DEFAULT_ROLE_CAPABILITIES` 正本＋初代 ADMIN 招待14日）
 - `platform_audit_logs`: プラットフォーム操作を全記録（Phase 1 は記録のみ・閲覧 UI なし）
 
 **Phase 2 以降の拡大方針（優先順は実需で入れ替え）**

@@ -16,7 +16,7 @@ import type { Capability } from "./capabilities";
 export const COURSE_BILLING_VIEW_CAPS: Capability[] = ["can_view_billing", "can_manage_courses"];
 export const COURSE_BILLING_MANAGE_CAPS: Capability[] = ["can_manage_billing", "can_manage_courses"];
 
-/** 型（units）。編集UIはキャリア／フォーム設計画面（can_manage_carriers）にある。
+/** 型（units）。編集UIはキャリア設定画面（can_manage_carriers）にある。
  *  コース側も単価表経由で型に触れるため can_manage_courses も許可する。 */
 export const UNITS_MANAGE_CAPS: Capability[] = ["can_manage_carriers", "can_manage_courses"];
 

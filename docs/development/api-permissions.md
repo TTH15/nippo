@@ -1,14 +1,12 @@
 # API・権限一覧
 
-この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 348 操作（241 ルート）。
+この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 357 操作（246 ルート）。
 
 - 「入口の権限・条件」はルート先頭のガードを示す。会社・所有者・対象状態・追加権限などの処理内条件も適用されるため、この列だけで実行可否は確定しない。
 - `requireAuth(req, "DRIVER")` はDRIVERロール限定ではない。認証済み本人の操作を表し、所属状態も検証する。
 - `can_*` は会社内ロールの権限。管理者は全権限固定、カスタムロール・経理・閲覧者の実際の付与は会社ごとの `role_capabilities` を参照する。下表は旧ロールデータの既定値であり、現在の会社で付与された権限は「ロール・権限」画面を参照する。
 - 自分の希望休などは `works_as_driver` の本人権限も使う。公開API、LINE Webhook、cronは通常のロール認証と別の検証を行う。
 - 「個別条件を要確認」は自動抽出できなかった箇所。MCP等の外部公開前に手動監査する。
-
-売上と利益は独立して判定する。利益の個人追加は禁止。請求・取引先・単価の金額には売上と利益の両方が必要で、売上のみの場合は支払・報酬・原価の全社閲覧を無効にする。詳細は [実装・検証記録](sales-permissions-report-additions-2026-11-17.md) を参照。
 
 ## 権限と既定ロール
 
@@ -39,14 +37,14 @@
 | `can_view_org_settings` | 設定の閲覧 | ○ | ○ | ○ | — |
 | `can_manage_org_settings` | 設定の編集（全領域） | ○ | — | — | — |
 | `can_manage_courses` | コース／単価表の編集 | ○ | — | — | — |
-| `can_manage_carriers` | キャリア／フォーム設計の編集 | ○ | — | — | — |
+| `can_manage_carriers` | キャリア設定の編集 | ○ | — | — | — |
 | `can_manage_report_kinds` | 報告種別の編集 | ○ | — | — | — |
 | `can_manage_submit_screen` | 送信後画面の編集 | ○ | — | — | — |
 | `can_send_notifications` | 通知の一斉配信 | ○ | — | — | — |
 
 「ドライバーとして扱う」が有効なメンバーには、ロールを問わず本人の日報提出、希望休管理、シフト・報酬閲覧、プロフィール管理の本人権限が付く。本人権限は全社の `can_*` と別に判定される。
 
-## 管理（239件）
+## 管理（246件）
 
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
@@ -56,23 +54,23 @@
 | GET | `/api/admin/attendance` | 指定日の勤怠（車両セッション）一覧。出退勤・稼働時間・メーター・GPS状態・打刻手段・承認状態 | can_view_vehicles |
 | POST | `/api/admin/attendance/[id]` | manual打刻の承認/却下（§8.5）。pending のセッションのみ対象 | can_manage_vehicles |
 | GET | `/api/admin/badges` | 管理メニューのバッジ件数をまとめて返す統合エンドポイント | いずれか [ can_view_reports, can_view_vehicles, can_view_members, ] |
-| GET | `/api/admin/capabilities` | 本人の最新の実効権限 | 管理セッション＋本人 |
+| GET | `/api/admin/capabilities` | capabilitiesの取得 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/admin/carriers` | キャリア一覧（units / unit_fields をネストして返す）。当 org が有効化したキャリアのみ | can_view_org_settings |
 | POST | `/api/admin/carriers` | キャリア追加 | can_manage_carriers |
 | DELETE | `/api/admin/carriers/[id]` | キャリア削除（依存があればハード削除を拒否し、無効化を促す） | can_manage_carriers |
 | PATCH | `/api/admin/carriers/[id]` | キャリア更新（name / code / sort_order / active） | can_manage_carriers |
-| GET | `/api/admin/counterparties/[id]/billing-detail` | 取引先・請求明細の取得 | can_view_billing（金額は can_view_sales＋can_view_profit） |
-| PATCH | `/api/admin/counterparties/[id]/custom-lines/[lineId]` | 取引先・調整行の一部更新 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| PATCH | `/api/admin/counterparties/[id]/line-label` | 取引先・行名の一部更新 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| POST | `/api/admin/counterparties/[id]/merge-lines` | 取引先・行統合の作成・送信 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| DELETE | `/api/admin/counterparties/[id]/merged-lines/[mergeId]` | 取引先・統合行の削除 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| PATCH | `/api/admin/counterparties/[id]/merged-lines/[mergeId]` | 取引先・統合行の一部更新 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| PUT | `/api/admin/counterparties/[id]/month-lines` | 取引先・月別明細の更新 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| GET | `/api/admin/counterparties/summary` | 取引先・集計の取得 | can_view_billing（金額は can_view_sales＋can_view_profit） |
+| GET | `/api/admin/counterparties/[id]/billing-detail` | 取引先・請求明細の取得 | can_view_billing |
+| PATCH | `/api/admin/counterparties/[id]/custom-lines/[lineId]` | 取引先・調整行の一部更新 | can_manage_billing |
+| PATCH | `/api/admin/counterparties/[id]/line-label` | 取引先・行名の一部更新 | can_manage_billing |
+| POST | `/api/admin/counterparties/[id]/merge-lines` | 取引先・行統合の作成・送信 | can_manage_billing |
+| DELETE | `/api/admin/counterparties/[id]/merged-lines/[mergeId]` | 取引先・統合行の削除 | can_manage_billing |
+| PATCH | `/api/admin/counterparties/[id]/merged-lines/[mergeId]` | 取引先・統合行の一部更新 | can_manage_billing |
+| PUT | `/api/admin/counterparties/[id]/month-lines` | 取引先・月別明細の更新 | can_manage_billing |
+| GET | `/api/admin/counterparties/summary` | 取引先・集計の取得 | can_view_billing |
 | GET | `/api/admin/course-billing` | ?course_id=... → そのコースのキャリア配下 unit と現単価 | いずれか [can_view_billing, can_manage_courses] |
 | PUT | `/api/admin/course-billing` | 単価保存（新テーブル upsert ＋ 旧 course_rates 同期） | いずれか [can_manage_billing, can_manage_courses] |
-| DELETE | `/api/admin/course-groups` | コースの区分を削除（コースは残す） | can_manage_courses |
-| POST | `/api/admin/course-groups` | コースの区分を追加・変更 | can_manage_courses |
+| DELETE | `/api/admin/course-groups` | コースの区分の削除 | can_manage_courses |
+| POST | `/api/admin/course-groups` | コースの区分の作成・送信 | can_manage_courses |
 | GET | `/api/admin/course-rates` | 全コースの単価 | いずれか [can_view_billing, can_manage_courses] |
 | PATCH | `/api/admin/course-rates` | コース単価を更新 | いずれか [can_manage_billing, can_manage_courses] |
 | GET | `/api/admin/course-report-fields` | コース報告項目の取得 | いずれか [can_view_billing, can_manage_courses] |
@@ -89,7 +87,7 @@
 | GET | `/api/admin/daily` | 日報の取得 | can_view_reports |
 | GET | `/api/admin/daily/all` | 日報・全件の取得 | can_view_reports |
 | POST | `/api/admin/daily/approve` | 日報を承認 | can_edit_reports |
-| GET | `/api/admin/daily/course-requests` | 追加申請と同日の日報内容 | can_view_reports |
+| GET | `/api/admin/daily/course-requests` | 日報・course requestsの取得 | can_view_reports |
 | GET | `/api/admin/daily/day-summary` | 日報・日別集計の取得 | can_view_reports |
 | GET | `/api/admin/daily/day-summary-range` | 日報・期間集計の取得 | can_view_reports |
 | GET | `/api/admin/daily/pending` | 日報・pendingの取得 | can_view_reports |
@@ -133,15 +131,15 @@
 | DELETE | `/api/admin/invoice-addresses/[id]` | 法人アドレス削除 | can_manage_billing |
 | PUT | `/api/admin/invoice-addresses/[id]` | 法人アドレス更新 | can_manage_billing |
 | GET | `/api/admin/invoice-principal` | invoice principalの取得 | can_view_billing |
-| GET | `/api/admin/invoices` | 請求書の取得 | can_view_billing（金額は can_view_sales＋can_view_profit） |
-| POST | `/api/admin/invoices` | 請求書の作成・送信 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| DELETE | `/api/admin/invoices/[id]` | 請求書の削除 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| GET | `/api/admin/invoices/[id]` | 請求書の取得 | can_view_billing（金額は can_view_sales＋can_view_profit） |
-| PATCH | `/api/admin/invoices/[id]` | 請求書の一部更新 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| GET | `/api/admin/invoices/[id]/staleness` | 請求書・stalenessの取得 | can_view_billing（金額は can_view_sales＋can_view_profit） |
-| POST | `/api/admin/invoices/attachments` | 請求書・attachmentsの作成・送信 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
-| GET | `/api/admin/invoices/draft` | 請求書・draftの取得 | can_view_billing（金額は can_view_sales＋can_view_profit） |
-| POST | `/api/admin/invoices/from-source` | 請求書・from sourceの作成・送信 | can_manage_billing（金額は can_view_sales＋can_view_profit） |
+| GET | `/api/admin/invoices` | 請求書の取得 | can_view_billing |
+| POST | `/api/admin/invoices` | 請求書の作成・送信 | can_manage_billing |
+| DELETE | `/api/admin/invoices/[id]` | 請求書の削除 | can_manage_billing |
+| GET | `/api/admin/invoices/[id]` | 請求書の取得 | can_view_billing |
+| PATCH | `/api/admin/invoices/[id]` | 請求書の一部更新 | can_manage_billing |
+| GET | `/api/admin/invoices/[id]/staleness` | 請求書・stalenessの取得 | can_view_billing |
+| POST | `/api/admin/invoices/attachments` | 請求書・attachmentsの作成・送信 | can_manage_billing |
+| GET | `/api/admin/invoices/draft` | 請求書・draftの取得 | can_view_billing |
+| POST | `/api/admin/invoices/from-source` | 請求書・from sourceの作成・送信 | can_manage_billing |
 | GET | `/api/admin/join-code` | 当 org の現在の参加コードを返す | can_view_members |
 | POST | `/api/admin/join-code` | 参加コードの作成・送信 | can_manage_members |
 | GET | `/api/admin/map/course-areas` | 地図に重ねるためのコース一覧（色付き）。エリア未設定のコースも返す | can_view_vehicles |
@@ -215,7 +213,7 @@
 | POST | `/api/admin/sales/log` | 1件追加 | can_manage_billing |
 | DELETE | `/api/admin/sales/log/[id]` | sales・logの削除 | can_manage_billing |
 | PATCH | `/api/admin/sales/log/[id]` | sales・logの一部更新 | can_manage_billing |
-| GET | `/api/admin/sales/log/types` | 種別一覧 | いずれか [can_view_billing, can_view_org_settings] |
+| GET | `/api/admin/sales/log/types` | 種別一覧 | いずれか [can_view_billing, can_view_org_settings, can_view_sales, can_view_profit] |
 | POST | `/api/admin/sales/log/types` | 種別を追加 | いずれか [can_manage_billing, can_manage_org_settings] |
 | GET | `/api/admin/sales/reports` | sales・日報の取得 | can_view_sales |
 | GET | `/api/admin/shift-deadlines` | ルール一覧 + ドライバー一覧 | can_view_shifts |
@@ -224,9 +222,11 @@
 | PUT | `/api/admin/shift-slots` | 便マスタ＋割り当てを保存 | can_manage_shifts |
 | GET | `/api/admin/shifts` | 指定期間のシフト取得 | can_view_shifts |
 | POST | `/api/admin/shifts` | シフト登録/更新 | can_manage_shifts |
-| GET | `/api/admin/shifts/corrections` | 修正中・確定済みシフトを取得 | can_view_shifts |
-| PATCH | `/api/admin/shifts/corrections` | 再承認した日報を再確定 | can_manage_members＋can_manage_shifts＋can_edit_reports |
-| POST | `/api/admin/shifts/corrections` | 過去シフトの修正を開始 | can_manage_members＋can_manage_shifts＋can_edit_reports |
+| GET | `/api/admin/shifts/corrections` | シフト・correctionsの取得 | can_view_shifts |
+| PATCH | `/api/admin/shifts/corrections` | シフト・correctionsの一部更新 | can_manage_members |
+| POST | `/api/admin/shifts/corrections` | シフト・correctionsの作成・送信 | can_manage_members |
+| GET | `/api/admin/shifts/corrections/history` | シフト・corrections・historyの取得 | can_view_shifts |
+| POST | `/api/admin/shifts/corrections/vehicle` | シフト・corrections・vehicleの作成・送信 | can_dispatch |
 | PATCH | `/api/admin/shifts/driver-order` | シフト・driver orderの一部更新 | can_manage_shifts |
 | POST | `/api/admin/shifts/import` | シフト表ファイル（PDF/画像）を AI で読み取り、 | can_manage_shifts |
 | POST | `/api/admin/shifts/import/apply` | AI 取り込みで確定した割当を shifts に一括登録する | can_manage_shifts |
@@ -248,12 +248,12 @@
 | GET | `/api/admin/shifts/requirements` | シフト・requirementsの取得 | can_view_shifts |
 | PUT | `/api/admin/shifts/requirements` | シフト・requirementsの更新 | can_manage_shifts |
 | POST | `/api/admin/shifts/times` | シフト行の時間・集合場所の個別上書き（A2 時間モデル） | can_manage_shifts |
+| GET | `/api/admin/shifts/vehicle` | シフト・vehicleの取得 | can_dispatch |
 | POST | `/api/admin/shifts/vehicle` | シフト行への車両割当（配車）。シフト編集（can_manage_shifts）から独立した | can_dispatch |
-| POST | `/api/admin/shifts/vehicle-loans` | 車両の日毎の貸出中を設定/解除（loaned で切替） | いずれか [can_dispatch, can_manage_vehicles] |
 | GET | `/api/admin/spot-jobs` | 単発案件一覧＋参加者ピッカー候補 | can_view_shifts |
-| POST | `/api/admin/spot-jobs` | 単発案件を作成（参加者込み） | can_manage_shifts（金額の読取・変更は can_view_sales＋can_view_profit） |
+| POST | `/api/admin/spot-jobs` | 単発案件を作成（参加者込み） | can_manage_shifts |
 | DELETE | `/api/admin/spot-jobs/[id]` | 単発案件を削除（参加者は CASCADE で消える） | can_manage_shifts |
-| PATCH | `/api/admin/spot-jobs/[id]` | 単発案件の編集。members を渡すと参加者を丸ごと置き換える | can_manage_shifts（金額の読取・変更は can_view_sales＋can_view_profit） |
+| PATCH | `/api/admin/spot-jobs/[id]` | 単発案件の編集。members を渡すと参加者を丸ごと置き換える | can_manage_shifts |
 | POST | `/api/admin/spot-jobs/guests` | ゲストメンバーを作成 { name } | can_manage_shifts |
 | GET | `/api/admin/submit-screen` | 設定 ＋ 設定UI用の drivers / carriers→units→fields | can_view_org_settings |
 | PUT | `/api/admin/submit-screen` | 設定を保存 | can_manage_submit_screen |
@@ -292,6 +292,8 @@
 | GET | `/api/admin/vehicles/check-number` | 車両・check numberの取得 | can_manage_vehicles |
 | GET | `/api/admin/vehicles/oil-alert-count` | オイル交換が迫っている（接近 or 要交換）車両の台数（互換維持） | can_view_vehicles |
 | GET | `/api/admin/vehicles/recovery` | 全車両の回収済み額・残額（回収v2の集計だけを返す軽量エンドポイント） | can_view_vehicles |
+| GET | `/api/admin/vehicles/unavailability` | 今日以降にかかる期間の一覧 | いずれか [can_view_vehicles, can_view_shifts] |
+| POST | `/api/admin/vehicles/unavailability` | 登録・変更・解除 | いずれか [can_dispatch, can_manage_vehicles] |
 
 ## apply（1件）
 
@@ -324,7 +326,7 @@
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
 | GET | `/api/cron/daily-notifications` | 定期処理・daily notificationsの取得 | CRON_SECRETで認証する定期処理 |
-| GET | `/api/cron/finalize-reports` | 日本時間午前3時の承認済み日報確定・失敗分の再実行 | CRON_SECRET |
+| GET | `/api/cron/finalize-reports` | 定期処理・finalize reportsの取得 | 個別条件を要確認 |
 
 ## 参加（2件）
 
@@ -416,15 +418,15 @@
 | GET | `/api/record-forms/[formId]/records/[recordId]` | 記録フォーム・記録の取得 | 認証＋フォーム・記録ごとの閲覧範囲 |
 | PATCH | `/api/record-forms/[formId]/records/[recordId]` | 記録フォーム・記録の一部更新 | 認証＋フォーム・記録ごとの編集範囲 |
 
-## 日報（22件）
+## 日報（24件）
 
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
-| POST | `/api/reports` | 旧日報送信を終了（410、新画面へ移動） | 認証 |
+| POST | `/api/reports` | 日報の作成・送信 | 認証（本人・対象範囲は処理内で確認） |
 | POST | `/api/reports/attachments` | 日報・attachmentsの作成・送信 | 認証（本人・対象範囲は処理内で確認） |
-| DELETE | `/api/reports/course-requests` | 本人の未承認追加申請を取消 | 認証＋会社所属＋本人 |
-| GET | `/api/reports/course-requests` | 本人の追加申請を取得 | 認証＋会社所属＋本人 |
-| POST | `/api/reports/course-requests` | 本人の追加申請を保存 | 認証＋会社所属＋本人＋revision |
+| DELETE | `/api/reports/course-requests` | 日報・course requestsの削除 | 認証（本人・対象範囲は処理内で確認） |
+| GET | `/api/reports/course-requests` | 日報・course requestsの取得 | 認証（本人・対象範囲は処理内で確認） |
+| POST | `/api/reports/course-requests` | 日報・course requestsの作成・送信 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/reports/day` | 日報・dayの取得 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/reports/me` | 日報・本人の取得 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/reports/monthly-totals` | 日報・monthly totalsの取得 | 認証（本人・対象範囲は処理内で確認） |
@@ -438,6 +440,8 @@
 | POST | `/api/reports/source-images/readings` | 日報・原票画像・readingsの作成・送信 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/reports/today-reward` | 日報・today rewardの取得 | 認証（本人・対象範囲は処理内で確認） |
 | POST | `/api/reports/v2` | 日報・v2の作成・送信 | 認証（本人・対象範囲は処理内で確認） |
+| GET | `/api/reports/v2/parking` | 日報・v2・駐車の取得 | 認証（本人・対象範囲は処理内で確認） |
+| POST | `/api/reports/v2/parking` | 日報・v2・駐車の作成・送信 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/reports/vehicle-preference` | ドライバーの最終選択車両 | 認証（本人・対象範囲は処理内で確認） |
 | PUT | `/api/reports/vehicle-preference` | ドライバーの最終選択車両を保存 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/reports/vehicles` | ドライバーが選択可能な車両一覧 | 認証（本人・対象範囲は処理内で確認） |

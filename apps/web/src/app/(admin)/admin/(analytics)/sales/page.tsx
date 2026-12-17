@@ -732,7 +732,7 @@ function LogEntriesByDate({
                 {rows.map((row, rowIdx) => {
                   if (row.kind === "calculated") {
                     return (
-                      <div key={`mcalc-${dateIso}-${rowIdx}`} className="px-3 py-2.5 bg-slate-50/60 border-l-2 border-slate-300">
+                      <div key={`mcalc-${dateIso}-${rowIdx}`} className="px-3 py-2.5 bg-slate-50/60">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-medium text-slate-800">{row.type_name}</span>
                           <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-slate-200/70 text-slate-500">
@@ -753,7 +753,7 @@ function LogEntriesByDate({
                     ? invoiceAddressById[r.counterparty_invoice_address_id] ?? null
                     : null;
                   return (
-                    <div key={`m-${r.id}`} className="px-3 py-2.5 border-l-2 border-amber-300">
+                    <div key={`m-${r.id}`} className="px-3 py-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-2">
                           <span className="text-sm font-medium text-slate-800">{r.type_name}</span>

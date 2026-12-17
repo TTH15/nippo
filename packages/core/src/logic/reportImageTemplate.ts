@@ -1188,7 +1188,7 @@ export function validateTemplateDefinition(definition: unknown, options: { allow
       // 検算専用の欄は日報項目へ結び付けない
     } else if (role === "entry") {
       if (!options.allowEmpty && (typeof field.unitId !== "string" || !field.unitId)) {
-        errors.push(`${where}の報告単位を選んでください`);
+        errors.push(`${where}の荷物の種類を選んでください`);
       }
       if (!options.allowEmpty && (typeof field.fieldKey !== "string" || !field.fieldKey)) {
         errors.push(`${where}の報告項目を選んでください`);

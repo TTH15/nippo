@@ -95,7 +95,7 @@ describe("domainCaps（ロールUIの領域 ↔ ルート要求の対応）", ()
     expect(satisfies(granted, COURSE_DRIVERS_CAPS)).toBe(true);
   });
 
-  it("キャリア／フォーム設計のみのロールが、型（units）を追加・変更できる", () => {
+  it("キャリア設定のみのロールが、型（units）を追加・変更できる", () => {
     expect(satisfies(["can_manage_carriers"], UNITS_MANAGE_CAPS)).toBe(true);
   });
 

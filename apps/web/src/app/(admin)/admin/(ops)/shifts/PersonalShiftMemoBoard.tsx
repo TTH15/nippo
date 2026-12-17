@@ -324,7 +324,7 @@ function PersonSlip({
         selected && "ring-2 ring-indigo-500",
         dayOff && "border-rose-200 bg-rose-50 text-rose-700",
       )}
-      style={{ borderLeftColor: colorForPerson(token.personKey), borderLeftWidth: 3 }}
+      style={dayOff ? undefined : { backgroundColor: `${colorForPerson(token.personKey)}26`, borderColor: `${colorForPerson(token.personKey)}66` }}
     >
       <span data-shift-export-slip-text="true" className="min-w-0 truncate px-2 py-1">{token.name}</span>
       {dayOff && <span data-shift-export-slip-off="true" className="shrink-0 border-l border-rose-200 px-1 py-1 text-[8px] font-bold text-rose-600">休</span>}
@@ -1662,7 +1662,7 @@ export default function PersonalShiftMemoBoard({
           ))}
           {hiddenLanes.map((lane) => (
             <button key={lane.id} type="button" onClick={() => setHiddenLaneIds((ids) => ids.filter((id) => id !== lane.id))} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-amber-200 bg-white px-2 text-[10px] font-medium text-slate-700 hover:border-amber-400">
-              <span className="h-3 w-1 rounded-full" style={{ backgroundColor: lane.color }} />{lane.name}
+              <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: lane.color }} />{lane.name}
               <FontAwesomeIcon icon={faRotateLeft} className="h-2.5 w-2.5 text-amber-600" />
             </button>
           ))}
@@ -1708,7 +1708,7 @@ export default function PersonalShiftMemoBoard({
                     data-shift-export-sticky="true"
                     className={cn(
                       "sticky left-0 z-30 flex h-11 items-center gap-2 bg-slate-100 px-3",
-                      exportMode && exportSelection?.routeIds.includes(route.id) && "border-l-2 border-l-amber-500 bg-amber-50",
+                      exportMode && exportSelection?.routeIds.includes(route.id) && "bg-amber-100",
                     )}
                   >
                     <FontAwesomeIcon icon={faTruck} className="h-3 w-3 shrink-0 text-slate-400" />
@@ -1739,7 +1739,7 @@ export default function PersonalShiftMemoBoard({
                       >
                         <span data-export-row-label="true" className="absolute left-3 right-3 top-2 hidden truncate text-[9px] font-medium text-slate-500">{route.name}</span>
                         <span data-html2canvas-ignore="true" className="inline-flex"><FontAwesomeIcon icon={faGripLines} className="h-3 w-3 shrink-0 cursor-grab text-slate-300" /></span>
-                        <span className="h-12 w-1 shrink-0 rounded-full" style={{ backgroundColor: lane.color }} />
+                        <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: lane.color }} />
                         <button type="button" aria-label={`${laneLabel(lane)}の行を選択`} aria-pressed={isRowSelected(lane)} onClick={() => selectRow(lane.id)} className="min-h-11 min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-1 focus-visible:outline-amber-500"><div data-export-row-name={route.name === lane.name ? "duplicate" : "distinct"} className="text-xs font-bold leading-snug text-slate-700">{lane.name}</div><div className="mt-1 text-[9px] text-slate-400">{weekdaySummary(lane.activeWeekdays)}・{lane.requiredCount}人</div></button>
                         <button data-html2canvas-ignore="true" type="button" onClick={(event) => openLaneSettings(lane, event)} className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-md bg-white text-slate-400 shadow-sm ring-1 ring-slate-200 hover:text-slate-700" aria-label={`${lane.name}を編集`} aria-haspopup="dialog"><FontAwesomeIcon icon={faEllipsis} className="h-3 w-3" /></button>
                       </div>

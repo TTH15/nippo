@@ -1,5 +1,6 @@
 // 外部AIへ渡す業務データの読み取り。DBの行をそのまま返さず、必要な項目だけのDTOに詰め替える。
 // 会社はActorContextから決め、引数では受け取らない。
+import { LOAN_REASON, loanReason } from "@/lib/vehicleUnavailability";
 import { fetchAllRows, IN_CLAUSE_BATCH_SIZE } from "@/server/aggregation/pagination";
 import { supabase } from "@/server/db/client";
 import { isMemberInPeriod, type DriverMembershipPeriod } from "@/lib/drivers/activePeriod";
@@ -172,11 +173,12 @@ export async function getVehicleAvailability(actor: ActorContext, input: { date:
   const vehicles = allVehicles.filter(vehicle => !vehicle.is_disposed);
   const [assignments, loans] = await Promise.all([
     loadAssignments(courses.map(course => course.id), input.date, input.date),
-    byIds<{ vehicle_id: string }>(vehicles.map(vehicle => vehicle.id), (slice, from, to) => supabase.from("vehicle_loans")
+    byIds<{ vehicle_id: string; note: string | null }>(vehicles.map(vehicle => vehicle.id), (slice, from, to) => supabase.from("vehicle_loans")
       // tenant-scope-ok: slice は自社の vehicles（owner_org_id）から作った集合
-      .select("id, vehicle_id").in("vehicle_id", slice).eq("loan_date", input.date).order("id").range(from, to)),
+      .select("id, vehicle_id, note").in("vehicle_id", slice).eq("loan_date", input.date).order("id").range(from, to)),
   ]);
-  const loaned = new Set(loans.map(loan => loan.vehicle_id));
+  const loaned = new Set(loans.filter(loan => loanReason(loan.note) === LOAN_REASON).map(loan => loan.vehicle_id));
+  const stopped = new Set(loans.filter(loan => loanReason(loan.note) !== LOAN_REASON).map(loan => loan.vehicle_id));
   const courseNames = new Map(courses.map(course => [course.id, course.name ?? ""]));
   const showShifts = actor.scopes.has("shifts:read");
   return {
@@ -185,7 +187,7 @@ export async function getVehicleAvailability(actor: ActorContext, input: { date:
       const assigned = assignments.filter(row => row.vehicle_id === vehicle.id && !row.uses_external_vehicle);
       return {
         id: vehicle.id, plate: plateOf(vehicle), model: modelOf(vehicle),
-        status: vehicle.is_unavailable ? "unavailable" : loaned.has(vehicle.id) ? "loaned" : assigned.length ? "assigned" : "available",
+        status: vehicle.is_unavailable || stopped.has(vehicle.id) ? "unavailable" : loaned.has(vehicle.id) ? "loaned" : assigned.length ? "assigned" : "available",
         // 同じ日の別の便で同じ車を使うことはある。割当済み＝使えない、とは限らない。
         assignments: showShifts ? assigned.map(row => ({ courseId: row.course_id, courseName: courseNames.get(row.course_id) ?? "", cycleNo: row.cycle_no ?? 0, slot: row.slot ?? 1 })) : undefined,
       };

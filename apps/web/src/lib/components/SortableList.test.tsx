@@ -68,3 +68,16 @@ describe("SortableList", () => {
     expect(screen.getByRole("button", { name: "件名を並べ替え" })).toBeDisabled();
   });
 });
+
+it("onFinish は確定と取り消しで1回ずつ、順番が変わったかを渡す", () => {
+  const calls: [string[], boolean][] = [];
+  function Example() {
+    const [items, setItems] = useState(["A", "B"].map(id => ({ id })));
+    return <SortableList label="項目" items={items} onReorder={setItems} getLabel={item => item.id}
+      onFinish={(next, changed) => calls.push([next.map(item => item.id), changed])}>{(_, handle) => handle}</SortableList>;
+  }
+  render(<Example/>);
+  const handle = screen.getByRole("button", { name: "Aを並べ替え" });
+  for (const key of [" ", "ArrowDown", "Escape", " ", "ArrowDown", "Enter"]) fireEvent.keyDown(handle, { key });
+  expect(calls).toEqual([[["A", "B"], false], [["B", "A"], true]]);
+});

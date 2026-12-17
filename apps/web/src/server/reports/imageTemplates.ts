@@ -122,7 +122,7 @@ export async function verifyBindings(
   const errors: string[] = [];
   for (const field of entries) {
     if (!ownUnits.has(field.unitId)) {
-      errors.push(`${field.label}に選んだ報告単位は使えません`);
+      errors.push(`${field.label}に選んだ荷物の種類は使えません`);
       continue;
     }
     if (!ownFields.has(`${field.unitId}:${field.fieldKey}`)) {

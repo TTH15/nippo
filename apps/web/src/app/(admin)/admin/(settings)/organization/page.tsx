@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBuilding, faCloudArrowUp, faTrashCan } from "@fortawesome/free-solid-svg-icons";
+import { faCloudArrowUp, faTrashCan } from "@fortawesome/free-solid-svg-icons";
 import { AdminLayout } from "@/lib/components/AdminLayout";
 import { apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -52,8 +52,7 @@ export default function OrganizationSettingsPage() {
   return (
     <AdminLayout>
       <div className="mx-auto max-w-3xl">
-        <div className="mb-6 flex items-center gap-3"><FontAwesomeIcon icon={faBuilding} className="h-5 w-5 text-slate-500" /><div><h1 className="text-xl font-bold text-slate-900">会社設定</h1><p className="text-sm text-slate-500">請求書に表示する自社情報と社印を管理します。</p></div></div>
-        <div className="mb-5"><PhotoCaptureTasksEditor canWrite={canWrite} /></div>
+        <h1 className="mb-5 whitespace-nowrap text-xl font-bold text-slate-900">会社設定</h1>
         {isInitialLoading ? <p className="text-sm text-slate-500">読み込み中…</p> : (
           <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-6">
             <Field label="会社名" value={form.name} onChange={(v) => set("name", v)} disabled={!canWrite} />
@@ -66,6 +65,7 @@ export default function OrganizationSettingsPage() {
             {canWrite && <div className="flex justify-end"><button type="button" disabled={saving || !form.name.trim()} onClick={() => void save()} className="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50">{saving ? "保存中…" : "保存"}</button></div>}
           </div>
         )}
+        <div className="mt-5"><PhotoCaptureTasksEditor canWrite={canWrite} /></div>
       </div>
     </AdminLayout>
   );

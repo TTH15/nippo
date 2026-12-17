@@ -50,6 +50,8 @@ import { hasCapability } from "@/lib/capabilities";
 import { compressImageFileToDataUrl } from "@/lib/clientImageCompression";
 import { Button } from "@/lib/ui/button";
 import { CustomSelect } from "@/lib/components/CustomSelect";
+import { UNAVAILABILITY_KEY, UnavailableReasonChip, VehicleUnavailabilityEditor } from "@/lib/components/VehicleUnavailabilityEditor";
+import { coversDate, periodLabel, type UnavailablePeriod } from "@/lib/vehicleUnavailability";
 import { VehicleRecoveryDetail } from "./VehicleRecoveryDetail";
 import { ImageFocusPicker } from "./ImageFocusPicker";
 import { ImageLightbox } from "@/lib/components/ImageLightbox";
@@ -161,8 +163,6 @@ export default function VehiclesPage() {
   const [showBulkQr, setShowBulkQr] = useState(false);
   const [form, setForm] = useState({
     isDisposed: false,
-    isUnavailable: false,
-    unavailableReason: "",
     isEv: false,
     manufacturer: "",
     bodyColor: "",
@@ -298,6 +298,12 @@ export default function VehiclesPage() {
     { revalidateOnFocus: false },
   );
 
+  // 使えない期間（貸出・故障・整備など）。車両カードの印と編集画面で使う
+  const { data: unavailability, error: unavailabilityError, refresh: refreshUnavailability } = useApi<{ periods: UnavailablePeriod[] }>(UNAVAILABILITY_KEY);
+  const reloadUnavailability = () => Promise.all([refreshUnavailability(), refreshBundle()]);
+  const periodsOf = (v: Vehicle) => v.is_disposed ? [] : (unavailability?.periods ?? []).filter((period) => period.vehicleId === v.id);
+  const isStopped = (v: Vehicle) => periodsOf(v).some((period) => coversDate(period, todayJST()));
+
   const loading = vehiclesInitialLoading && !firstVehiclesPage;
 
   useEffect(() => {
@@ -386,8 +392,6 @@ export default function VehiclesPage() {
     setEditingVehicle(null);
     setForm({
       isDisposed: false,
-      isUnavailable: false,
-      unavailableReason: "",
       isEv: false,
       manufacturer: "",
       bodyColor: "",
@@ -439,8 +443,6 @@ export default function VehiclesPage() {
         : [{ sign: "+", label: "初期費用", amount: String(v.purchase_cost || 0) }];
     setForm({
       isDisposed: !!v.is_disposed,
-      isUnavailable: !!v.is_unavailable,
-      unavailableReason: v.unavailable_reason || "",
       isEv: !!v.is_ev,
       manufacturer: v.manufacturer || "",
       bodyColor: v.body_color || "",
@@ -530,15 +532,8 @@ export default function VehiclesPage() {
       const imageUnchanged =
         editingVehicle != null && (form.imageDataUrl.trim() || null) === (editingVehicle.image_url ?? null);
 
-      const availabilityPayload = availabilitySupported
-        ? {
-            isUnavailable: form.isUnavailable,
-            unavailableReason: form.isUnavailable ? form.unavailableReason.trim() || null : null,
-          }
-        : {};
       const payload = {
         isDisposed: form.isDisposed,
-        ...availabilityPayload,
         isEv: form.isEv,
         manufacturer: form.manufacturer || null,
         // 地図の3Dモデルはメーカー・車種名から自動で決める（表に無ければ既定モデル）
@@ -579,12 +574,8 @@ export default function VehiclesPage() {
         const updatedVehicle: Vehicle = {
           ...editingVehicle,
           is_disposed: form.isDisposed,
-          is_unavailable: availabilitySupported ? form.isUnavailable : editingVehicle.is_unavailable,
-          unavailable_reason: availabilitySupported
-            ? form.isUnavailable
-              ? form.unavailableReason.trim() || null
-              : null
-            : editingVehicle.unavailable_reason,
+          is_unavailable: !form.isDisposed && editingVehicle.is_unavailable,
+          unavailable_reason: form.isDisposed ? null : editingVehicle.unavailable_reason,
           is_ev: form.isEv,
           manufacturer: payload.manufacturer,
           body_color: payload.bodyColor,
@@ -842,7 +833,7 @@ export default function VehiclesPage() {
       v.number_class,
       v.number_hiragana,
       v.number_numeric,
-      v.unavailable_reason,
+      ...periodsOf(v).map((period) => period.reason),
       ...(v.vehicle_drivers ?? []).flatMap((vd) => [vd.drivers?.name, getDisplayName(vd.drivers)]),
     ]
       .filter(Boolean)
@@ -853,7 +844,7 @@ export default function VehiclesPage() {
   const matchesStatus = (v: Vehicle) => {
     switch (statusFilter) {
       case "unavailable":
-        return !!v.is_unavailable && !v.is_disposed;
+        return isStopped(v);
       case "oil-critical":
         return isOilCritical(v);
       case "oil-warn":
@@ -877,7 +868,7 @@ export default function VehiclesPage() {
   const statusChips = (
     [
       { key: "all", label: "すべて", count: vehicles.length },
-      { key: "unavailable", label: "一時使用不可", count: vehicles.filter((v) => !!v.is_unavailable && !v.is_disposed).length },
+      { key: "unavailable", label: "使えない車", count: vehicles.filter(isStopped).length },
       { key: "oil-critical", label: "オイル要交換", count: oilCriticalCount },
       { key: "oil-warn", label: "オイル接近", count: oilWarnCount },
       { key: "inspection", label: "車検・自賠責が近い", count: vehicles.filter(isInspectionSoon).length },
@@ -941,7 +932,7 @@ export default function VehiclesPage() {
             <div>
               <p className="font-semibold">既存車両を互換モードで表示しています</p>
               <p className="mt-0.5 text-xs text-amber-800">
-                一時使用不可の設定はmigration 147適用後に利用できます。車両データへの変更はありません。
+                使えない期間の設定はmigration 147適用後に利用できます。車両データへの変更はありません。
               </p>
             </div>
           </div>
@@ -1121,6 +1112,8 @@ export default function VehiclesPage() {
           <div className="space-y-4">
             {filteredVehicles.map((v, idx) => {
               const oilRemaining = getOilRemainingKm(v);
+              // 今日使えない期間を優先し、無ければ次の予定を出す
+              const nextPeriod = periodsOf(v).find((period) => coversDate(period, todayJST())) ?? periodsOf(v)[0];
               const nextOilChangeKm = v.last_oil_change_mileage + v.oil_change_interval;
               const oilProgress = Math.max(
                 0,
@@ -1177,16 +1170,10 @@ export default function VehiclesPage() {
                         廃車
                       </span>
                     )}
-                    {!v.is_disposed && v.is_unavailable && (
-                      <span
-                        title={v.unavailable_reason || "一時使用不可"}
-                        className="inline-flex items-center gap-1 h-6 max-w-full px-2 rounded text-xs font-semibold bg-amber-500 text-slate-950 shrink-0"
-                      >
-                        <FontAwesomeIcon icon={faTriangleExclamation} className="w-3 h-3" />
-                        使用不可
-                        {v.unavailable_reason && (
-                          <span className="max-w-56 truncate font-medium">・{v.unavailable_reason}</span>
-                        )}
+                    {nextPeriod && (
+                      <span className="inline-flex max-w-full items-center gap-2 text-xs tabular-nums text-slate-600">
+                        <UnavailableReasonChip reason={nextPeriod.reason} />
+                        {periodLabel(nextPeriod)}
                       </span>
                     )}
                     {!v.is_disposed && v.oil_change_interval > 0 && oilRemaining < 100 && (
@@ -1312,7 +1299,7 @@ export default function VehiclesPage() {
                       {/* ナンバープレート */}
                       {(v.number_prefix || v.number_hiragana || v.number_numeric) && (
                         <div className="relative w-1/2 md:w-full max-w-[240px] shrink-0">
-                          <VehiclePlate vehicle={v} className="w-full md:max-w-[240px]" />
+                          <VehiclePlate vehicle={{ ...v, is_unavailable: false }} className="w-full md:max-w-[240px]" />
                           {v.is_disposed && (
                             <svg
                               className="absolute inset-0 w-full h-full pointer-events-none"
@@ -1896,62 +1883,14 @@ export default function VehiclesPage() {
                     })()}
                   </div>
                 </div>
-                {availabilitySupported && (
-                  <div className={`rounded border transition-colors ${
-                    form.isUnavailable ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50"
-                  }`}>
-                  <label className="flex items-center justify-between px-3 py-2">
-                    <span>
-                      <span className="block text-sm font-medium text-slate-700">一時的に使用不可</span>
-                      <span className="block mt-0.5 text-xs text-slate-500">故障・整備待ちなど、新しい配車や打刻から除外します</span>
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label="一時的に使用不可"
-                      aria-checked={form.isUnavailable}
-                      onClick={() =>
-                        setForm((f) => ({
-                          ...f,
-                          isUnavailable: !f.isUnavailable,
-                          isDisposed: !f.isUnavailable ? false : f.isDisposed,
-                          unavailableReason: !f.isUnavailable ? f.unavailableReason : "",
-                        }))
-                      }
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                        form.isUnavailable ? "bg-amber-500" : "bg-slate-300"
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                          form.isUnavailable ? "translate-x-5" : "translate-x-1"
-                        }`}
-                      />
-                    </button>
-                  </label>
-                  <div
-                    className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
-                      form.isUnavailable ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-                    }`}
-                  >
-                    <div className="overflow-hidden">
-                      <div className="border-t border-amber-200 px-3 py-3">
-                        <label className="block text-xs font-medium text-amber-900 mb-1" htmlFor="vehicle-unavailable-reason">
-                          使用不可の理由
-                        </label>
-                        <input
-                          id="vehicle-unavailable-reason"
-                          type="text"
-                          maxLength={120}
-                          value={form.unavailableReason}
-                          onChange={(e) => setForm((f) => ({ ...f, unavailableReason: e.target.value }))}
-                          placeholder="例：故障のため修理中"
-                          className="w-full rounded border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-200"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  </div>
+                {availabilitySupported && editingVehicle && !form.isDisposed && (
+                  <section aria-labelledby="vehicle-unavailability-title">
+                    <h3 id="vehicle-unavailability-title" className="mb-2 text-sm font-medium text-slate-700">使えない期間</h3>
+                    {unavailability ? <VehicleUnavailabilityEditor key={editingVehicle.id} vehicleId={editingVehicle.id} canEdit
+                      periods={unavailability.periods.filter(period => period.vehicleId === editingVehicle.id)} onSaved={reloadUnavailability} />
+                      : unavailabilityError ? <button type="button" onClick={() => void refreshUnavailability()} className="min-h-11 w-full rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50">読み込めませんでした。再読み込み</button>
+                      : <Skeleton className="h-11 w-full" />}
+                  </section>
                 )}
                 <div>
                   <label className="flex items-center justify-between px-3 py-2 rounded border border-slate-200 bg-slate-50">
@@ -1964,8 +1903,6 @@ export default function VehiclesPage() {
                         setForm((f) => ({
                           ...f,
                           isDisposed: !f.isDisposed,
-                          isUnavailable: !f.isDisposed ? false : f.isUnavailable,
-                          unavailableReason: !f.isDisposed ? "" : f.unavailableReason,
                         }))
                       }
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${

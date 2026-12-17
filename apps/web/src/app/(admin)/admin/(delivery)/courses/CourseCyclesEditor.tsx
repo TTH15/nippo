@@ -66,6 +66,8 @@ export function toCyclePayload(cycles: CycleDraft[]) {
 }
 
 type Props = {
+  /** 便ごとの人数が空のときに使われるコースの人数。 */
+  defaultDrivers: string;
   usesCycles: boolean;
   cycles: CycleDraft[];
   disabled?: boolean;
@@ -77,6 +79,7 @@ type Props = {
 };
 
 export function CourseCyclesEditor({
+  defaultDrivers,
   usesCycles,
   cycles,
   disabled,
@@ -120,17 +123,15 @@ export function CourseCyclesEditor({
       className="rounded-2xl border border-slate-200 bg-slate-50/45 p-5 sm:p-6"
       aria-labelledby="course-operation-heading"
     >
-      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <h2 id="course-operation-heading" className="text-base font-bold text-slate-900">運行設定</h2>
-          <p className="mt-1 text-xs text-slate-400">時間と人数を運行単位で設定</p>
-          <p className="mt-1 hidden text-[11px] text-slate-400 md:block">時刻は4桁でも入力できます（930 → 09:30）</p>
-        </div>
-        <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-lg border border-slate-200 bg-white p-1 text-xs" role="radiogroup" aria-label="運用単位">
+      <div className="mb-4 flex min-h-10 items-center justify-between gap-3 whitespace-nowrap">
+        <h2 id="course-operation-heading" className="text-base font-bold text-slate-900">運行</h2>
+        <div className="flex items-center gap-2">
+        <span aria-hidden="true" className="text-xs font-medium text-slate-500">サイクル</span>
+        <div className="grid shrink-0 grid-cols-2 overflow-hidden rounded-lg border border-slate-200 bg-white p-1 text-xs" role="radiogroup" aria-label="サイクル">
           {(
             [
-              [false, "サイクルを使用しない"],
-              [true, "サイクルを使用する"],
+              [false, "なし"],
+              [true, "あり"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -144,11 +145,12 @@ export function CourseCyclesEditor({
                 // 使うのに1つも無いと保存できないので、切り替えた時点で1便を用意する
                 if (value && cycles.length === 0) add();
               }}
-              className={`rounded-md px-3 py-2 font-medium transition focus:outline-none focus:ring-2 focus:ring-amber-200 disabled:opacity-40 ${usesCycles === value ? "bg-slate-800 text-white shadow-sm" : "text-slate-500 hover:bg-slate-50"}`}
+              className={`min-h-11 rounded-md px-4 font-medium md:min-h-8 transition focus:outline-none focus:ring-2 focus:ring-amber-200 disabled:opacity-40 ${usesCycles === value ? "bg-slate-800 text-white shadow-sm" : "text-slate-500 hover:bg-slate-50"}`}
             >
               {label}
             </button>
           ))}
+        </div>
         </div>
       </div>
 
@@ -219,7 +221,6 @@ export function CourseCyclesEditor({
                         value={cycle.meetingPlace ?? ""}
                         disabled={disabled}
                         onChange={(e) => update(cycle.key, { meetingPlace: e.target.value || null })}
-                        placeholder="集合場所"
                         className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
                       />
                     </label>
@@ -230,7 +231,7 @@ export function CourseCyclesEditor({
                         disabled={disabled}
                         onValueChange={(value) => update(cycle.key, { maxDrivers: value == null ? null : Math.max(1, value) })}
                         allowEmpty
-                        placeholder="共通"
+                        placeholder={defaultDrivers}
                         ariaLabel={`C${index + 1}の人数`}
                         className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
                       />
@@ -255,7 +256,6 @@ export function CourseCyclesEditor({
         </motion.div>
       ) : (
         <article data-flow-target className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-200/30">
-          <div className="mb-3 text-xs font-bold text-slate-700">標準運行</div>
           {courseTimes}
         </article>
       )}

@@ -7,8 +7,8 @@ type State = { roles: Role[]; members: Member[] };
 
 const seedRoles = (): Role[] => [
   { id: "role-admin", key: "ADMIN", label: "管理者", isSystem: true, sortOrder: 0, capabilities: [...roleCatalog.capabilities] },
-  { id: "role-accounting", key: "ACCOUNTING", label: "経理", isSystem: true, sortOrder: 10, capabilities: [...roleCatalog.defaultRoleCapabilities.ACCOUNTING] },
-  { id: "role-viewer", key: "ADMIN_VIEWER", label: "閲覧者", isSystem: true, sortOrder: 20, capabilities: [...roleCatalog.defaultRoleCapabilities.ADMIN_VIEWER] },
+  { id: "role-accounting", key: "ACCOUNTING", label: "経理", isSystem: false, sortOrder: 10, capabilities: [...roleCatalog.defaultRoleCapabilities.ACCOUNTING] },
+  { id: "role-viewer", key: "ADMIN_VIEWER", label: "閲覧者", isSystem: false, sortOrder: 20, capabilities: [...roleCatalog.defaultRoleCapabilities.ADMIN_VIEWER] },
   { id: "role-dispatch", key: "CUSTOM_DISPATCH", label: "配車担当", isSystem: false, sortOrder: 25, capabilities: ["can_view_shifts", "can_edit_shift_memos", "can_dispatch", "can_view_reports", "can_edit_reports", "can_view_org_settings", "can_manage_courses"] },
   { id: "role-driver", key: "DRIVER", label: "ドライバー", isSystem: true, sortOrder: 30, capabilities: [] },
 ];
@@ -60,6 +60,7 @@ export const rolesFixture: PreviewFixture<State> = {
       return { ok: true };
     }
     if (roleId && method === "DELETE") {
+      if (state.members.some((member) => member.roleId === roleId)) throw new Error("このロールが割り当てられたメンバーがいるため削除できません");
       state.roles = state.roles.filter((item) => item.id !== roleId);
       return { ok: true };
     }

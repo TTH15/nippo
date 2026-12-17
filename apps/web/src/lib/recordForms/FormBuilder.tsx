@@ -227,7 +227,7 @@ export default function FormBuilder({
             label="フォームの項目"
             itemClassName={(f) =>
               selected === f.id
-                ? "border-slate-300 shadow-sm"
+                ? "border-slate-500 shadow-sm"
                 : "hover:border-slate-300"
             }
           >

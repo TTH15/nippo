@@ -1,4 +1,7 @@
 // 車両一覧（本番 /admin/vehicles のページ本体）用の架空データ。認証・DB・APIには接続しない。
+import { loanDays, readUnavailability, UNAVAILABILITY_PATH, writeUnavailability, type PreviewLoan } from "./unavailability";
+import { nextDay } from "@/lib/vehicleUnavailability";
+import { todayJST } from "@/lib/date";
 import type { PreviewFixture } from "@/lib/preview/fixtureStore";
 import { deduplicateMeterReports } from "@/lib/dailyReportGrouping";
 
@@ -120,7 +123,7 @@ function manyVehicles(count: number): MockVehicle[] {
   });
 }
 
-type State = { vehicles: MockVehicle[]; colors: string[] };
+type State = { vehicles: MockVehicle[]; colors: string[]; loans: PreviewLoan[]; failNext: boolean };
 
 const PAGE_SIZE = 20;
 
@@ -133,11 +136,14 @@ export const vehiclesFixture: PreviewFixture<State> = {
     empty: { label: "0件", description: "車両が1台も登録されていない" },
     "long-name": { label: "長い名前", description: "長いメーカー名・車種名・使用不可理由での折返し" },
     large: { label: "大量", description: "45台。20台ずつの追加読み込み" },
+    "save-error": { label: "使えない期間の保存失敗", description: "最初の保存に失敗し、次で成功" },
     "meter-duplicates": { label: "C1/C2のメーター", description: "同じ読取値を1件にまとめ、前回との差を確認" },
   },
   createState: ({ scenario }) => ({
     vehicles: (scenario === "empty" ? [] : scenario === "long-name" ? longNameVehicles : scenario === "large" ? manyVehicles(45) : seedVehicles).map((v, index) => ({ ...v, ...(scenario === "meter-duplicates" && index === 0 ? { current_mileage: 149100 } : {}) })),
     colors: ["#ffffff", "#272b30", "#d7d9d8"],
+    loans: ["normal", "save-error"].includes(scenario) ? loanDays(seedVehicles[1].id, nextDay(todayJST(), -1), nextDay(todayJST(), 6), null) : [],
+    failNext: scenario === "save-error",
   }),
   read: (state, { path, params }, { driver, scenario }) => {
     const canViewCost = driver.capabilities.includes("can_view_vehicle_cost");
@@ -148,10 +154,11 @@ export const vehiclesFixture: PreviewFixture<State> = {
     if (path === "/api/admin/vehicles") {
       const cursor = Number(params.get("cursor") ?? "0") || 0;
       const limit = Number(params.get("limit") ?? String(PAGE_SIZE)) || PAGE_SIZE;
-      const page = state.vehicles.slice(cursor, cursor + limit);
+      const page = state.vehicles.slice(cursor, cursor + limit).map(v => ({ ...v }));
       const hasMore = cursor + limit < state.vehicles.length;
       return { vehicles: page, canViewCost, availabilitySupported: true, hasMore, nextCursor: hasMore ? String(cursor + limit) : undefined };
     }
+    if (path === UNAVAILABILITY_PATH) return readUnavailability(state);
     if (path === "/api/admin/org/vehicle-colors") return { colors: state.colors };
     if (path === "/api/admin/users" && params.get("all") === "1") return { drivers: previewDrivers };
     if (path === "/api/admin/vehicles/recovery") {
@@ -195,6 +202,7 @@ export const vehiclesFixture: PreviewFixture<State> = {
     return undefined;
   },
   write: (state, { path, method, body }) => {
+    if (path === UNAVAILABILITY_PATH) return writeUnavailability(state, body, { canDetach: true });
     if (path === "/api/admin/vehicles" && method === "POST") {
       const driverIds = Array.isArray(body.driverIds) ? (body.driverIds as string[]) : [];
       const created: MockVehicle = {
@@ -205,8 +213,7 @@ export const vehiclesFixture: PreviewFixture<State> = {
         model_key: (body.modelKey as string) ?? null,
         part_colors: (body.partColors as Record<string, string>) ?? {},
         model_code: (body.modelCode as string) ?? null, body_color: (body.bodyColor as string) ?? null,
-        is_disposed: !!body.isDisposed, is_unavailable: !!body.isUnavailable,
-        unavailable_reason: (body.unavailableReason as string) ?? null, is_ev: !!body.isEv,
+        is_disposed: !!body.isDisposed, is_unavailable: false, unavailable_reason: null, is_ev: !!body.isEv,
         number_prefix: (body.numberPrefix as string) ?? null, number_class: (body.numberClass as string) ?? null,
         number_hiragana: (body.numberHiragana as string) ?? null, number_numeric: (body.numberNumeric as string) ?? null,
         plate_color: (body.plateColor as string) ?? "black",
@@ -231,8 +238,6 @@ export const vehiclesFixture: PreviewFixture<State> = {
       for (const [from, to] of [["modelCode", "model_code"], ["modelKey", "model_key"], ["bodyColor", "body_color"], ["nextShakenDate", "next_shaken_date"], ["numberPrefix", "number_prefix"], ["numberClass", "number_class"], ["numberHiragana", "number_hiragana"], ["numberNumeric", "number_numeric"]] as const) {
         if (from in body) target[to] = (body[from] as string) || null;
       }
-      if (typeof body.isUnavailable === "boolean") target.is_unavailable = body.isUnavailable;
-      if ("unavailableReason" in body) target.unavailable_reason = (body.unavailableReason as string) ?? null;
       if (typeof body.currentMileage === "number") target.current_mileage = body.currentMileage;
       return { ok: true };
     }

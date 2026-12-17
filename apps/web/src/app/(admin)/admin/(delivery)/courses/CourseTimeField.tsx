@@ -68,7 +68,7 @@ export function CourseTimeField({
           disabled={disabled}
           placeholder="--:--"
           aria-label={ariaLabel}
-          title="4桁入力可（930 → 09:30）。上下キーで5分ずつ変更できます"
+          title="930 → 09:30"
           onFocus={(event) => event.currentTarget.select()}
           onCompositionStart={() => { composingRef.current = true; }}
           onCompositionEnd={(event) => {

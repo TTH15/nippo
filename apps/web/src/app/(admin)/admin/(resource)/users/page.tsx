@@ -1277,7 +1277,7 @@ export default function UsersPage() {
                           value={d.role_id ?? ""}
                           disabled={roleSavingId === d.id}
                           onChange={(e) => changeRole(d, e.target.value)}
-                          className="w-full appearance-none rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-100 disabled:opacity-50"
+                          className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-100 disabled:opacity-50"
                         >
                           {!d.role_id && <option value="">権限: 未設定</option>}
                           {roleOptions.map((r) => (
@@ -1371,7 +1371,7 @@ export default function UsersPage() {
                               value={d.role_id ?? ""}
                               disabled={roleSavingId === d.id}
                               onChange={(e) => changeRole(d, e.target.value)}
-                              className="w-full max-w-[170px] appearance-none rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-100 disabled:opacity-50"
+                              className="w-full max-w-[170px] rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-100 disabled:opacity-50"
                             >
                               {!d.role_id && <option value="">未設定</option>}
                               {roleOptions.map((r) => (

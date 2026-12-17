@@ -6,6 +6,7 @@ import { getDaysInMonth, toLocalDateStr } from "@repo/core/logic/calendar";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faChevronLeft, faChevronRight, faLocationDot, faCar } from "@fortawesome/free-solid-svg-icons";
 import { MonthYearPicker } from "@/lib/components/MonthYearPicker";
+import { CourseChip } from "@/lib/components/CourseChip";
 import { VehiclePlate } from "@/lib/components/VehiclePlate";
 import { Skeleton } from "@/lib/components/Skeleton";
 import { todayJST } from "@/lib/date";
@@ -123,8 +124,8 @@ export function DriverShiftCalendar({ month, onMonthChange, data, loading, error
         {!dayShifts.length && <p className="text-sm text-slate-500">{restSummary(selection) === "希望休" ? "この日は希望休です。" : restKnown ? "この日の稼働はありません。" : "シフトの割当はありません。"}</p>}
         <div className="divide-y divide-slate-200">
           {dayShifts.map((shift, i) => <article key={i} className="space-y-3 py-4 first:pt-0 last:pb-0">
-            <div className="border-l-[3px] pl-3" style={{ borderColor: shift.course_color || "#64748b" }}>
-              <h3 className="break-words text-sm font-semibold leading-6 text-slate-900">{shift.course_full_name || shift.course_name || "コース未設定"}</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="min-w-0"><CourseChip name={shift.course_full_name || shift.course_name || "コース未設定"} color={shift.course_color} /></h3>
               <p className="text-xs text-slate-500">{shift.cycle_label || shift.slot + "便"}</p>
             </div>
             <dl className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3">

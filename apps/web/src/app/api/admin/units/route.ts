@@ -11,7 +11,7 @@ const BILLING_TYPES = ["PER_PIECE", "FIXED"] as const;
 
 // POST: unit 追加
 export async function POST(req: NextRequest) {
-  // 型の編集UIはキャリア／フォーム設計画面にもある（domainCaps 参照・2026-08-14 権限監査）
+  // 型の編集UIはキャリア設定画面にもある（domainCaps 参照・2026-08-14 権限監査）
   const user = await requireAnyPermission(req, UNITS_MANAGE_CAPS);
   if (isAuthError(user)) return user;
   const orgId = await resolveOrgId(user.driverId);
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
 
   if (error) {
     console.error(error);
-    const msg = error.code === "23505" ? "このキャリア内に同名の unit が既に存在します" : "DB error";
+    const msg = error.code === "23505" ? "同じ名前の荷物の種類があります" : "DB error";
     return NextResponse.json({ error: msg }, { status: 400 });
   }
   return NextResponse.json({ unit: { ...data, fields: [] } });

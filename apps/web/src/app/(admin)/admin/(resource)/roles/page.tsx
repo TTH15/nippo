@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import useSWR from "swr";
 import { SmoothCollapse } from "@/lib/components/SmoothCollapse";
+import { SortableList } from "@/lib/components/SortableList";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faPlus,
-  faTrash,
-  faUserShield,
   faLock,
   faChevronRight,
   faGripVertical,
@@ -18,10 +17,9 @@ import { Skeleton } from "@/lib/components/Skeleton";
 import { ConfirmDialog } from "@/lib/components/ConfirmDialog";
 import { CheckboxField } from "@/lib/components/CheckboxField";
 import { ErrorDialog } from "@/lib/components/ErrorDialog";
-import { apiFetch, getStoredDriver } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { swrFetcher } from "@/lib/swr";
 import { hasCapability } from "@/lib/capabilities";
-import { ApiPermissionCatalog } from "./ApiPermissionCatalog";
 import roleCatalog from "@/lib/roleCatalog.json";
 
 // ============================================================
@@ -92,9 +90,8 @@ export default function RolesPage() {
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [dragMember, setDragMember] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  // ロール自体の並べ替え用（メンバーのD&Dとは別系統。ヘッダのグリップから開始する）
-  const [dragRole, setDragRole] = useState<string | null>(null);
-  const [roleDropTarget, setRoleDropTarget] = useState<string | null>(null);
+  // ロール自体の並べ替え中の並び（メンバーのD&Dとは別系統）。離すまでは画面だけ動かす
+  const [roleDraft, setRoleDraft] = useState<Role[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [permissionMemberId, setPermissionMemberId] = useState<string | null>(null);
   const [grantBusy, setGrantBusy] = useState(false);
@@ -279,37 +276,230 @@ export default function RolesPage() {
       });
   };
 
-  // ロールの並べ替え（ヘッダのグリップをドラッグ）。楽観更新＋バックグラウンド保存。
-  const reorderRoles = (fromId: string, toId: string) => {
-    if (fromId === toId) return;
-    const current = [...roles];
-    const from = current.findIndex((r) => r.id === fromId);
-    const to = current.findIndex((r) => r.id === toId);
-    if (from < 0 || to < 0) return;
-    const next = [...current];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
-
+  // 並べ替えを離したときに1回だけ保存する。失敗したらサーバーの並びに戻す。
+  const saveRoleOrder = (next: Role[]) => {
     void mutate((prev) => (prev ? { ...prev, roles: next } : prev), { revalidate: false });
-
-    void apiFetch("/api/admin/roles", {
-      method: "PATCH",
-      body: JSON.stringify({ order: next.map((r) => r.id) }),
-    })
+    void apiFetch("/api/admin/roles", { method: "PATCH", body: JSON.stringify({ order: next.map((r) => r.id) }) })
       .catch((e) => {
         setError({ title: "並べ替えに失敗", message: e instanceof Error ? e.message : "不明なエラー" });
-        void mutate(); // サーバーの並びに戻す
+        void mutate();
       });
+  };
+
+  const roleCard = (r: Role, handle: ReactNode) => {
+    const isAdmin = r.isSystem && r.key === ADMIN_KEY;
+    const isDriverRole = r.isSystem && r.key === DRIVER_KEY;
+    const open = expanded.has(r.id);
+    const roleMembers = membersByRole.get(r.id) ?? [];
+    const others = members.filter((m) => m.roleId !== r.id);
+    return (
+      <div
+        className={`rounded-[inherit] ${dropTarget === r.id ? "ring-2 ring-slate-900" : ""}`}
+        onDragOver={(e) => {
+          if (!dragMember) return;
+          e.preventDefault();
+          setDropTarget(r.id);
+        }}
+        onDragLeave={() => {
+          if (dropTarget === r.id) setDropTarget(null);
+        }}
+        onDrop={() => {
+          if (dragMember) assignMember(dragMember, r.id);
+          setDragMember(null);
+          setDropTarget(null);
+        }}
+      >
+        <div className={`flex min-h-14 items-center ${handle ? "pl-1" : "pl-4"}`}>
+          {handle}
+          <button type="button" id={`role-toggle-${r.id}`} aria-expanded={open} aria-controls={`role-panel-${r.id}`} onClick={() => toggleExpand(r.id)} className="flex min-h-14 min-w-0 flex-1 items-center gap-2 rounded-r-[inherit] pl-1 pr-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400">
+            <span className="min-w-0 truncate font-semibold text-slate-900" title={r.label}>{r.label}</span>
+            {isAdmin && (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">
+                <FontAwesomeIcon icon={faLock} className="text-[10px]" />
+                全権限固定
+              </span>
+            )}
+            {isDriverRole && (
+              <span className="shrink-0 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">既定</span>
+            )}
+            <FontAwesomeIcon
+              icon={faChevronRight}
+              aria-hidden="true"
+              className={`ml-auto size-2.5 shrink-0 text-slate-300 transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+            />
+          </button>
+        </div>
+
+        {/* 展開エリア（高さアニメーションで滑らかに開閉） */}
+        <SmoothCollapse open={open} id={`role-panel-${r.id}`} labelledBy={`role-toggle-${r.id}`}>
+          <div className="border-t border-slate-100 p-4">
+            {/* 権限（Discord 風: 機能ごとに 許可なし/閲覧のみ/編集可能 を選択） */}
+            <div className="mb-2 text-sm font-semibold text-slate-700">権限</div>
+            <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+              {rows.map((row) => {
+                // 「設定（全領域）＝編集可能」に含まれる領域別は、実効状態（有効）を
+                // そのまま表示し、個別トグルは無効化する（許可なしに見える混乱を防ぐ）
+                const included = rowIncludedByOrgSettings(r, row);
+                const viewImplied = orgSettingsViewImplied(r, row);
+                const level = included ? "on" : rowLevel(r, row);
+                const options: { value: PermissionLevel; label: string }[] =
+                  row.kind === "leveled"
+                    ? [
+                        { value: "none", label: "許可なし" },
+                        { value: "view", label: "閲覧のみ" },
+                        { value: "edit", label: "編集可能" },
+                      ]
+                    : [
+                        { value: "none", label: "許可なし" },
+                        { value: "on", label: row.onLabel },
+                      ];
+                return (
+                  <div
+                    key={row.key}
+                    className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-800">{row.label}</div>
+                      <div className="mt-0.5 text-xs leading-relaxed text-slate-500">{row.description}</div>
+                      {included && (
+                        <div className="mt-1 text-[11px] font-medium text-emerald-700">
+                          「設定（全領域）＝編集可能」に含まれるため有効になっています
+                        </div>
+                      )}
+                      {viewImplied && (
+                        <div className="mt-1 text-[11px] font-medium text-emerald-700">
+                          領域別の編集権限により、設定の閲覧は自動で有効になっています
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 self-start rounded-lg bg-slate-100 p-0.5 sm:self-center">
+                      {options.map((o) => {
+                        const selected = level === o.value;
+                        const selectedColor =
+                          o.value === "none" ? "text-rose-600" : o.value === "view" ? "text-slate-900" : "text-emerald-700";
+                        return (
+                          <button
+                            key={o.value}
+                            type="button"
+                            disabled={!canWrite || isAdmin || included}
+                            onClick={() => setRowLevel(r, row, o.value)}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                              selected
+                                ? `bg-white shadow-sm ${selectedColor}`
+                                : "text-slate-400 hover:text-slate-600"
+                            } ${!canWrite || isAdmin || included ? "cursor-default" : ""}`}
+                          >
+                            {o.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* メンバー割当 */}
+            <div className="mb-2 mt-5 text-sm font-semibold text-slate-700">
+              メンバー（{roleMembers.length}）
+            </div>
+            <div className="flex min-h-[2.5rem] flex-wrap gap-2 rounded-lg bg-slate-50 p-3">
+              {roleMembers.length === 0 && (
+                <span className="px-1 py-0.5 text-xs text-slate-400">
+                  ここにメンバーをドラッグ、または下から選択
+                </span>
+              )}
+              {roleMembers.map((m) => {
+                const truckLocked = !canWrite || isDriverRole;
+                return (
+                  <span
+                    key={m.id}
+                    draggable={canWrite}
+                    onDragStart={() => setDragMember(m.id)}
+                    onDragEnd={() => {
+                      setDragMember(null);
+                      setDropTarget(null);
+                    }}
+                    className={`inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-700 ${canWrite ? "cursor-grab active:cursor-grabbing" : ""}`}
+                  >
+                    {canWrite && <FontAwesomeIcon icon={faGripVertical} className="text-[10px] text-slate-300" />}
+                    {m.name}
+                    {canWrite && <button type="button" onClick={() => setPermissionMemberId(current => current === m.id ? null : m.id)} className="rounded px-1 py-1 text-slate-600 underline" aria-expanded={permissionMemberId === m.id}>個人権限</button>}
+                    {/* 個人単位の「ドライバーとして扱う」トグル（DRIVER ロールは固定 ON） */}
+                    <button
+                      type="button"
+                      disabled={truckLocked}
+                      onClick={() => toggleMemberDriver(m)}
+                      aria-pressed={m.worksAsDriver}
+                      aria-label={`${m.name} をドライバーとして扱う`}
+                      title={
+                        isDriverRole
+                          ? "ドライバーロールのメンバーは常にドライバーとして扱われます"
+                          : m.worksAsDriver
+                            ? "ドライバーとして扱う: ON（シフト・名簿に表示）"
+                            : "ドライバーとして扱う: OFF"
+                      }
+                      className={`transition-colors ${
+                        m.worksAsDriver ? "text-amber-500 hover:text-amber-600" : "text-slate-300 hover:text-slate-400"
+                      } ${truckLocked ? "cursor-default" : ""}`}
+                    >
+                      <FontAwesomeIcon icon={faTruck} className="h-3.5 w-3.5" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+            {roleMembers.filter(member => member.id === permissionMemberId).map(member => (
+              <div key={member.id} className="mt-2 rounded-lg border border-slate-200 p-3">
+                <div className="mb-2 text-sm font-semibold">{member.name}の追加権限</div>
+                {[...r.capabilities, ...(member.additionalCapabilities ?? [])].includes("can_view_sales") && ![...r.capabilities, ...(member.additionalCapabilities ?? [])].includes("can_view_profit") && <p className="mb-2 text-xs text-slate-600">売上のみの閲覧では、支払・原価・請求は非表示です。</p>}
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {rows.flatMap(row => row.kind === "leveled" ? [{ key: row.view, label: `${row.label}の閲覧` }, { key: row.manage, label: `${row.label}の編集` }] : [{ key: row.capability, label: row.label }]).map(item => {
+                    const inherited = inheritedCapabilities(r.capabilities).has(item.key) || (r.isSystem && r.key === ADMIN_KEY);
+                    const added = (member.additionalCapabilities ?? []).includes(item.key);
+                    return <CheckboxField key={item.key} label={`${item.key === "can_view_profit" && !inherited && !added ? "利益（役割で設定）" : item.label}${inherited ? "（役割）" : added ? "（個人）" : ""}`} checked={inherited || added} disabled={inherited || grantBusy || (item.key === "can_view_profit" && !added)} onCheckedChange={checked => void setMemberCapability(member, item.key, checked)} />;
+                  })}
+                </div>
+              </div>
+            ))}
+            {canWrite && !isDriverRole && (
+              <p className="mt-1.5 text-[11px] text-slate-400">
+                <FontAwesomeIcon icon={faTruck} className="mr-1 h-2.5 w-2.5" />
+                をタップすると、そのメンバーをドライバーとして扱う（シフト・勤怠・名簿に表示）かを個別に切り替えられます
+              </p>
+            )}
+            {canWrite && others.length > 0 && (
+              <div className="mt-2">
+                <select
+                  value=""
+                  onChange={(e) => e.target.value && assignMember(e.target.value, r.id)}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs text-slate-600"
+                >
+                  <option value="">＋ 他のロールから追加…</option>
+                  {others.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {canWrite && !r.isSystem && (
+              <div className="mt-5 border-t border-slate-100 pt-2">
+                <button type="button" onClick={() => setConfirmDelete(r)} className="min-h-11 whitespace-nowrap rounded-md px-1 text-sm font-medium text-red-600 hover:text-red-700">ロールを削除</button>
+              </div>
+            )}
+          </div>
+        </SmoothCollapse>
+      </div>
+    );
   };
 
   return (
     <AdminLayout>
       <div className="mx-auto max-w-4xl px-4 py-6">
         <div className="mb-4 flex items-center justify-between">
-          <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900">
-            <FontAwesomeIcon icon={faUserShield} className="text-slate-400" />
-            ロール・権限
-          </h1>
+          <h1 className="whitespace-nowrap text-xl font-bold text-slate-900">ロール・権限</h1>
           {canWrite && !creating && (
             <button
               onClick={() => setCreating(true)}
@@ -320,13 +510,6 @@ export default function RolesPage() {
             </button>
           )}
         </div>
-
-        <p className="mb-4 text-sm text-slate-500">
-          ロールを開いて、機能ごとの許可レベルを選び、メンバーをドラッグ＆ドロップ（または選択）で割り当てます。
-          変更は自動保存されます（左のグリップ <FontAwesomeIcon icon={faGripVertical} className="text-[10px] text-slate-400" /> をドラッグするとロールを並べ替えできます）。
-          <br />
-          管理者はトップ権限のため、権限は全付与固定・削除不可・最後の1人は外せません。
-        </p>
 
         {creating && (
           <div className="mb-4 flex flex-col items-stretch gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:flex-row sm:items-center">
@@ -363,257 +546,14 @@ export default function RolesPage() {
               <Skeleton key={i} className="h-14 w-full rounded-lg" />
             ))}
           </div>
+        ) : canWrite ? (
+          <SortableList items={roleDraft ?? roles} label="ロールの順番" getLabel={(r) => r.label} className="space-y-2"
+            onReorder={setRoleDraft} onFinish={(next, changed) => { setRoleDraft(null); if (changed) saveRoleOrder(next); }}>
+            {roleCard}
+          </SortableList>
         ) : (
-          <div className="space-y-2">
-            {roles.map((r) => {
-              const isAdmin = r.isSystem && r.key === ADMIN_KEY;
-              const isDriverRole = r.isSystem && r.key === DRIVER_KEY;
-              const open = expanded.has(r.id);
-              const roleMembers = membersByRole.get(r.id) ?? [];
-              const others = members.filter((m) => m.roleId !== r.id);
-              return (
-                <div
-                  key={r.id}
-                  className={`rounded-lg border bg-white transition-colors ${
-                    dropTarget === r.id
-                      ? "border-slate-900 ring-1 ring-slate-900"
-                      : roleDropTarget === r.id
-                        ? "border-sky-400 ring-1 ring-sky-400"
-                        : "border-slate-200"
-                  } ${dragRole === r.id ? "opacity-50" : ""}`}
-                  onDragOver={(e) => {
-                    if (dragMember) {
-                      e.preventDefault();
-                      setDropTarget(r.id);
-                    } else if (dragRole && dragRole !== r.id) {
-                      e.preventDefault();
-                      setRoleDropTarget(r.id);
-                    }
-                  }}
-                  onDragLeave={() => {
-                    if (dropTarget === r.id) setDropTarget(null);
-                    if (roleDropTarget === r.id) setRoleDropTarget(null);
-                  }}
-                  onDrop={() => {
-                    if (dragMember) assignMember(dragMember, r.id);
-                    else if (dragRole) reorderRoles(dragRole, r.id);
-                    setDragMember(null);
-                    setDropTarget(null);
-                    setDragRole(null);
-                    setRoleDropTarget(null);
-                  }}
-                >
-                  {/* ヘッダ（min-h: 削除ボタンの有無でカードの高さが変わらないよう固定） */}
-                  <div className="flex min-h-[56px] items-center gap-2 px-3 py-2">
-                    {canWrite && (
-                      <span
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.effectAllowed = "move";
-                          setDragRole(r.id);
-                        }}
-                        onDragEnd={() => {
-                          setDragRole(null);
-                          setRoleDropTarget(null);
-                        }}
-                        title="ドラッグして並べ替え"
-                        className="shrink-0 cursor-grab px-1 py-2 text-slate-300 hover:text-slate-500 active:cursor-grabbing"
-                      >
-                        <FontAwesomeIcon icon={faGripVertical} />
-                      </span>
-                    )}
-                    <button type="button" id={`role-toggle-${r.id}`} aria-expanded={open} aria-controls={`role-panel-${r.id}`} onClick={() => toggleExpand(r.id)} className="flex flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
-                      <FontAwesomeIcon
-                        icon={faChevronRight}
-                        className={`text-slate-400 transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
-                      />
-                      <span className="font-semibold text-slate-900">{r.label}</span>
-                      {isAdmin && (
-                        <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">
-                          <FontAwesomeIcon icon={faLock} className="text-[10px]" />
-                          全権限固定
-                        </span>
-                      )}
-                      {r.isSystem && !isAdmin && (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">既定</span>
-                      )}
-                    </button>
-                    {/* 削除ボタンの枠は常に確保し、高さと右端の位置を全カードで揃える */}
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center">
-                      {canWrite && !r.isSystem && (
-                        <button
-                          onClick={() => setConfirmDelete(r)}
-                          className="rounded p-2 text-red-600 hover:bg-red-50"
-                          aria-label="削除"
-                        >
-                          <FontAwesomeIcon icon={faTrash} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* 展開エリア（高さアニメーションで滑らかに開閉） */}
-                  <SmoothCollapse open={open} id={`role-panel-${r.id}`} labelledBy={`role-toggle-${r.id}`}>
-                    <div className="border-t border-slate-100 p-4">
-                      {/* 権限（Discord 風: 機能ごとに 許可なし/閲覧のみ/編集可能 を選択） */}
-                      <div className="mb-2 text-sm font-semibold text-slate-700">権限</div>
-                      <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
-                        {rows.map((row) => {
-                          // 「設定（全領域）＝編集可能」に含まれる領域別は、実効状態（有効）を
-                          // そのまま表示し、個別トグルは無効化する（許可なしに見える混乱を防ぐ）
-                          const included = rowIncludedByOrgSettings(r, row);
-                          const viewImplied = orgSettingsViewImplied(r, row);
-                          const level = included ? "on" : rowLevel(r, row);
-                          const options: { value: PermissionLevel; label: string }[] =
-                            row.kind === "leveled"
-                              ? [
-                                  { value: "none", label: "許可なし" },
-                                  { value: "view", label: "閲覧のみ" },
-                                  { value: "edit", label: "編集可能" },
-                                ]
-                              : [
-                                  { value: "none", label: "許可なし" },
-                                  { value: "on", label: row.onLabel },
-                                ];
-                          return (
-                            <div
-                              key={row.key}
-                              className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold text-slate-800">{row.label}</div>
-                                <div className="mt-0.5 text-xs leading-relaxed text-slate-500">{row.description}</div>
-                                {included && (
-                                  <div className="mt-1 text-[11px] font-medium text-emerald-700">
-                                    「設定（全領域）＝編集可能」に含まれるため有効になっています
-                                  </div>
-                                )}
-                                {viewImplied && (
-                                  <div className="mt-1 text-[11px] font-medium text-emerald-700">
-                                    領域別の編集権限により、設定の閲覧は自動で有効になっています
-                                  </div>
-                                )}
-                              </div>
-                              <div className="flex shrink-0 self-start rounded-lg bg-slate-100 p-0.5 sm:self-center">
-                                {options.map((o) => {
-                                  const selected = level === o.value;
-                                  const selectedColor =
-                                    o.value === "none" ? "text-rose-600" : o.value === "view" ? "text-slate-900" : "text-emerald-700";
-                                  return (
-                                    <button
-                                      key={o.value}
-                                      type="button"
-                                      disabled={!canWrite || isAdmin || included}
-                                      onClick={() => setRowLevel(r, row, o.value)}
-                                      className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                                        selected
-                                          ? `bg-white shadow-sm ${selectedColor}`
-                                          : "text-slate-400 hover:text-slate-600"
-                                      } ${!canWrite || isAdmin || included ? "cursor-default" : ""}`}
-                                    >
-                                      {o.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      {/* メンバー割当 */}
-                      <div className="mb-2 mt-5 text-sm font-semibold text-slate-700">
-                        メンバー（{roleMembers.length}）
-                      </div>
-                      <div className="flex min-h-[2.5rem] flex-wrap gap-2 rounded-lg bg-slate-50 p-3">
-                        {roleMembers.length === 0 && (
-                          <span className="px-1 py-0.5 text-xs text-slate-400">
-                            ここにメンバーをドラッグ、または下から選択
-                          </span>
-                        )}
-                        {roleMembers.map((m) => {
-                          const truckLocked = !canWrite || isDriverRole;
-                          return (
-                            <span
-                              key={m.id}
-                              draggable={canWrite}
-                              onDragStart={() => setDragMember(m.id)}
-                              onDragEnd={() => {
-                                setDragMember(null);
-                                setDropTarget(null);
-                              }}
-                              className={`inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-700 ${canWrite ? "cursor-grab active:cursor-grabbing" : ""}`}
-                            >
-                              {canWrite && <FontAwesomeIcon icon={faGripVertical} className="text-[10px] text-slate-300" />}
-                              {m.name}
-                              {canWrite && <button type="button" onClick={() => setPermissionMemberId(current => current === m.id ? null : m.id)} className="rounded px-1 py-1 text-slate-600 underline" aria-expanded={permissionMemberId === m.id}>個人権限</button>}
-                              {/* 個人単位の「ドライバーとして扱う」トグル（DRIVER ロールは固定 ON） */}
-                              <button
-                                type="button"
-                                disabled={truckLocked}
-                                onClick={() => toggleMemberDriver(m)}
-                                aria-pressed={m.worksAsDriver}
-                                aria-label={`${m.name} をドライバーとして扱う`}
-                                title={
-                                  isDriverRole
-                                    ? "ドライバーロールのメンバーは常にドライバーとして扱われます"
-                                    : m.worksAsDriver
-                                      ? "ドライバーとして扱う: ON（シフト・名簿に表示）"
-                                      : "ドライバーとして扱う: OFF"
-                                }
-                                className={`transition-colors ${
-                                  m.worksAsDriver ? "text-amber-500 hover:text-amber-600" : "text-slate-300 hover:text-slate-400"
-                                } ${truckLocked ? "cursor-default" : ""}`}
-                              >
-                                <FontAwesomeIcon icon={faTruck} className="h-3.5 w-3.5" />
-                              </button>
-                            </span>
-                          );
-                        })}
-                      </div>
-                      {roleMembers.filter(member => member.id === permissionMemberId).map(member => (
-                        <div key={member.id} className="mt-2 rounded-lg border border-slate-200 p-3">
-                          <div className="mb-2 text-sm font-semibold">{member.name}の追加権限</div>
-                          {[...r.capabilities, ...(member.additionalCapabilities ?? [])].includes("can_view_sales") && ![...r.capabilities, ...(member.additionalCapabilities ?? [])].includes("can_view_profit") && <p className="mb-2 text-xs text-slate-600">売上のみの閲覧では、支払・原価・請求は非表示です。</p>}
-                          <div className="grid gap-1 sm:grid-cols-2">
-                            {rows.flatMap(row => row.kind === "leveled" ? [{ key: row.view, label: `${row.label}の閲覧` }, { key: row.manage, label: `${row.label}の編集` }] : [{ key: row.capability, label: row.label }]).map(item => {
-                              const inherited = inheritedCapabilities(r.capabilities).has(item.key) || (r.isSystem && r.key === ADMIN_KEY);
-                              const added = (member.additionalCapabilities ?? []).includes(item.key);
-                              return <CheckboxField key={item.key} label={`${item.key === "can_view_profit" && !inherited && !added ? "利益（役割で設定）" : item.label}${inherited ? "（役割）" : added ? "（個人）" : ""}`} checked={inherited || added} disabled={inherited || grantBusy || (item.key === "can_view_profit" && !added)} onCheckedChange={checked => void setMemberCapability(member, item.key, checked)} />;
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                      {canWrite && !isDriverRole && (
-                        <p className="mt-1.5 text-[11px] text-slate-400">
-                          <FontAwesomeIcon icon={faTruck} className="mr-1 h-2.5 w-2.5" />
-                          をタップすると、そのメンバーをドライバーとして扱う（シフト・勤怠・名簿に表示）かを個別に切り替えられます
-                        </p>
-                      )}
-                      {canWrite && others.length > 0 && (
-                        <div className="mt-2">
-                          <select
-                            value=""
-                            onChange={(e) => e.target.value && assignMember(e.target.value, r.id)}
-                            className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs text-slate-600"
-                          >
-                            <option value="">＋ 他のロールから追加…</option>
-                            {others.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                    </div>
-                  </SmoothCollapse>
-                </div>
-              );
-            })}
-          </div>
+          <ul className="space-y-2">{roles.map((r) => <li key={r.id} className="rounded-xl border border-slate-200 bg-white">{roleCard(r, null)}</li>)}</ul>
         )}
-        <ApiPermissionCatalog roles={roles} />
       </div>
 
       <ConfirmDialog

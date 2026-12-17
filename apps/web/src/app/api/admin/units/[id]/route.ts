@@ -43,7 +43,7 @@ export async function PATCH(
 
   if (error) {
     console.error(error);
-    const msg = error.code === "23505" ? "このキャリア内に同名の unit が既に存在します" : "DB error";
+    const msg = error.code === "23505" ? "同じ名前の荷物の種類があります" : "DB error";
     return NextResponse.json({ error: msg }, { status: 400 });
   }
   return NextResponse.json({ unit: data });
@@ -77,7 +77,7 @@ export async function DELETE(
     return NextResponse.json(
       {
         error:
-          "この unit は利用中のため削除できません（単価設定または報告データが紐づいています）。無効化してください。",
+          "単価または日報で使っている荷物の種類は削除できません",
       },
       { status: 409 },
     );
