@@ -47,3 +47,14 @@ it("通常の照合結果はラベルを増やさず、左右のコース色と�
   expect(screen.getByText("解除済み").style.backgroundColor).toBe("#a855f726");
   expect(container.querySelectorAll('button[aria-label="解除済み C2を編集"]')).toHaveLength(0);
 });
+
+it("返却場所と写真は記録がある日だけ出し、押した方から開く", () => {
+  const open = vi.fn();
+  const summary = { date: "2026-10-16", driverId: "driver", places: [{ id: "p", name: "豊中センター A-1", at: "2026-10-16T10:00:00Z", note: null, lat: null, lng: null }], photoCount: 9 };
+  const props = { driver, reps: [first], status: "pending" as const, canWrite: false, onEdit: vi.fn(), onApprove: vi.fn(), onReject: vi.fn() };
+  const { rerender } = render(<PendingDriverCard {...props} attachments={summary} onOpenAttachments={open} />);
+  fireEvent.click(screen.getByRole("button", { name: "返却場所 豊中センター A-1" })); fireEvent.click(screen.getByRole("button", { name: "写真 9枚を見る" }));
+  expect(open.mock.calls).toEqual([["place"], ["photo"]]);
+  rerender(<PendingDriverCard {...props} attachments={{ ...summary, places: [], photoCount: 0 }} onOpenAttachments={open} />);
+  expect(screen.queryByRole("button")).toBeNull();
+});

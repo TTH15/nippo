@@ -22,6 +22,14 @@ import { PendingDriverCard, AllReportCard, DailyReportTable, DailyDriverRow } fr
 import { groupDailyEntries, dailyReportStatus, missingReportAssignments } from "@/lib/dailyReportGrouping";
 import type { ShiftReportAssignment } from "@/lib/shiftReportComparison";
 import type { EditEntryValue } from "./EditReportModal";
+import { dailyAttachmentKey, type DailyAttachmentSummary } from "@/lib/dailyAttachments";
+import { format, parseISO } from "date-fns";
+import { ja } from "date-fns/locale";
+
+const DailyAttachmentModal = dynamic(() => import("./DailyAttachments").then(module => module.DailyAttachmentModal), {
+  ssr: false,
+  loading: () => null,
+});
 
 const EditReportModal = dynamic(() => import("./EditReportModal"), {
   ssr: false,
@@ -145,6 +153,7 @@ export default function AdminDailyPage() {
   const [allDateRange, setAllDateRange] = useState<DateRangeValue | undefined>(undefined);
   const [daySummaries, setDaySummaries] = useState<DaySummary[]>([]);
   const [summaryDrivers, setSummaryDrivers] = useState<SummaryDriver[]>([]);
+  const [attachmentTarget, setAttachmentTarget] = useState<{ driverId: string; driverName: string; date: string; first: "place" | "photo" } | null>(null);
   const [proxyTarget, setProxyTarget] = useState<{ driverId: string; driverName: string; date: string } | null>(null);
 
   const canWrite = hasCapability("can_edit_reports");
@@ -212,6 +221,19 @@ export default function AdminDailyPage() {
       );
     }
   }, [allApi.error]);
+
+  // 返却場所と写真の枚数。読めなくても日報の確認と承認は続けられるよう、日報とは別に取る
+  const attachmentDates = [...new Set((tab === "pending" ? (pendingApi.data?.days ?? []) : (allApi.data?.groups ?? [])).map(day => day.date))]
+    .filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= businessToday).sort().reverse().slice(0, 200);
+  const attachmentsApi = useApi<{ items: DailyAttachmentSummary[] }>(
+    reportTab === "daily" && attachmentDates.length ? `/api/admin/daily/attachments?dates=${attachmentDates.join(",")}` : null,
+    { keepPreviousData: true },
+  );
+  const attachmentsByKey = new Map((attachmentsApi.data?.items ?? []).map(item => [dailyAttachmentKey(item.date, item.driverId), item]));
+  const attachmentProps = (driver: { id: string; name: string; display_name?: string | null }, date: string) => ({
+    attachments: attachmentsByKey.get(dailyAttachmentKey(date, driver.id)),
+    onOpenAttachments: (first: "place" | "photo") => setAttachmentTarget({ driverId: driver.id, driverName: getDisplayName(driver), date, first }),
+  });
 
   // 初回（キャッシュ未取得）のみスケルトン。再訪・キャッシュ済みタブ切替では点滅しない。
   const loading = tab === "pending" ? pendingApi.isInitialLoading : allApi.isInitialLoading;
@@ -524,6 +546,12 @@ export default function AdminDailyPage() {
                 日報の取得に失敗しました: {fetchError}
               </div>
             )}
+            {attachmentsApi.error && !fetchError && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800" role="alert">
+                返却場所と写真を読み込めませんでした
+                <button type="button" className="min-h-11 font-medium underline underline-offset-2" onClick={() => void attachmentsApi.refresh()}>再読み込み</button>
+              </div>
+            )}
             {approveWarnings.length > 0 && (
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-800 mb-4 flex items-start justify-between gap-3">
                 <div className="space-y-1">
@@ -622,6 +650,7 @@ export default function AdminDailyPage() {
                               <PendingDriverCard
                                 key={`card-${driver.id}-${summary.date}`}
                                 driver={driver}
+                                {...attachmentProps(driver, summary.date)}
                                 reps={reps}
                                 assignments={assignments}
                                 status={status}
@@ -641,7 +670,7 @@ export default function AdminDailyPage() {
                         <DailyReportTable>
                           {rows.map(({ driver, reps, status, needsProxy, assignments }) => {
                             const driverEntry: Entry = { driver, report: { report_date: summary.date } as ReportData };
-                            return <DailyDriverRow key={`${driver.id}-${summary.date}`} driver={driver} reps={reps}
+                            return <DailyDriverRow key={`${driver.id}-${summary.date}`} driver={driver} reps={reps} {...attachmentProps(driver, summary.date)}
                               status={status} needsProxy={needsProxy} assignments={assignments} canWrite={canWrite}
                               onApprove={() => handleApprove(driverEntry, summary.date)}
                               onReject={() => handleReject(driverEntry, summary.date)}
@@ -746,14 +775,14 @@ export default function AdminDailyPage() {
                     </h2>
                     <div className="lg:hidden space-y-2">
                       {groupDailyEntries(group.entries).map(({ driver, reports }) => <AllReportCard
-                        key={`card-${driver.id}-${group.date}`} driver={driver} reps={reports} assignments={group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined} canWrite={canWrite}
+                        key={`card-${driver.id}-${group.date}`} driver={driver} reps={reports} {...attachmentProps(driver, group.date)} assignments={group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined} canWrite={canWrite}
                         onApprove={() => handleApprove({ driver, report: reports[0] }, group.date)}
                         onReject={() => handleReject({ driver, report: reports[0] }, group.date)}
                         onEdit={report => openEdit({ driver, report: { ...report, report_date: group.date } as ReportData })} />)}
                     </div>
                     <DailyReportTable>
                       {groupDailyEntries(group.entries).map(({ driver, reports }) => <DailyDriverRow
-                        key={`${driver.id}-${group.date}`} driver={driver} reps={reports} assignments={group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined} status={dailyReportStatus(reports)} canWrite={canWrite} history
+                        key={`${driver.id}-${group.date}`} driver={driver} reps={reports} {...attachmentProps(driver, group.date)} assignments={group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined} status={dailyReportStatus(reports)} canWrite={canWrite} history
                         onApprove={() => handleApprove({ driver, report: reports[0] }, group.date)}
                         onReject={() => handleReject({ driver, report: reports[0] }, group.date)}
                         onEdit={report => openEdit({ driver, report: { ...report, report_date: group.date } as ReportData })} />)}
@@ -784,6 +813,9 @@ export default function AdminDailyPage() {
           onSave={saveEdit}
         />
       )}
+
+      {attachmentTarget && <DailyAttachmentModal key={`${attachmentTarget.driverId}:${attachmentTarget.date}`} {...attachmentTarget}
+        dateLabel={format(parseISO(attachmentTarget.date), "yyyy/MM/dd（E）", { locale: ja })} onClose={() => setAttachmentTarget(null)} />}
 
       {/* 代理入力モーダル（遅延読み込み） */}
       {proxyTarget && (

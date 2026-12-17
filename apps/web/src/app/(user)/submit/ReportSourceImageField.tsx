@@ -14,9 +14,8 @@ import {
   type SourceImageDuplicate,
 } from "@repo/core/logic/reportImageTemplate";
 import {
-  prefetchReportImageReader,
   readReportImage,
-  releaseReaders,
+  retainReportImageReader,
   type ReportImageOutcome,
 } from "@/lib/ocr/reportImageReader";
 import { reportFormKey } from "@repo/core/logic/dailyReport";
@@ -47,7 +46,7 @@ const EMPTY_TRUST: ReadTrust = {
 };
 const MAX_BYTES = 20 * 1024 * 1024;
 
-type ListResponse = { images: { status: string }[]; unavailable?: boolean };
+type ListResponse = { images: { status: string; course_id?: string | null }[]; unavailable?: boolean };
 type TemplatesResponse = { templates: ImageTemplate[]; autoFillCourseIds?: string[]; unavailable?: boolean };
 type UploadResponse = {
   id: string;
@@ -84,15 +83,32 @@ type Review = {
   warnings: string[];
 };
 
+/** このコースの入力欄へ入る様式か。決めが読めない様式は外さない */
+const fillsShifts = (template: ImageTemplate, shifts: readonly ShiftForm[]) => {
+  const fields = template.definition?.fields;
+  if (!fields?.length) return true;
+  return fields.some(field => (field.role ?? "entry") === "entry" &&
+    shifts.some(shift => shift.units.some(unit => unit.id === field.unitId && unit.fields.some(item => item.fieldKey === field.fieldKey))));
+};
+
+/** 1コース分の配完表。どのコースの画像かを欄で決めるので、別のコースへは反映しない */
 export default function ReportSourceImageField({
   reportDate,
   courseId,
+  title = "配完表",
+  includeUnassigned = false,
+  framed = true,
   shifts = [],
   values = {},
   onApply,
 }: {
   reportDate: string;
   courseId?: string | null;
+  title?: string;
+  /** コースの記録がない画像も枚数に含める（1コースだけの日） */
+  includeUnassigned?: boolean;
+  /** コースのカードの中に置くときは枠を重ねない */
+  framed?: boolean;
   shifts?: readonly ShiftForm[];
   values?: ValueMap;
   onApply?: (entries: ReportImageEntry[]) => void;
@@ -122,19 +138,16 @@ export default function ReportSourceImageField({
     const choices = targetsRef.current.filter(target => target.fields.some(field => field.unitId === row.unitId && field.fieldKey === row.fieldKey));
     return { ...row,targetFormKey: choices.length === 1 ? choices[0].key : undefined,included: choices.length > 0 && row.value != null };
   };
-  const images = data?.images ?? [];
+  const images = (data?.images ?? []).filter(image => image.course_id ? image.course_id === courseId : includeUnassigned || !courseId);
   const confirmedCount = images.filter(image => image.status === "confirmed").length;
   const templates = useMemo(() => templateData?.templates ?? [], [templateData]);
-  const canRead = templates.length > 0;
+  const canRead = templates.some(template => fillsShifts(template, shifts));
   // 件数が報酬に効かないコースは、確認を省く設定にできる（migration 182）
   const courseAllowsSkip = !!courseId && (templateData?.autoFillCourseIds ?? []).includes(courseId);
 
   // 言語データは数MBある。様式がある日は先に温めておき、画像を選んだ直後に待たせない
   useEffect(() => {
-    if (canRead) prefetchReportImageReader();
-    return () => {
-      void releaseReaders();
-    };
+    return canRead ? retainReportImageReader() : undefined;
   }, [canRead]);
 
   useEffect(
@@ -184,28 +197,35 @@ export default function ReportSourceImageField({
     setBusy(canRead ? "画像を読んでいます" : "送信中…");
     setFilled([]);
     try {
-      // 様式は読む瞬間に取り直す。開きっぱなしの画面が、差し替え前の古い様式で読まないようにする
-      const fresh = await apiFetch<TemplatesResponse>("/api/me/report-image-templates").catch(() => null);
-      const latestTemplates = fresh?.templates ?? templates;
+      const read = async () => {
+        // 様式は読む瞬間に取り直す。開きっぱなしの画面が、差し替え前の古い様式で読まないようにする
+        const fresh = await apiFetch<TemplatesResponse>("/api/me/report-image-templates").catch(() => null);
+        const latest = fresh?.templates ?? templates;
+        const own = latest.filter(template => fillsShifts(template, shifts));
+        if (!own.length) return null;
+        // このコースの様式を先に試す。ほかの様式も渡すのは、別のコースの画像を取り違えて読まないため
+        const outcome = await readReportImage(file, [...own, ...latest.filter(template => !own.includes(template))], { reportDate, onStep: (step) => setBusy(step) });
+        return { outcome, own: !outcome.template || own.some(template => template.key === outcome.template?.key) };
+      };
       // 原本の送信と読み取りは同時に走らせる。送信の待ち時間ぶん読み取りが遅れないようにする
-      const [uploadResult, readResult] = await Promise.allSettled([
-        uploadOriginal(file),
-        latestTemplates.length > 0
-          ? readReportImage(file, latestTemplates, { reportDate, onStep: (step) => setBusy(step) })
-          : Promise.resolve(null),
-      ]);
+      const [uploadResult, readResult] = await Promise.allSettled([uploadOriginal(file), read()]);
+      // 枚数の更新は待たない。読み取り結果を先に出す
+      void refresh();
       if (contextRef.current !== requestContext) return;
-      await refresh();
       if (uploadResult.status === "rejected") {
         throw uploadResult.reason instanceof Error ? uploadResult.reason : new Error("画像を送れませんでした");
       }
       const uploaded = uploadResult.value;
-      if (latestTemplates.length === 0) return;
       if (readResult.status === "rejected") {
         setError("この画像からは件数を読み取れません。件数は手入力してください");
         return;
       }
-      const outcome = readResult.value;
+      if (!readResult.value) return;
+      if (!readResult.value.own) {
+        setError("別のコースの配完表のようです。画像を確認してください");
+        return;
+      }
+      const outcome = readResult.value.outcome;
       if (!outcome || !outcome.template || !outcome.result) {
         setError("この画像からは件数を読み取れません。件数は手入力してください");
         return;
@@ -255,7 +275,7 @@ export default function ReportSourceImageField({
             .filter((field) => (field.role ?? "entry") === "entry" && field.value != null)
             .map((field) => `${field.label} ${field.value}`),
         );
-        await refresh();
+        void refresh();
         return;
       }
 
@@ -341,7 +361,7 @@ export default function ReportSourceImageField({
       setFilled([...new Set(chosen.map(row => targetsRef.current.find(target => target.key === row.targetFormKey)?.label).filter((label): label is string => !!label))]);
       if (review.imageUrl) URL.revokeObjectURL(review.imageUrl);
       setReview(null);
-      await refresh();
+      void refresh();
     } catch {
       setError("確認した値を保存できませんでした");
     } finally {
@@ -360,8 +380,8 @@ export default function ReportSourceImageField({
 
   return (
     <section
-      className={`rounded-lg border bg-white p-4 transition-colors ${dragging ? "border-amber-500 bg-amber-50" : "border-slate-200"}`}
-      aria-label="配完表"
+      className={`rounded-lg transition-colors ${framed ? `border p-4 ${dragging ? "border-amber-500 bg-amber-50" : "border-slate-200 bg-white"}` : dragging ? "bg-amber-50" : ""}`}
+      aria-label={title}
       onDragEnter={(event) => {
         if (event.dataTransfer.types.includes("Files")) {
           event.preventDefault();
@@ -383,7 +403,7 @@ export default function ReportSourceImageField({
     >
       <div className="mb-2 flex items-center gap-2">
         <FontAwesomeIcon icon={faImage} className="h-3.5 w-3.5 text-slate-400" />
-        <h3 className="text-sm font-medium text-slate-800">配完表</h3>
+        <h3 className="text-sm font-medium text-slate-800">{title}</h3>
         {images.length > 0 && (
           <span className="ml-auto text-xs text-slate-600">
             添付{images.length}枚{confirmedCount > 0 && ` · 確認済み${confirmedCount}枚`}
@@ -408,7 +428,7 @@ export default function ReportSourceImageField({
         disabled={busy != null || saving || review != null}
         onClick={() => inputRef.current?.click()}
       >
-        {busy ?? (canRead ? "スクリーンショットから件数を読み取る" : "配完表の画像を添付する")}
+        {busy ?? (canRead ? "写真から件数を読み取る" : "写真を添付")}
       </Button>
 
       {filled.length > 0 && (

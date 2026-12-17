@@ -17,6 +17,8 @@ import { getDisplayName } from "@/lib/displayName";
 import { carrierBadgeLabel, carrierBadgeTone } from "@/lib/carrierBadge";
 import { ReportContentView } from "@/lib/components/ReportContentView";
 import type { ReportContentUnit } from "@/lib/reportContent";
+import type { DailyAttachmentSummary } from "@/lib/dailyAttachments";
+import { DailyAttachmentLinks } from "./DailyAttachments";
 
 type DriverLike = { id: string; name: string; display_name?: string | null };
 
@@ -176,6 +178,7 @@ type DailyStatus = "off" | "unsubmitted" | "approved" | "pending" | "rejected" |
 type DailyGroupProps = {
   driver: DriverLike; reps: ReportLike[]; assignments?: ShiftReportAssignment[]; status: DailyStatus; needsProxy?: boolean; canWrite: boolean;
   onApprove: () => void; onReject: () => void; onEdit: (report: ReportLike) => void; onProxyEntry?: () => void; history?: boolean;
+  attachments?: DailyAttachmentSummary; onOpenAttachments?: (first: "place" | "photo") => void;
 };
 
 function DailyDecision({ status, needsProxy, canWrite, onApprove, onReject, assignments, reps }: Pick<DailyGroupProps, "status" | "needsProxy" | "canWrite" | "onApprove" | "onReject" | "assignments" | "reps">) {
@@ -204,6 +207,7 @@ export function PendingDriverCard(props: DailyGroupProps) {
       <ReportSubmissionTimes reports={reps} />
     </div>
     {reps.length > 0 && <div className="mb-3"><DailyVehicleReadings reports={reps} /></div>}
+    <DailyAttachmentLinks summary={props.attachments} onOpen={props.onOpenAttachments} />
     {status === "unsubmitted" && !assignments && <span className="text-xs font-semibold text-red-600">日報が未提出です</span>}
     {status === "off" && reps.length === 0 && <span className="text-xs text-slate-500">休み</span>}
     <DailyReportContents assignments={assignments} reports={reps} muted={muted} canWrite={canWrite && (history === true || status === "pending" || status === "approved")} onEdit={onEdit} history={history} />
@@ -237,7 +241,7 @@ export function DailyDriverRow(props: DailyGroupProps) {
   return <>{displayRows.map((row,index) => <tr key={index} className={`${index === displayRows.length - 1 && !hasHistory ? "border-b border-slate-200" : "border-b border-slate-100"} ${muted ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50"}`}>
     {index === 0 && <>
       <td rowSpan={span} className="px-3 py-3 align-middle font-medium">{getDisplayName(driver)}</td>
-      <td rowSpan={span} className="px-3 py-3 align-middle"><DailyVehicleReadings reports={reps} /></td>
+      <td rowSpan={span} className="px-3 py-3 align-middle"><DailyVehicleReadings reports={reps} /><DailyAttachmentLinks summary={props.attachments} onOpen={props.onOpenAttachments} /></td>
     </>}
     <td className="px-3 py-3 align-middle">{row ? <ComparisonAssignment row={row} /> : <span className="text-xs text-slate-500">{status === "off" && !reps.length ? "休み" : "—"}</span>}</td>
     <td className="px-3 py-3 align-middle">{row ? <ComparisonSubmission row={row} canWrite={editable} onEdit={onEdit} /> : <>

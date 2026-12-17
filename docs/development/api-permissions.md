@@ -1,6 +1,6 @@
 # API・権限一覧
 
-この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 357 操作（246 ルート）。
+この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 358 操作（247 ルート）。
 
 - 「入口の権限・条件」はルート先頭のガードを示す。会社・所有者・対象状態・追加権限などの処理内条件も適用されるため、この列だけで実行可否は確定しない。
 - `requireAuth(req, "DRIVER")` はDRIVERロール限定ではない。認証済み本人の操作を表し、所属状態も検証する。
@@ -44,7 +44,7 @@
 
 「ドライバーとして扱う」が有効なメンバーには、ロールを問わず本人の日報提出、希望休管理、シフト・報酬閲覧、プロフィール管理の本人権限が付く。本人権限は全社の `can_*` と別に判定される。
 
-## 管理（246件）
+## 管理（247件）
 
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
@@ -87,6 +87,7 @@
 | GET | `/api/admin/daily` | 日報の取得 | can_view_reports |
 | GET | `/api/admin/daily/all` | 日報・全件の取得 | can_view_reports |
 | POST | `/api/admin/daily/approve` | 日報を承認 | can_edit_reports |
+| GET | `/api/admin/daily/attachments` | 日報・attachmentsの取得 | can_view_reports |
 | GET | `/api/admin/daily/course-requests` | 日報・course requestsの取得 | can_view_reports |
 | GET | `/api/admin/daily/day-summary` | 日報・日別集計の取得 | can_view_reports |
 | GET | `/api/admin/daily/day-summary-range` | 日報・期間集計の取得 | can_view_reports |

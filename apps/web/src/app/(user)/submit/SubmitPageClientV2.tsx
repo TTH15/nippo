@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCalendarDays,
@@ -612,12 +612,29 @@ export default function SubmitPageClientV2() {
         <p className="text-sm text-slate-500 py-6 text-center">この日のシフトがありません。</p>
       ) : (
         <div className="space-y-4">
-          {shifts.map((s) => {
+          {shifts.map((s, index) => {
             const formKey = reportFormKey(s.courseId, s.cycleNo);
+            const courseShifts = shifts.filter(item => item.courseId === s.courseId);
+            // 配完表はコースごとに1欄。便が分かれるコースは、便のカードの前にまとめて置く
+            const photoField = shifts.findIndex(item => item.courseId === s.courseId) === index && (
+              <ReportSourceImageField
+                key={`photo:${s.courseId}`}
+                reportDate={reportFormDateStr}
+                courseId={s.courseId}
+                title={courseShifts.length > 1 ? `${s.courseName}の配完表` : "配完表"}
+                framed={courseShifts.length > 1}
+                includeUnassigned={courseShifts.length === shifts.length}
+                shifts={courseShifts}
+                values={values}
+                onApply={(entries) => setValues((prev) => applyImageEntries(prev, courseShifts, entries).values)}
+              />
+            );
             const isRequested = requestedKeys.includes(formKey);
             const courseLabel = [s.courseName, s.cycleLabel || (s.cycleNo ? `C${s.cycleNo}` : "")].filter(Boolean).join(" ");
             return (
-            <div key={formKey} className={`rounded-lg border ${reportCycleTone(s.cycleNo ?? 0).border} ${reportCycleTone(s.cycleNo ?? 0).surface}`}>
+            <Fragment key={formKey}>
+            {courseShifts.length > 1 && photoField}
+            <div className={`rounded-lg border ${reportCycleTone(s.cycleNo ?? 0).border} ${reportCycleTone(s.cycleNo ?? 0).surface}`}>
               <div className={`relative flex flex-wrap items-center gap-2 px-4 py-2.5 border-b ${isRequested ? "min-h-11 pr-14" : ""} ${reportCycleTone(s.cycleNo ?? 0).border}`}>
                 <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: s.color ?? "#94a3b8" }} />
                 <span className={(s.cycleNo ?? 0) > 0 ? "text-xs text-slate-600" : "font-medium text-slate-800"}>{s.courseName}</span>
@@ -644,12 +661,14 @@ export default function SubmitPageClientV2() {
                 </button>}
               </div>
               <div className="px-4 py-3 space-y-4">
+                {courseShifts.length === 1 && photoField}
                 {s.units.length === 0 && <p className="text-xs text-slate-400">報告項目が設定されていません。</p>}
                 {s.units.map((u) => (
                   <UnitFields hideSingleGroup={(s.cycleNo ?? 0) > 0 && new Set(s.units.flatMap(unit => unit.fields.map(field => field.groupLabel?.trim()).filter(Boolean))).size === 1} key={u.id} unit={u} formKey={formKey} values={values} setVal={setVal} />
                 ))}
               </div>
             </div>
+            </Fragment>
             );
           })}
         </div>
@@ -677,18 +696,6 @@ export default function SubmitPageClientV2() {
       })()}
 
       {(formData?.rejectedRequests?.length ?? 0) > 0 && <p className="text-sm text-amber-800">追加申請が却下されました。必要なコースを選び直して送信してください。</p>}
-
-      {/* 配完表などの原本画像。読み取れた件数は本人の確認後にフォームへ入る（RIMG-2 / RIMG-3） */}
-      {shifts.length > 0 && (
-        <ReportSourceImageField
-          reportDate={reportFormDateStr}
-          courseId={new Set(shifts.map(s => s.courseId)).size === 1 ? shifts[0]?.courseId : null}
-          shifts={shifts} values={values}
-          onApply={(entries) => {
-            setValues((prev) => applyImageEntries(prev, shifts, entries).values);
-          }}
-        />
-      )}
 
       {shifts.some(s => s.existing?.requiresReview) && <p role="alert" className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">提出済みの内容に便の設定と異なる項目があります。運営に確認してください。</p>}
       {message && (

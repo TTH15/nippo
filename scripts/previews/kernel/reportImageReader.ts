@@ -3,6 +3,7 @@ import * as actual from "../../../apps/web/src/lib/ocr/reportImageReader";
 export * from "../../../apps/web/src/lib/ocr/reportImageReader";
 const isFixture = () => location.pathname === "/preview/admin/submit" && ["cycles","image-multi","image-reupload"].includes(new URLSearchParams(location.search).get("scenario") ?? "");
 export function prefetchReportImageReader() { if (!isFixture()) actual.prefetchReportImageReader(); }
+export function retainReportImageReader() { return isFixture() ? () => {} : actual.retainReportImageReader(); }
 export const releaseReaders = actual.releaseReaders;
 export const readReportImage: typeof actual.readReportImage = async (file,templates,options) => {
   if(!isFixture()) return actual.readReportImage(file,templates,options);

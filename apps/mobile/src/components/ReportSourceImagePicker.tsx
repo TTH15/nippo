@@ -25,7 +25,7 @@ import { ReportImageReviewSheet, type ReviewRow } from "./ReportImageReviewSheet
 //   読めた値は本人が確認してから日報へ入れる。読めない欄は空のままにする（0で埋めない）。
 // ============================================================
 
-type SourceImage = { id: string; status: string; original_filename: string | null; byte_size: number };
+type SourceImage = { id: string; course_id?: string | null; status: string; original_filename: string | null; byte_size: number };
 type UploadResponse = {
   id: string;
   duplicate: SourceImageDuplicate;
@@ -80,7 +80,8 @@ export function ReportSourceImagePicker({
       const response = await apiFetch<{ images: SourceImage[]; unavailable?: boolean }>(
         `/api/reports/source-images?date=${date}`,
       );
-      setImages(response.images ?? []);
+      // 写真欄はコースごとに並ぶ。ほかのコースへ出した画像は混ぜない
+      setImages((response.images ?? []).filter(image => !image.course_id || !courseId || image.course_id === courseId));
       setAvailable(!response.unavailable);
     } catch {
       setAvailable(false);
