@@ -18,7 +18,8 @@ const row = (n: number, own: boolean, longName = false): McpConnectionRow => ({
   connectedAt: "2026-12-10T01:00:00Z", lastUsedAt: n % 4 ? "2026-12-15T23:30:00Z" : null, expiresAt: "2027-03-10T01:00:00Z",
 });
 
-const person = (name: string): Entity => ({ type: "driver", name });
+const face = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#bfdbfe"/><circle cx="24" cy="19" r="9" fill="#92400e"/><circle cx="24" cy="21" r="7.5" fill="#fcd9b6"/><path d="M6 48a18 16 0 0 1 36 0" fill="#1e3a5f"/></svg>')}`;
+const person = (name: string): Entity => ({ type: "driver", name, photoUrl: name === "架空 花子" ? face : name === "架空 次郎" ? "data:image/png;base64,broken" : null });
 const course = (name: string, color: string): Entity => ({ type: "course", name, color });
 const plate = (n: number): Entity => ({ type: "vehicle", plate: { id: id(600 + n), number_prefix: "大阪", number_class: "480", number_hiragana: "り", number_numeric: String(n), plate_color: "black" } });
 const text = (value: string): Entity => ({ type: "text", text: value });
@@ -27,15 +28,19 @@ const longCourse = course("とても長い名前の架空中央配送センタ�
 
 const change = (n: number, longName = false): McpChangeRow => ({
   id: id(900 + n), at: n < 4 ? "2026-12-16T02:15:00Z" : "2026-12-15T09:40:00Z", memberName: longName ? "架空長名前のとても長い氏名の担当者" : "架空 管理", clientName: n < 4 ? "Claude" : "ChatGPT",
-  date: `2026-12-${18 + Math.floor(n / 3) % 10}`, course: longName ? longCourse : [course("中央コース", "#2563eb"), course("EC", "#f59e0b")][n % 2], frame: n % 3 === 2 ? "必要人数" : `枠${n % 3 + 1}`,
-  before: [longName ? longPerson : person("架空 一郎"), text("車両なし"), text("2人")][n % 3], after: [person("架空 花子"), plate(1201), text("3人")][n % 3],
+  date: `2026-12-${18 + Math.floor(n / 3) % 10}`, course: longName ? longCourse : [course("中央コース", "#2563eb"), course("北コース", "#f59e0b")][n % 2], frame: n % 3 === 2 ? "必要人数" : `枠${n % 3 + 1}`,
+  before: [longName ? longPerson : n % 2 ? { type: "slot" as const, of: "driver" as const, text: "担当なし", dashed: true } : person("架空 一郎"), { type: "slot" as const, of: "vehicle" as const, text: "車両なし", dashed: true }, text("2人")][n % 3], after: [person("架空 花子"), plate(1201), text("3人")][n % 3],
 });
 
 const rule = (n: number, longName = false): McpRuleRow => {
-  const [who, where] = longName ? [longPerson, longCourse] : [person("架空 一郎"), course("EC", "#f59e0b")];
+  const [who, where] = longName ? [longPerson, longCourse] : [person("架空 一郎"), course("北コース", "#f59e0b")];
   const only = [person("架空 花子"), ...(n % 4 ? [] : [person("架空 次郎")])];
   return {
-    id: id(700 + n), version: 1, updatedAt: "2026-12-16T02:15:00Z", memberName: longName ? "架空長名前のとても長い氏名の担当者" : "架空 管理", must: n % 4 < 2, validUntil: n % 4 === 2 ? "2026-12-31" : null,
+    id: id(700 + n), version: 1, must: n % 4 < 2, validUntil: n % 4 === 2 ? "2026-12-31" : null,
+    history: [
+      ...(n % 4 ? [] : [{ id: id(800 + n), kind: "updated" as const, at: "2026-12-16T02:15:00Z", memberName: longName ? "架空長名前のとても長い氏名の担当者" : "架空 担当2", clientName: "ChatGPT" }]),
+      { id: id(750 + n), kind: "created" as const, at: "2026-12-10T00:30:00Z", memberName: "架空 管理", clientName: "Claude" },
+    ],
     body: [[who, text("は"), where, text("に入れない")], [plate(2143), text("は"), ...only, text("だけが使う")], [text("年末は"), where, text("を先に埋める")], [text("土曜は2人で回す")]][n % 4],
     check: [{ kind: "driver_not_on_course" as const, subjects: [who], targets: [where] }, { kind: "vehicle_only_for" as const, subjects: [plate(2143)], targets: only }, null, null][n % 4],
   };

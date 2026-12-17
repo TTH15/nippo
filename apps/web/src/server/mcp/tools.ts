@@ -170,7 +170,7 @@ export function createMcpServer(actor: ActorContext): McpServer {
       description: "会社で今後も続く決まりを1件保存する。運営者全員のAIに共通の前提になる。保存する文を利用者に見せ、はいと答えた後だけ呼ぶ。ruleId と version を渡すと、そのルールを置き換える。",
       inputSchema: z.strictObject({
         ruleId: z.uuid().optional().describe("直すときだけ"), version: version.optional(),
-        body: z.string().trim().min(1).max(2000).describe("誰が読んでも分かる短い1文。人・コース・車両は [山田](driver:ID) [EC](course:ID) [2143](vehicle:ID) の形で書く。IDは resolve_entities で確かめる"),
+        body: z.string().trim().min(1).max(2000).describe("誰が読んでも分かる短い1文。人・コース・車両は [山田](driver:ID) [中央](course:ID) [2143](vehicle:ID) の形で書く。IDは resolve_entities で確かめる"),
         strength: z.enum(["must", "prefer"]).describe("must は必ず守る、prefer はできれば守る"),
         validUntil: date.nullable().optional().describe("期限があるときの最後の日"),
         check: z.discriminatedUnion("kind", [

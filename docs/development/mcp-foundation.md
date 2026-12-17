@@ -50,7 +50,7 @@ Claude / ChatGPT などのAIアプリから、本人の権限の範囲でハコ�
 
 | `check.kind` | 例 |
 | --- | --- |
-| `driver_not_on_course` | 山田はECコースに入れない |
+| `driver_not_on_course` | 山田は中央コースに入れない |
 | `vehicle_only_for` | 2143は大村だけが使う |
 
 - `must` に反する変更は、全件を保存せず `RULE_VIOLATION` で返す。利用者が例外として認めたときだけ、`allowedRuleIds` を付けて送り直す。例外は `mcp_audit_logs` に `tool.company_rule_exception` で残る。`prefer` は保存して `ruleNotices` で知らせる。

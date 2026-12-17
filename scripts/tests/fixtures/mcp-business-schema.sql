@@ -1,7 +1,7 @@
 -- 使い捨てDB専用。MCPの読み取りが参照する列だけを持つ最小の業務スキーマと架空データ。
 CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE TABLE organizations(id uuid PRIMARY KEY, name text, status text NOT NULL DEFAULT 'active');
-CREATE TABLE identities(id uuid PRIMARY KEY, name text);
+CREATE TABLE identities(id uuid PRIMARY KEY, name text, face_photo_path text);
 CREATE TABLE roles(id uuid PRIMARY KEY, org_id uuid, key text);
 CREATE TABLE role_capabilities(role_id uuid REFERENCES roles(id), capability text, PRIMARY KEY(role_id, capability));
 CREATE TABLE drivers(id uuid PRIMARY KEY, org_id uuid REFERENCES organizations(id), identity_id uuid REFERENCES identities(id), name text, display_name text,

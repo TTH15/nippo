@@ -49,7 +49,7 @@ try {
   for (const file of ['172_assign_shift_driver', '20261205123933_correct_shift_vehicle_with_history', '20261206224631_shift_external_vehicle_details', '20261216090000_mcp_foundation', '20261217070000_mcp_write_tools', '20261217090000_mcp_company_rules']) sql(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'));
   sql('CREATE TRIGGER guard_finalized_shift BEFORE INSERT OR UPDATE OR DELETE ON shifts FOR EACH ROW EXECUTE FUNCTION guard_finalized_shift()');
   sql(`INSERT INTO organizations VALUES('${orgA}','架空運送A','active'),('${orgB}','架空運送B','active');
-    INSERT INTO identities VALUES('${identity.admin}','a'),('${identity.viewer}','v'),('${identity.driver}','d'),('${identity.other}','o');
+    INSERT INTO identities(id,name) VALUES('${identity.admin}','a'),('${identity.viewer}','v'),('${identity.driver}','d'),('${identity.other}','o');
     INSERT INTO roles VALUES('${id(30)}','${orgA}','ADMIN'),('${id(31)}','${orgA}','SHIFT_ONLY'),('${id(32)}','${orgB}','ADMIN');
     INSERT INTO role_capabilities SELECT r, c FROM unnest(ARRAY['${id(30)}','${id(32)}']::uuid[]) r, unnest(ARRAY['can_view_shifts','can_view_vehicles','can_manage_org_settings','can_manage_shifts','can_dispatch']) c;
     INSERT INTO role_capabilities VALUES('${id(31)}','can_view_shifts');
@@ -70,6 +70,8 @@ try {
     '-e', `PGRST_DB_URI=postgres://postgres:fixture-only@${tag}-db:5432/postgres`, '-e', 'PGRST_DB_SCHEMAS=public', '-e', 'PGRST_DB_ANON_ROLE=service_role', 'public.ecr.aws/supabase/postgrest:v16.1']);
   // supabase-js は /rest/v1 を付けて呼ぶ。接頭辞と、fixtureでは使わない認証ヘッダーを外して渡す。
   gateway = http.createServer((req, res) => {
+    // 写真の署名だけは保存先の代わりに答える。
+    if (req.url.startsWith('/storage/v1/object/sign/')) { req.resume(); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ signedURL: `${req.url.replace('/storage/v1', '')}?token=fixture` })); }
     const { authorization: _a, apikey: _k, ...headers } = req.headers;
     const upstream = http.request({ host: '127.0.0.1', port: restPort, path: req.url.replace(/^\/rest\/v1/, ''), method: req.method, headers }, reply => { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); });
     upstream.on('error', () => { res.writeHead(502); res.end(); });
@@ -447,6 +449,17 @@ try {
   const words = list => list.map(e => e.name ?? e.text ?? e.plate.number_numeric);
   equal([onScreen.canManageRules, onScreen.rules.map(r => [words(r.check.subjects), words(r.check.targets)])], [false, [[['佐藤 花子'], ['中央コース']], [['1201'], ['架空 管理']]]]);
   equal(words(onScreen.rules[1].body), ['1201', 'は', '架空 管理', 'だけが使う'], 'mentions follow the registered names');
+  const historyOf = rule => rule.history.map(h => [h.kind, h.memberName, h.clientName]);
+  check(onScreen.rules.every(r => historyOf(r).at(-1)[0] === 'created' && r.history.every(h => h.clientName && h.memberName !== '不明')), JSON.stringify(onScreen.rules.map(historyOf)));
+  equal(onScreen.rules.flatMap(historyOf).filter(([kind]) => kind === 'updated').length, 1, 'the one edit is in the history');
+  // 顔写真は名簿を見られる人の画面だけ。AIにも渡さない。
+  sql(`UPDATE identities SET face_photo_path='${identity.driver}/face.jpg' WHERE id='${identity.driver}'`);
+  const photoOf = async token => (await ruleScreen(token)).rules[0].check.subjects[0].photoUrl;
+  equal(await photoOf(admin), null, 'no photo without permission to view members');
+  sql(`INSERT INTO role_capabilities VALUES('${id(30)}','can_view_members')`);
+  check((await photoOf(await adminJwt('admin'))).includes(`${identity.driver}/face.jpg?token=`), 'members who can see the roster get the photo');
+  equal(await photoOf(viewer), null);
+  check(!JSON.stringify((await call(keeper.access_token, 'get_context')).data).includes('face.jpg'), 'photos never reach the AI');
   equal((await ruleScreen(await adminJwt('other', { org: orgB }))).rules, []);
   equal([await removeRule(admin, banned.ruleId, 1), await removeRule(admin, banned.ruleId, '')], [409, 404], 'a rule edited since it was shown is not deleted');
   equal([await removeRule(viewer, only.ruleId), await removeRule(await adminJwt('other', { org: orgB }), only.ruleId), await removeRule(admin, only.ruleId), await removeRule(admin, only.ruleId)], [403, 404, 200, 404]);
@@ -464,7 +477,7 @@ try {
   check(Number(sql("SELECT count(*) FROM mcp_audit_logs WHERE action='tool.update_shifts' AND error_code='CONFLICT'")) >= 2);
   const history = async token => (await (await fetch(`${origin}/api/admin/mcp/connections`, { headers: { Authorization: `Bearer ${token}` } })).json()).changes;
   const shown = await history(admin);
-  check(shown.length >= 8 && shown.some(row => row.before.text === '車両なし' && row.after.plate?.number_numeric === '1201') && shown.some(row => row.before.text === '2人' && row.after.text === '指定なし'), JSON.stringify(shown));
+  check(shown.length >= 8 && shown.some(row => row.before.of === 'vehicle' && row.before.text === '車両なし' && row.after.plate?.number_numeric === '1201') && shown.some(row => row.before.text === '2人' && row.after.text === '指定なし'), JSON.stringify(shown));
   check(shown.every(row => row.clientName === '試験用アプリ' && row.course.name === '中央コース'));
   equal([await history(viewer), await history(await adminJwt('other', { org: orgB }))], [[], []], 'members and other tenants do not see them');
 

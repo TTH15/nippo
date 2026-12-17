@@ -23,6 +23,8 @@ export async function GET(req: NextRequest) {
   if (!isMcpEnabled()) return NextResponse.json({ available: false } satisfies McpConnectionsView);
   try {
     const manage = await hasCapabilityCached(user, "can_manage_org_settings");
+    // 顔写真は名簿と同じ条件で見せる。
+    const photos = await hasCapabilityCached(user, "can_view_members");
     let query = supabase.from("mcp_connections")
       .select("id, driver_id, client_name, scopes, activated_at, last_used_at, expires_at")
       .eq("org_id", user.orgId).is("revoked_at", null).not("activated_at", "is", null).gt("expires_at", new Date().toISOString());
@@ -42,8 +44,8 @@ export async function GET(req: NextRequest) {
         scopes: (row.scopes as string[]).filter(isMcpScope).map(scope => ({ label: MCP_SCOPES[scope].short, write: MCP_SCOPES[scope].write })),
         connectedAt: row.activated_at, lastUsedAt: row.last_used_at, expiresAt: row.expires_at,
       })),
-      changes: await loadRecentChanges(user.orgId!, manage ? null : user.driverId),
-      rules: await loadRuleRows(user.orgId!), canManageRules: await hasCapabilityCached(user, "can_manage_shifts"),
+      changes: await loadRecentChanges(user.orgId!, manage ? null : user.driverId, photos),
+      rules: await loadRuleRows(user.orgId!, photos), canManageRules: await hasCapabilityCached(user, "can_manage_shifts"),
     } satisfies McpConnectionsView, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }
