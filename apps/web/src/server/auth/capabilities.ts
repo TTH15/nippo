@@ -34,7 +34,7 @@ export const CAPABILITIES = [
   // 設定の領域別の編集権限（「コースだけ触らせたい」等に対応・2026-08-03）。
   // can_manage_org_settings を持つロールは以下をすべて持つ（CAPABILITY_IMPLIES で展開）。
   "can_manage_courses", // コース／単価表（コース・単価・便）
-  "can_manage_carriers", // キャリア／フォーム設計（キャリア・報告項目）
+  "can_manage_carriers", // キャリア設定（キャリア・報告項目）
   "can_manage_report_kinds", // 報告種別
   "can_manage_submit_screen", // 送信後画面
   "can_send_notifications", // 通知の一斉配信（LINE・アプリ内インボックス）
@@ -137,7 +137,7 @@ export const CAPABILITY_META: Record<Capability, { label: string; group: (typeof
   can_view_org_settings: { label: "設定の閲覧", group: "設定" },
   can_manage_org_settings: { label: "設定の編集（全領域）", group: "設定" },
   can_manage_courses: { label: "コース／単価表の編集", group: "設定" },
-  can_manage_carriers: { label: "キャリア／フォーム設計の編集", group: "設定" },
+  can_manage_carriers: { label: "キャリア設定の編集", group: "設定" },
   can_manage_report_kinds: { label: "報告種別の編集", group: "設定" },
   can_manage_submit_screen: { label: "送信後画面の編集", group: "設定" },
 };
@@ -301,7 +301,7 @@ export const PERMISSION_ROWS: PermissionRow[] = [
   {
     kind: "binary",
     key: "manage_carriers",
-    label: "キャリア／フォーム設計の編集",
+    label: "キャリア設定の編集",
     description: "キャリアと日報フォーム（報告項目）の設計を変更できます。",
     capability: "can_manage_carriers",
     onLabel: "編集可能",

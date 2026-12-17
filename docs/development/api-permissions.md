@@ -39,7 +39,7 @@
 | `can_view_org_settings` | 設定の閲覧 | ○ | ○ | ○ | — |
 | `can_manage_org_settings` | 設定の編集（全領域） | ○ | — | — | — |
 | `can_manage_courses` | コース／単価表の編集 | ○ | — | — | — |
-| `can_manage_carriers` | キャリア／フォーム設計の編集 | ○ | — | — | — |
+| `can_manage_carriers` | キャリア設定の編集 | ○ | — | — | — |
 | `can_manage_report_kinds` | 報告種別の編集 | ○ | — | — | — |
 | `can_manage_submit_screen` | 送信後画面の編集 | ○ | — | — | — |
 | `can_send_notifications` | 通知の一斉配信 | ○ | — | — | — |

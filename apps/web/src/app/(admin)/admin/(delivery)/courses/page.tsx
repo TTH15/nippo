@@ -1,26 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { preload } from "swr";
 import { swrFetcher } from "@/lib/swr";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faPlus,
-  faChevronRight,
-  faGripVertical,
-  faCat,
-  faTruck,
-  faCheck,
   faCoins,
   faListCheck,
   faGear,
-  faPalette,
   faCircleExclamation,
-  faBuilding,
-  faPen,
+  faChevronRight,
 } from "@fortawesome/free-solid-svg-icons";
-import { faAmazon } from "@fortawesome/free-brands-svg-icons";
-import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import { carrierIcon } from "@/lib/carrierIcon";
 import { AdminLayout } from "@/lib/components/AdminLayout";
 import { CustomSelect } from "@/lib/components/CustomSelect";
 import { Skeleton } from "@/lib/components/Skeleton";
@@ -36,16 +29,16 @@ import { getDisplayName } from "@/lib/displayName";
 import { hasCapability } from "@/lib/capabilities";
 import { slotDisplayLabel } from "@/lib/timeSlot";
 import { Button } from "@/lib/ui/button";
-import { DigitInput } from "@/lib/components/DigitInput";
 import { cycleLabel } from "@repo/core/logic/courseCycle";
+import { CourseColorField } from "./CourseColorField";
 import {
   CourseCyclesEditor,
   toCycleDrafts,
   toCyclePayload,
   type CycleDraft,
 } from "./CourseCyclesEditor";
-import { splitByGroup, type CourseGroup } from "@/lib/courseGroups";
-import { CourseGroupModal } from "./CourseGroupModal";
+import { type CourseGroup } from "@/lib/courseGroups";
+import { CourseRows, type CourseRow } from "./CourseRows";
 import { CourseFlowConnector } from "./CourseFlowConnector";
 import { CourseTimeField } from "./CourseTimeField";
 import {
@@ -106,6 +99,7 @@ type Driver = {
   name: string;
   display_name?: string | null;
   role: string;
+  faceUrl?: string | null;
   driver_identities?: {
     driver_courses: { course_id: string; courses: { id: string; name: string; color: string } }[];
   }[];
@@ -119,13 +113,6 @@ function driverHasCourse(d: Driver, courseId: string): boolean {
     );
   }
   return (d.driver_courses ?? []).some((dc) => dc.course_id === courseId);
-}
-
-/** キャリアのアイコン（ヤマト=ネコ / Amazon=Amazonロゴ / その他=トラック） */
-function carrierIcon(code: string | null): IconDefinition {
-  if (code === "YAMATO") return faCat;
-  if (code === "AMAZON") return faAmazon;
-  return faTruck;
 }
 
 const NO_CARRIER_KEY = "__none__";
@@ -161,7 +148,8 @@ type CourseFormState = {
 const EMPTY_COURSE_FORM: CourseFormState = {
   name: "",
   color: COLORS[0],
-  max_drivers: "2",
+  // 新しいコースは1枠から始め、増やすのはシフト表で行う
+  max_drivers: "1",
   carrierId: "",
   groupId: "",
   summary_title: "",
@@ -184,8 +172,6 @@ export default function CoursesPage() {
   const [carriers, setCarriers] = useState<Carrier[]>([]);
   // null は、区分を保存できない環境（DB更新の適用前）。区分に関する操作を出さない。
   const [courseGroups, setCourseGroups] = useState<CourseGroup[] | null>(null);
-  const [groupFilter, setGroupFilter] = useState("");
-  const [groupEditor, setGroupEditor] = useState<{ carrier: { id: string; name: string }; group: CourseGroup | null } | null>(null);
   const [slots, setSlots] = useState<TimeSlot[]>([]);
   // 選択キャリアから旧 carrier テキスト(YAMATO/AMAZON/OTHER)を導出（移行期の互換用）
   const legacyCarrierOf = (carrierId: string): CourseCarrier => {
@@ -206,7 +192,6 @@ export default function CoursesPage() {
   const [editCycles, setEditCycles] = useState<CycleDraft[]>([]);
   const [editBillingRevision, setEditBillingRevision] = useState(0);
   const [editModalTab, setEditModalTab] = useState<"settings" | "pricing" | "reportFields">("settings");
-  const [editColorOpen, setEditColorOpen] = useState(false);
   const [editValidationVisible, setEditValidationVisible] = useState(false);
   const basicSectionRef = useRef<HTMLElement>(null);
   const operationSectionRef = useRef<HTMLElement>(null);
@@ -225,32 +210,23 @@ export default function CoursesPage() {
     message: string;
     detail?: string;
   } | null>(null);
-  const [reordering, setReordering] = useState(false);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
 
   const editSettingsErrors = useMemo(
     () => validateCourseSettings({
       name: editForm.name,
-      maxDrivers: editForm.max_drivers,
       usesCycles: editUsesCycles,
       cycleCount: editCycles.length,
     }),
-    [editForm.name, editForm.max_drivers, editUsesCycles, editCycles.length],
+    [editForm.name, editUsesCycles, editCycles.length],
   );
   const editSettingsValid = editSettingsErrors.length === 0;
   const editErrorFor = (field: CourseSettingsValidationField) =>
     editValidationVisible ? editSettingsErrors.find((error) => error.field === field) : undefined;
 
-  const visibleGroups = useMemo(() => (courseGroups ?? []).filter((group) =>
-    courses.some((course) => course.group_id === group.id && (showArchivedCourses ? course.archived_at : !course.archived_at))), [courseGroups, courses, showArchivedCourses]);
-  // 消えた区分で絞り込んだままにしない
-  const activeGroupId = visibleGroups.some((group) => group.id === groupFilter) ? groupFilter : "";
-
   // キャリア別にコースをグルーピング（カラム=キャリアマスタ順、未設定は末尾）
   const carrierGroups = useMemo(() => {
     const byCarrier = new Map<string, Course[]>();
-    for (const c of courses.filter((course) => (showArchivedCourses ? !!course.archived_at : !course.archived_at) && (!activeGroupId || course.group_id === activeGroupId))) {
+    for (const c of courses.filter((course) => (showArchivedCourses ? !!course.archived_at : !course.archived_at))) {
       const key = c.carrier_id ?? NO_CARRIER_KEY;
       const arr = byCarrier.get(key) ?? [];
       arr.push(c);
@@ -275,52 +251,39 @@ export default function CoursesPage() {
       groups.push({ key: NO_CARRIER_KEY, name: "キャリア未設定", code: null, courses: none });
     }
     return groups;
-  }, [courses, carriers, showArchivedCourses, activeGroupId]);
+  }, [courses, carriers, showArchivedCourses]);
 
-  const reorderCourses = async (newOrder: Course[]) => {
+  // 続けて動かしても、保存は動かした順に1件ずつ送る。
+  const reorderQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const reorderCourses = (newOrder: Course[]) => {
     if (!canWrite) return;
     const prev = courses;
-    setReordering(true);
     setCourses(newOrder); // 楽観的反映
-    try {
-      await apiFetch("/api/admin/courses", {
-        method: "PATCH",
-        body: JSON.stringify({ order: newOrder.map((c) => c.id) }),
-      });
+    reorderQueue.current = reorderQueue.current.then(async () => {
+      try {
+        await apiFetch("/api/admin/courses", {
+          method: "PATCH",
+          body: JSON.stringify({ order: newOrder.map((c) => c.id) }),
+        });
+      } catch (e) {
+        console.error(e);
+        setCourses(prev); // 巻き戻し
+        const reason = e instanceof Error ? e.message : "";
+        setErrorState({
+          title: "並べ替えに失敗しました",
+          message: "コースの並べ替えを保存できませんでした。もう一度お試しください。",
+          detail: reason || undefined,
+        });
+      }
       void refreshBundle(); // 並べ替えが再訪時に戻らないようキャッシュも確定（待たない）
-    } catch (e) {
-      console.error(e);
-      setCourses(prev); // 巻き戻し
-      const reason = e instanceof Error ? e.message : "";
-      setErrorState({
-        title: "並べ替えに失敗しました",
-        message: "コースの並べ替えを保存できませんでした。もう一度お試しください。",
-        detail: reason || undefined,
-      });
-    } finally {
-      setReordering(false);
-    }
+    });
   };
 
-  // グループ内での並べ替え。グローバル順序のスロットを維持したまま入れ替える。
-  const reorderWithinGroup = (groupCourses: Course[], srcId: string, targetId: string) => {
-    if (srcId === targetId) return;
-    const arr = [...groupCourses];
-    const from = arr.findIndex((c) => c.id === srcId);
-    const to = arr.findIndex((c) => c.id === targetId);
-    if (from < 0 || to < 0 || from === to) return;
-    const [moved] = arr.splice(from, 1);
-    arr.splice(to, 0, moved);
-    const ids = new Set(arr.map((c) => c.id));
-    const slots: number[] = [];
-    courses.forEach((c, i) => {
-      if (ids.has(c.id)) slots.push(i);
-    });
-    const next = [...courses];
-    slots.forEach((slotIdx, k) => {
-      next[slotIdx] = arr[k];
-    });
-    void reorderCourses(next);
+  // キャリアの中での並べ替え。全体の並びでの位置は保ったまま、その中だけ入れ替える。
+  const reorderWithinCarrier = (ids: string[]) => {
+    const moved = ids.map((id) => courses.find((c) => c.id === id)).filter((c): c is Course => !!c);
+    const inSection = new Set(ids);
+    reorderCourses(courses.map((course) => (inSection.has(course.id) ? moved.shift()! : course)));
   };
 
   // SWR で5エンドポイントをまとめて1キーにキャッシュし、遷移をまたいで保持する。
@@ -576,7 +539,6 @@ export default function CoursesPage() {
     setEditCycles(cycleDrafts);
     setEditBillingRevision(0);
     setEditModalTab("settings");
-    setEditColorOpen(false);
     setEditValidationVisible(false);
     setClosingEditModal(false);
     baselineFormRef.current = { ...form };
@@ -738,7 +700,6 @@ export default function CoursesPage() {
     if (!editSettingsValid) {
       setEditValidationVisible(true);
       setEditModalTab("settings");
-      setEditColorOpen(false);
       focusCourseValidationField(editSettingsErrors[0].field);
       return;
     }
@@ -814,129 +775,40 @@ export default function CoursesPage() {
     });
   };
 
-  const renderCourseRow = (course: Course, group: { key: string; courses: Course[] }) => {
-    const assignedDrivers = getDriversForCourse(course.id);
-    const counterpartyName = course.counterparty_invoice_address_id
-      ? invoiceAddresses.find((address) => address.id === course.counterparty_invoice_address_id)?.name ?? "未設定"
-      : "未設定";
-    const isDragOver = dragOverId === course.id;
-    return (
-      <div
-        key={course.id}
-        onMouseEnter={() => onCourseRowHoverStart(course.id)}
-        onMouseLeave={onCourseRowHoverEnd}
-        onTouchStart={() => onCourseRowHoverStart(course.id)}
-        onClick={() => canWrite && openEditCourse(course)}
-        role={canWrite ? "button" : undefined}
-        tabIndex={canWrite ? 0 : undefined}
-        onKeyDown={(e) => {
-          if (canWrite && (e.key === "Enter" || e.key === " ")) {
-            e.preventDefault();
-            openEditCourse(course);
-          }
-        }}
-        onDragOver={(e) => {
-          if (!draggingId || !group.courses.some((c) => c.id === draggingId)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-          setDragOverId(course.id);
-        }}
-        onDragLeave={() => setDragOverId(null)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOverId(null);
-          if (!canWrite || !draggingId) return;
-          reorderWithinGroup(group.courses, draggingId, course.id);
-          setDraggingId(null);
-        }}
-        className={`bg-white rounded-lg border border-slate-200 p-4 border-l-4 transition-all ${canWrite ? "cursor-pointer hover:border-slate-300 hover:shadow-sm active:bg-slate-50" : ""
-          } ${isDragOver ? "ring-2 ring-slate-400 ring-offset-2" : ""}`}
-        style={{ borderLeftColor: course.color }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          {canWrite && !course.archived_at && !reordering && (
-            <div
-              draggable
-              onClick={(e) => e.stopPropagation()}
-              onDragStart={(e) => {
-                e.stopPropagation();
-                e.dataTransfer.effectAllowed = "move";
-                setDraggingId(course.id);
-              }}
-              onDragEnd={() => {
-                setDraggingId(null);
-                setDragOverId(null);
-              }}
-              className="shrink-0 -m-2 flex h-11 w-9 items-center justify-center text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing touch-none"
-              title="ドラッグして並べ替え"
-              aria-label="ドラッグして並べ替え"
-            >
-              <FontAwesomeIcon icon={faGripVertical} className="w-4 h-4" />
-            </div>
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h3 className="font-medium text-slate-900">{course.name}</h3>
-              {course.archived_at ? (
-                <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">アーカイブ済み</span>
-              ) : null}
-              {/* 便を使うコースだけ、どんな便があるかを見出しに出す */}
-              {course.uses_cycles &&
-                (course.course_cycles ?? []).map((cy) => (
-                  <span
-                    key={cy.id}
-                    className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-white"
-                  >
-                    {cycleLabel({ cycleNo: cy.cycle_no, label: cy.label })}
-                  </span>
-                ))}
-            </div>
-            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
-              <FontAwesomeIcon icon={faBuilding} className="h-3 w-3 shrink-0 text-slate-300" />
-              <span className="shrink-0 text-slate-400">取引先</span>
-              <span className="truncate font-medium text-slate-600" title={counterpartyName}>{counterpartyName}</span>
-            </div>
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {assignedDrivers.length > 0 ? (
-                assignedDrivers.map((d) => (
-                  <span key={d.id} className="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs rounded">
-                    {getDisplayName(d)}
-                  </span>
-                ))
-              ) : (
-                <span className="text-xs text-slate-400">担当ドライバー未設定</span>
-              )}
-              {canWrite && !course.archived_at && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openAssign(course);
-                  }}
-                  className="rounded border border-dashed border-slate-300 px-2 py-0.5 text-xs text-slate-500 hover:border-slate-400 hover:text-slate-700 transition-colors"
-                >
-                  担当を選ぶ
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: course.color }} />
-            {canWrite && (
-              <span className="hidden sm:inline text-[11px] text-slate-400">編集・単価</span>
-            )}
-            {canWrite && <FontAwesomeIcon icon={faChevronRight} className="w-3.5 h-3.5 text-slate-300" />}
-          </div>
-        </div>
-      </div>
-    );
+  const toCourseRow = (course: Course): CourseRow => ({
+    id: course.id,
+    name: course.name,
+    color: course.color,
+    cycles: course.uses_cycles ? (course.course_cycles ?? []).map((cy) => cycleLabel({ cycleNo: cy.cycle_no, label: cy.label })) : [],
+    groupId: course.group_id ?? "",
+    counterparty: invoiceAddresses.length === 0 ? null : invoiceAddresses.find((address) => address.id === course.counterparty_invoice_address_id)?.name ?? "",
+    drivers: getDriversForCourse(course.id).map((d) => ({ id: d.id, name: getDisplayName(d), photoUrl: d.faceUrl })),
+  });
+  const moveToGroup = async (courseId: string, groupId: string) => {
+    const before = courses.find((course) => course.id === courseId)?.group_id ?? null;
+    const show = (group_id: string | null) => setCourses((current) => current.map((course) => (course.id === courseId ? { ...course, group_id } : course)));
+    show(groupId || null);
+    saveInflightRef.current += 1;
+    try {
+      await apiFetch(`/api/admin/courses/${courseId}`, { method: "PUT", body: JSON.stringify({ group_id: groupId || null }) });
+    } catch (e) {
+      show(before);
+      setErrorState({ title: "区分を変更できませんでした", message: "もう一度お試しください。", detail: e instanceof Error ? e.message : undefined });
+    } finally {
+      saveInflightRef.current -= 1;
+      void refreshBundle();
+    }
+  };
+  const withCourse = (id: string, action: (course: Course) => void) => {
+    const course = courses.find((item) => item.id === id);
+    if (course) action(course);
   };
 
   return (
     <AdminLayout>
       <div className="w-full">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-xl font-bold text-slate-900">コース管理</h1>
+          <h1 className="text-xl font-bold text-slate-900">{showArchivedCourses ? "アーカイブしたコース" : "コース管理"}</h1>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="default" onClick={() => setShowArchivedCourses((value) => !value)}>
               {showArchivedCourses ? "稼働中のコース" : "アーカイブ"}
@@ -956,70 +828,49 @@ export default function CoursesPage() {
             <button type="button" className="min-h-11 underline" onClick={() => void refreshBundle()}>再読み込み</button>
           </div>
         ) : loading ? (
-          <div className="space-y-2">
-            {[...Array(5)].map((_, i) => (
-              <div key={i} className="bg-white rounded border border-slate-200 p-4 border-l-4 border-l-slate-200">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <Skeleton className="h-4 w-24 mb-1.5" />
-                    <Skeleton className="h-5 w-32" />
-                  </div>
-                  <Skeleton className="w-5 h-5 rounded-full shrink-0" />
-                </div>
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+            {[...Array(6)].map((_, i) => (
+              <div key={i} className="flex min-h-14 items-center gap-6 px-4">
+                <Skeleton className="h-7 w-32" />
+                <Skeleton className="hidden h-4 w-24 md:block" />
+                <Skeleton className="h-7 w-40" />
               </div>
             ))}
           </div>
         ) : carrierGroups.length === 0 ? (
-          <p className="text-sm text-slate-400">コースがまだありません。「新規追加」から作成してください。</p>
+          <p className="text-sm text-slate-400">{showArchivedCourses ? "アーカイブしたコースはありません。" : "コースがまだありません。「新規追加」から作成してください。"}</p>
         ) : (
           <div className="space-y-6">
-            {visibleGroups.length > 0 && (
-              <div role="group" aria-label="区分で絞り込み" className="flex flex-wrap gap-1.5">
-                {[{ id: "", name: "すべて" }, ...visibleGroups].map((group) => (
-                  <button key={group.id} type="button" aria-pressed={activeGroupId === group.id} onClick={() => setGroupFilter(group.id)}
-                    className={`min-h-11 max-w-full truncate rounded-lg border px-3.5 text-sm font-medium transition-colors sm:min-h-9 ${activeGroupId === group.id
-                      ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
-                    {group.name}
-                  </button>
-                ))}
-              </div>
-            )}
             {carrierGroups.map((group) => {
               const carrier = carriers.find((item) => item.id === group.key);
               const ownGroups = (courseGroups ?? []).filter((item) => item.carrier_id === group.key);
-              const editable = canWrite && !showArchivedCourses && courseGroups !== null && !!carrier;
+              const active = canWrite && !showArchivedCourses;
+              const editable = active && courseGroups !== null && !!carrier;
               return (
-              <section key={group.key}>
-                <div className="flex min-h-9 items-center gap-2 mb-2 px-0.5">
-                  <FontAwesomeIcon icon={carrierIcon(group.code)} className="w-4 h-4 text-slate-500" />
-                  <h2 className="text-sm font-semibold text-slate-700">{group.name}</h2>
-                  <span className="text-xs text-slate-400">{group.courses.length}コース</span>
-                  {editable && !activeGroupId && (
-                    <Button type="button" variant="ghost" size="sm" className="ml-auto h-11 text-slate-500 sm:h-8" onClick={() => setGroupEditor({ carrier, group: null })}>
-                      <FontAwesomeIcon icon={faPlus} className="w-3 h-3" />区分
-                    </Button>
+              <section key={group.key} aria-label={group.name}>
+                <h2 className="px-0.5 text-base font-bold text-slate-900">
+                  {carrier ? (
+                    <Link href={`/admin/carriers?carrier=${carrier.id}`} aria-label={`${group.name}の設定`} className="group inline-flex min-h-11 max-w-full items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-slate-500 md:min-h-9">
+                      <FontAwesomeIcon icon={carrierIcon(group.code)} className="w-4 h-4 shrink-0 text-slate-500" />
+                      <span className="truncate underline-offset-4 group-hover:underline">{group.name}</span>
+                      <span className="text-sm font-normal tabular-nums text-slate-500">{group.courses.length}</span>
+                      <FontAwesomeIcon icon={faChevronRight} className="size-2.5 shrink-0 text-slate-400" />
+                    </Link>
+                  ) : (
+                    <span className="inline-flex min-h-11 items-center gap-2 md:min-h-9">
+                      <FontAwesomeIcon icon={carrierIcon(group.code)} className="w-4 h-4 text-slate-500" />{group.name}
+                      <span className="text-sm font-normal tabular-nums text-slate-500">{group.courses.length}</span>
+                    </span>
                   )}
-                </div>
-                <div className="space-y-4">
-                  {splitByGroup(group.courses, ownGroups).filter((section) => section.courses.length > 0 || (editable && !activeGroupId)).map((section) => (
-                    <div key={section.group?.id ?? NO_CARRIER_KEY}>
-                      {ownGroups.length > 0 && (
-                        <div className="mb-1.5 flex min-h-9 items-center gap-2 px-0.5">
-                          <h3 className="min-w-0 truncate text-xs font-semibold text-slate-600">{section.group?.name ?? "区分なし"}</h3>
-                          <span className="shrink-0 text-xs text-slate-400">{section.courses.length}コース</span>
-                          {editable && section.group && (
-                            <button type="button" aria-label={`${section.group.name}を編集`} onClick={() => setGroupEditor({ carrier, group: section.group })}
-                              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 sm:size-9">
-                              <FontAwesomeIcon icon={faPen} className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      <div className="space-y-2">
-                        {section.courses.map((course) => renderCourseRow(course, { key: group.key, courses: section.courses }))}
-                      </div>
-                    </div>
-                  ))}
+                </h2>
+                <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <CourseRows rows={group.courses.map(toCourseRow)} label={group.name}
+                      groups={ownGroups} alignGroups={!!courseGroups?.length} editable={active}
+                      onOpen={canWrite ? (id) => withCourse(id, openEditCourse) : undefined}
+                      onAssign={active && drivers.length > 0 ? (id) => withCourse(id, openAssign) : undefined}
+                      onGroup={editable ? (id, groupId) => void moveToGroup(id, groupId) : undefined}
+                      onReorder={reorderWithinCarrier}
+                      onHover={(id) => (id ? onCourseRowHoverStart(id) : onCourseRowHoverEnd())} />
                 </div>
               </section>
               );
@@ -1027,13 +878,6 @@ export default function CoursesPage() {
           </div>
         )}
       </div>
-
-      {groupEditor && (
-        <CourseGroupModal key={groupEditor.group?.id ?? "new"} carrier={groupEditor.carrier} group={groupEditor.group}
-          courses={courses.filter((course) => !course.archived_at && course.carrier_id === groupEditor.carrier.id)
-            .map((course) => ({ ...course, carrier_name: groupEditor.carrier.name }))}
-          onClose={() => setGroupEditor(null)} onSaved={refreshBundle} />
-      )}
 
       {/* 担当ドライバーの割当モーダル（コース側からの導線） */}
       {assignTarget && (
@@ -1077,18 +921,18 @@ export default function CoursesPage() {
                           <button
                             key={d.id}
                             type="button"
+                            aria-pressed={on}
                             onClick={() =>
                               setAssignSelected((prev) =>
                                 prev.includes(d.id) ? prev.filter((x) => x !== d.id) : [...prev, d.id],
                               )
                             }
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-colors ${
+                            className={`inline-flex items-center gap-1.5 rounded-lg border min-h-11 px-3 text-sm font-medium transition-colors md:min-h-9 ${
                               on
                                 ? "border-slate-800 bg-slate-800 text-white"
                                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                             }`}
                           >
-                            {on && <FontAwesomeIcon icon={faCheck} className="h-3 w-3" />}
                             {getDisplayName(d)}
                           </button>
                         );
@@ -1126,7 +970,7 @@ export default function CoursesPage() {
             <h2 className="text-lg font-semibold text-slate-900 mb-4">新規コース追加</h2>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-4">
-              {/* 列1: 基本情報＋請求関連・人数・色 */}
+              {/* 列1: 基本情報＋請求関連・色 */}
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-600 mb-1">キャリア</label>
@@ -1145,9 +989,6 @@ export default function CoursesPage() {
                       onChange={(v) => setNewCourse((f) => ({ ...f, groupId: v }))} clearable={false} size="md" />
                   </div>
                 )}
-                {/* 時間に関する設定を1箇所に集約（時間帯=分類 / 標準時間=実時刻。役割は別物） */}
-                <div className="rounded-lg border border-slate-200 p-3 space-y-3">
-                  <p className="text-sm font-semibold text-slate-700">時間</p>
                   <div>
                     <label className="block text-sm font-medium text-slate-600 mb-1">時間帯</label>
                     <CustomSelect
@@ -1161,30 +1002,32 @@ export default function CoursesPage() {
                       size="md"
                     />
                   </div>
-                </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-600 mb-1">コース名</label>
                   <input
                     type="text"
                     value={newCourse.name}
                     onChange={(e) => setNewCourse((f) => ({ ...f, name: e.target.value }))}
-                    placeholder="例: 横大路（キャリアは上で選択）"
+                    placeholder="例: 横大路"
                     className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
-                  <p className="mt-1 text-xs text-slate-500">キャリアはグループで表示されるため、コース名に「ヤマト」「Amazon」を含める必要はありません。</p>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1">略記（集計・シフト表示用）</label>
+                  <span className="block text-sm font-medium text-slate-600 mb-1">色</span>
+                  <CourseColorField colors={COLORS} value={newCourse.color} onChange={(color) => setNewCourse((f) => ({ ...f, color }))} />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-600 mb-1">略記</label>
                   <input
                     type="text"
                     value={newCourse.summary_title}
                     onChange={(e) => setNewCourse((f) => ({ ...f, summary_title: e.target.value }))}
-                    placeholder="例: 横大路、ミッドナイト"
+                    placeholder={newCourse.name}
                     className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-slate-400"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1">取引先（請求先）</label>
+                  <label className="block text-sm font-medium text-slate-600 mb-1">取引先</label>
                   <CustomSelect
                     options={[
                       { value: "", label: "未設定" },
@@ -1197,66 +1040,15 @@ export default function CoursesPage() {
                     disabled={invoiceAddresses.length === 0}
                   />
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1">いつもの1日の人数</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    value={newCourse.max_drivers}
-                    onChange={(e) => {
-                      const v = e.target.value.replace(/\D/g, "");
-                      setNewCourse((f) => ({ ...f, max_drivers: v }));
-                    }}
-                    placeholder="2"
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">色</label>
-                  <div className="flex flex-wrap gap-2 mb-2">
-                    {COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setNewCourse((f) => ({ ...f, color: c }))}
-                        className={`w-7 h-7 rounded-full border-2 transition-all ${newCourse.color === c ? "border-slate-900 scale-110" : "border-transparent"
-                          }`}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2 mt-2">
-                    <span className="text-xs text-slate-500">または</span>
-                    <input
-                      type="color"
-                      value={newCourse.color}
-                      onChange={(e) => setNewCourse((f) => ({ ...f, color: e.target.value }))}
-                      className="w-9 h-9 rounded border border-slate-200 cursor-pointer p-0.5 bg-white"
-                      title="好きな色を選択"
-                    />
-                    <span className="text-xs text-slate-500">好きな色を選択</span>
-                  </div>
-                </div>
               </div>
 
-              {/* 列2: 日額リース＋単価設定 */}
+              {/* 列2: 単価設定 */}
               <div className="min-w-0 space-y-4 lg:border-l lg:border-slate-100 lg:pl-6">
                 {canViewPricing && <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1">日額リース代（円/稼働日）</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    value={newCourse.daily_lease}
-                    onChange={(e) => setNewCourse((f) => ({ ...f, daily_lease: e.target.value.replace(/\D/g, "") }))}
-                    placeholder="0"
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>}
-                {canViewPricing && <div className="pt-2 border-t border-slate-100">
                   <CourseRateEditor
                     ref={createBillingRef}
+                    dailyLease={newCourse.daily_lease}
+                    onDailyLeaseChange={(daily_lease) => setNewCourse((form) => ({ ...form, daily_lease }))}
                     courseId={null}
                     carrierId={newCourse.carrierId || null}
                     compact
@@ -1354,15 +1146,13 @@ export default function CoursesPage() {
                     </div>
                   )}
                   <section ref={basicSectionRef} className="rounded-2xl border border-slate-200 bg-slate-50/45 p-5 sm:p-6" aria-labelledby="course-basic-heading">
-                    <div className="mb-5 flex items-start justify-between gap-4">
-                      <div>
-                        <h2 id="course-basic-heading" className="text-base font-bold text-slate-900">基本情報</h2>
-                        <p className="mt-1 text-xs text-slate-400">すべての運行サイクルに共通</p>
-                      </div>
-                      <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold tracking-wide text-slate-500">コース共通</span>
-                    </div>
+                    <h2 id="course-basic-heading" className="mb-4 flex min-h-10 items-center whitespace-nowrap text-base font-bold text-slate-900">基本情報</h2>
 
                     <div className="space-y-4">
+                      <div>
+                        <span className="mb-1.5 block text-xs font-medium text-slate-500">色</span>
+                        <CourseColorField colors={COLORS} value={editForm.color} onChange={(color) => setEditForm((form) => ({ ...form, color }))} />
+                      </div>
                       <div>
                         <label className="mb-1.5 block text-xs font-medium text-slate-500">キャリア</label>
                         <CustomSelect options={carriers.map((c) => ({ value: c.id, label: c.name }))} value={editForm.carrierId}
@@ -1376,68 +1166,24 @@ export default function CoursesPage() {
                         </div>
                       )}
                       <div>
-                        <label className="mb-1.5 block text-xs font-medium text-slate-500">取引先（請求先）</label>
+                        <label className="mb-1.5 block text-xs font-medium text-slate-500">取引先</label>
                         <CustomSelect options={[{ value: "", label: "未設定" }, ...invoiceAddresses.map((address) => ({ value: address.id, label: address.name }))]}
                           value={editForm.counterparty_invoice_address_id}
                           onChange={(value) => setEditForm((form) => ({ ...form, counterparty_invoice_address_id: value }))}
                           clearable={false} size="md" disabled={invoiceAddresses.length === 0} />
                       </div>
                       <label className="block">
-                        <span className="mb-1.5 block text-xs font-medium text-slate-500">略記（集計・シフト表示用）</span>
+                        <span className="mb-1.5 block text-xs font-medium text-slate-500">略記</span>
                         <input type="text" value={editForm.summary_title}
                           onChange={(event) => setEditForm((form) => ({ ...form, summary_title: event.target.value }))}
-                          placeholder="例: 横大路、ミッドナイト"
+                          placeholder={editForm.name}
                           className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100" />
-                        <span className="mt-1.5 block text-[11px] text-slate-400">未入力の場合はコース名を表示します。</span>
                       </label>
                       <div>
                         <label className="mb-1.5 block text-xs font-medium text-slate-500">時間帯</label>
                         <CustomSelect options={[{ value: "", label: "終日（指定なし）" }, ...slots.map((slot) => ({ value: slot.id, label: slotOptionLabel(slot) }))]}
                           value={editForm.slotId} onChange={(value) => setEditForm((form) => ({ ...form, slotId: value }))}
                           clearable={false} size="md" />
-                      </div>
-
-                      <div className="border-t border-slate-200 pt-4">
-                        <div className="grid grid-cols-[minmax(0,1fr)_minmax(150px,0.9fr)] gap-3">
-                          <label className="block" data-course-validation-field="maxDrivers">
-                            <span className="mb-1.5 block text-xs font-medium text-slate-500">いつもの1日の人数</span>
-                            <DigitInput value={editForm.max_drivers === "" ? null : Number(editForm.max_drivers)} allowEmpty
-                              onValueChange={(value) => setEditForm((form) => ({ ...form, max_drivers: value == null ? "" : String(value) }))}
-                              placeholder="2" ariaLabel="いつもの1日の人数" id="edit-course-max-drivers"
-                              ariaInvalid={Boolean(editErrorFor("maxDrivers"))}
-                              ariaDescribedBy={editErrorFor("maxDrivers") ? "edit-course-max-drivers-error" : undefined}
-                              className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition ${editErrorFor("maxDrivers") ? "border-red-400 focus:border-red-500 focus:ring-2 focus:ring-red-100" : "border-slate-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100"}`} />
-                            {editErrorFor("maxDrivers") && <span id="edit-course-max-drivers-error" className="mt-1.5 block text-[11px] font-medium text-red-600">{editErrorFor("maxDrivers")?.message}</span>}
-                          </label>
-                          <div className="relative">
-                            <span className="mb-1.5 block text-xs font-medium text-slate-500">色</span>
-                            <button type="button" onClick={() => setEditColorOpen((open) => !open)} aria-expanded={editColorOpen} aria-label="コース色を選択"
-                              className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-200">
-                              <span className="h-7 w-7 shrink-0 rounded-md border border-slate-300 shadow-inner" style={{ backgroundColor: editForm.color }} />
-                              <span className="min-w-0 flex-1 truncate">色を選択</span>
-                              <FontAwesomeIcon icon={faPalette} className="h-3 w-3 text-slate-400" />
-                            </button>
-                            {editColorOpen && (
-                              <div className="absolute right-0 top-[calc(100%+8px)] z-30 w-60 rounded-xl border border-slate-200 bg-white p-3 shadow-xl shadow-slate-300/40">
-                                <div className="grid grid-cols-5 gap-2" role="group" aria-label="コース色">
-                                  <span className="col-span-5 mb-0.5 text-[10px] font-semibold text-slate-400">おすすめの色</span>
-                                  {COLORS.map((color) => (
-                                    <button key={color} type="button" aria-label={`色 ${color}`} aria-pressed={editForm.color === color}
-                                      onClick={() => { setEditForm((form) => ({ ...form, color })); setEditColorOpen(false); }}
-                                      className={`h-7 w-7 rounded-full border-2 transition hover:scale-110 focus:outline-none focus:ring-2 focus:ring-amber-300 ${editForm.color === color ? "border-slate-900" : "border-transparent"}`}
-                                      style={{ backgroundColor: color }} />
-                                  ))}
-                                </div>
-                                <label className="mt-3 flex cursor-pointer items-center gap-2 border-t border-slate-100 pt-3 text-xs font-medium text-slate-600">
-                                  <input type="color" value={editForm.color} onChange={(event) => setEditForm((form) => ({ ...form, color: event.target.value }))}
-                                    aria-label="好きな色を選択" className="h-8 w-10 cursor-pointer rounded-md border border-slate-200 bg-white p-1" />
-                                  <span className="min-w-0 flex-1">好きな色を選択</span>
-                                  <span className="font-mono text-[10px] uppercase text-slate-400">{editForm.color}</span>
-                                </label>
-                              </div>
-                            )}
-                          </div>
-                        </div>
                       </div>
                     </div>
                   </section>
@@ -1446,7 +1192,7 @@ export default function CoursesPage() {
                     targetKeys={editUsesCycles ? editCycles.map((cycle) => cycle.key) : ["standard"]} usesCycles={editUsesCycles} />
 
                   <div data-course-validation-field="cycles" className={editErrorFor("cycles") ? "rounded-2xl ring-2 ring-red-300 ring-offset-2" : undefined}>
-                    <CourseCyclesEditor usesCycles={editUsesCycles} cycles={editCycles} disabled={!canWrite}
+                    <CourseCyclesEditor defaultDrivers={editForm.max_drivers} usesCycles={editUsesCycles} cycles={editCycles} disabled={!canWrite}
                       onUsesCyclesChange={setEditUsesCycles} onCyclesChange={setEditCycles} sectionRef={operationSectionRef}
                       courseTimes={
                       <div>
@@ -1462,22 +1208,12 @@ export default function CoursesPage() {
                             </div>
                           ))}
                         </div>
-                        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_112px] gap-3">
-                          <label className="block min-w-0">
+                          <label className="mt-3 block min-w-0">
                             <span className="mb-1.5 block text-xs font-medium text-slate-500">集合場所</span>
                             <input type="text" value={editForm.meeting_place}
                               onChange={(event) => setEditForm((form) => ({ ...form, meeting_place: event.target.value }))}
-                              placeholder="集合場所"
                               className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100" />
                           </label>
-                          <label className="block">
-                            <span className="mb-1.5 block text-xs font-medium text-slate-500">人数</span>
-                            <DigitInput value={editForm.max_drivers === "" ? null : Number(editForm.max_drivers)} allowEmpty
-                              onValueChange={(value) => setEditForm((form) => ({ ...form, max_drivers: value == null ? "" : String(value) }))}
-                              placeholder="人数" ariaLabel="標準運行の人数"
-                              className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100" />
-                          </label>
-                        </div>
                       </div>
                       } />
                     {editErrorFor("cycles") && <p className="mt-2 text-xs font-medium text-red-600">{editErrorFor("cycles")?.message}</p>}
@@ -1485,23 +1221,13 @@ export default function CoursesPage() {
                 </div>
               )}
 
-              {/* 列2: 日額リース＋単価設定 */}
+              {/* 列2: 単価設定 */}
               {editModalTab === "pricing" && <div className="space-y-4">
                 {canViewPricing && <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1">日額リース代（円/稼働日）</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    value={editForm.daily_lease}
-                    onChange={(e) => setEditForm((f) => ({ ...f, daily_lease: e.target.value.replace(/\D/g, "") }))}
-                    placeholder="0"
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>}
-                {canViewPricing && <div className="pt-2 border-t border-slate-100">
                   <CourseRateEditor
                     ref={billingRef}
+                    dailyLease={editForm.daily_lease}
+                    onDailyLeaseChange={(daily_lease) => setEditForm((form) => ({ ...form, daily_lease }))}
                     courseId={editingCourse.id}
                     usesCycles={editUsesCycles}
                     cycles={editCycles}
@@ -1549,16 +1275,16 @@ export default function CoursesPage() {
                     : saving || autoSave === "saving"
                     ? "保存中…"
                     : autoSave === "saved"
-                      ? "自動保存しました"
+                      ? "保存しました"
                       : autoSave === "error"
                         ? "保存に失敗しました"
-                        : "変更は自動保存されます"}
+                        : ""}
                 </span>
                 <button
                   onClick={() => void closeEditModal()}
                   disabled={saving || closingEditModal}
                   aria-busy={closingEditModal || undefined}
-                  className="min-h-11 shrink-0 whitespace-nowrap px-4 py-1.5 bg-slate-800 text-white text-sm font-medium rounded hover:bg-slate-700 disabled:opacity-50 transition-colors"
+                  className="ml-auto min-h-11 shrink-0 whitespace-nowrap px-4 py-1.5 bg-slate-800 text-white text-sm font-medium rounded hover:bg-slate-700 disabled:opacity-50 transition-colors"
                 >
                   保存して閉じる
                 </button>

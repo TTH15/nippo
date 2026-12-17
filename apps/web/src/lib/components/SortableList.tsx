@@ -11,6 +11,8 @@ type Item = { id: string };
 type Props<T extends Item> = {
   items: T[];
   onReorder: (items: T[]) => void;
+  /** 離した・確定した・取り消したときに1回だけ呼ぶ。changed は開始時から順番が変わったか。 */
+  onFinish?: (items: T[], changed: boolean) => void;
   getLabel: (item: T) => string;
   children: (item: T, handle: ReactNode) => ReactNode;
   label: string;
@@ -19,7 +21,7 @@ type Props<T extends Item> = {
 };
 
 /** 単一の縦リスト用。入力・開閉とドラッグ操作をハンドルで分離する。 */
-export function SortableList<T extends Item>({ items, onReorder, getLabel, children, label, className, itemClassName }: Props<T>) {
+export function SortableList<T extends Item>({ items, onReorder, onFinish, getLabel, children, label, className, itemClassName }: Props<T>) {
   const helpId = useId();
   const [announcement, setAnnouncement] = useState("");
   const [active, setActive] = useState<{ id: string; keyboard: boolean } | null>(null);
@@ -56,6 +58,7 @@ export function SortableList<T extends Item>({ items, onReorder, getLabel, child
     setAnnouncement(cancel ? "並べ替えを取り消しました。" : `並べ替えを確定しました。${index + 1}番目です。`);
     activeRef.current = null;
     setActive(null);
+    onFinish?.(currentItems.current, currentItems.current.some((item, index) => item.id !== originalOrder.current[index]));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, id: string) => {
     if (event.key === " " || event.key === "Enter") {
@@ -77,6 +80,9 @@ export function SortableList<T extends Item>({ items, onReorder, getLabel, child
     }
   };
 
+  // 位置を測るのは並べ替えに関わる変化だけ。モーダルがスクロールを固定したとき等に、行が動いたと誤認して滑らせない。
+  const measureKey = `${active?.id ?? ""}|${items.map(item => item.id).join()}`;
+
   return <>
     <p id={helpId} className="sr-only">ハンドルをドラッグして並べ替え。キーボードはSpaceかEnterで開始、上下キーで移動、SpaceかEnterで確定、Escapeで取り消し。</p>
     <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
@@ -85,7 +91,7 @@ export function SortableList<T extends Item>({ items, onReorder, getLabel, child
         const byId = new Map(currentItems.current.map(item => [item.id, item]));
         if (ids.length === byId.size && ids.every(id => byId.has(id))) reorder(ids.map(id => byId.get(id)!));
       }}>
-      {items.map(item => <SortableItem key={item.id} id={item.id} label={getLabel(item)} helpId={helpId}
+      {items.map(item => <SortableItem key={item.id} id={item.id} measureKey={measureKey} label={getLabel(item)} helpId={helpId}
         active={active?.id === item.id} keyboard={active?.id === item.id && active.keyboard}
         disabled={items.length < 2 || (!!active && active.id !== item.id)}
         className={itemClassName?.(item)} onStart={() => start(item.id, false)} onFinish={finish}
@@ -96,8 +102,8 @@ export function SortableList<T extends Item>({ items, onReorder, getLabel, child
   </>;
 }
 
-function SortableItem({ id, label, helpId, active, keyboard, disabled, className, onStart, onFinish, onKeyDown, children }: {
-  id: string; label: string; helpId: string; active: boolean; keyboard: boolean; disabled: boolean;
+function SortableItem({ id, measureKey, label, helpId, active, keyboard, disabled, className, onStart, onFinish, onKeyDown, children }: {
+  id: string; measureKey: string; label: string; helpId: string; active: boolean; keyboard: boolean; disabled: boolean;
   className?: string; onStart: () => void; onFinish: (cancel?: boolean) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   children: (handle: ReactNode) => ReactNode;
@@ -105,21 +111,25 @@ function SortableItem({ id, label, helpId, active, keyboard, disabled, className
   const controls = useDragControls();
   const reduceMotion = useReducedMotion();
   const handleRef = useRef<HTMLButtonElement>(null);
+  // drag が有効な行は描画のたびに測られるため、つかんでいる間だけ有効にする。
+  const [grabbed, setGrabbed] = useState(false);
   return <Reorder.Item value={id} dragListener={false} dragControls={controls} layout="position"
+    layoutDependency={measureKey} drag={grabbed ? "y" : false}
     dragMomentum={false} transition={reduceMotion ? instantTransition : reorderTransition}
     dragTransition={{ bounceStiffness: 420, bounceDamping: 32, ...(reduceMotion ? { timeConstant: 0, restDelta: 100000 } : {}) }}
     whileDrag={reduceMotion ? undefined : { scale: 1.012, boxShadow: "0 14px 30px -12px rgb(15 23 42 / 0.28)" }}
     onDragStart={() => { handleRef.current?.focus({ preventScroll: true }); onStart(); }}
-    onDragEnd={() => onFinish()}
+    onDragEnd={() => { setGrabbed(false); onFinish(); }}
     onKeyDown={event => {
-      if (active && !keyboard && event.key === "Escape") { event.preventDefault(); controls.stop(); onFinish(true); }
+      if (active && !keyboard && event.key === "Escape") { event.preventDefault(); controls.stop(); setGrabbed(false); onFinish(true); }
     }}
     className={cn("relative rounded-xl border border-slate-200 bg-white", className, active && "border-amber-400 ring-2 ring-amber-100")}
     style={{ position: "relative" }}>
     {children(<button ref={handleRef} type="button" aria-label={`${label}を並べ替え`} aria-describedby={helpId}
       aria-pressed={active} disabled={disabled} title="ドラッグして並べ替え"
-      onPointerDown={event => { if (!disabled && !keyboard && event.isPrimary && event.button === 0) controls.start(event); }}
-      onPointerCancel={() => { controls.stop(); onFinish(true); }}
+      onPointerDown={event => { if (!disabled && !keyboard && event.isPrimary && event.button === 0) { setGrabbed(true); controls.start(event); } }}
+      onPointerUp={() => { if (!active) setGrabbed(false); }}
+      onPointerCancel={() => { controls.stop(); setGrabbed(false); onFinish(true); }}
       onKeyDown={onKeyDown} onBlur={() => { if (keyboard) onFinish(); }}
       className={cn("flex size-11 shrink-0 touch-none select-none items-center justify-center rounded-lg text-slate-400 outline-none transition-colors hover:bg-amber-50 hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-default disabled:opacity-30", active ? "cursor-grabbing bg-amber-50 text-slate-800" : "cursor-grab")}
     ><FontAwesomeIcon icon={faGripVertical} className="size-4"/></button>)}

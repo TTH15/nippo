@@ -126,7 +126,7 @@ function NameSlip({
         !disabled && "cursor-grab active:cursor-grabbing hover:-translate-y-px hover:shadow-sm",
         selected && "ring-2 ring-indigo-400 ring-offset-1",
       )}
-      style={{ borderLeftColor: color, borderLeftWidth: 3 }}
+      style={{ backgroundColor: `${color}26`, borderColor: `${color}66` }}
       title={disabled ? placement.label : `${placement.label}を選択`}
     >
       <FontAwesomeIcon icon={faGripVertical} className="h-2.5 w-2.5 shrink-0 text-slate-300" />
@@ -634,7 +634,7 @@ export default function ShiftMemoBoard({
                         )}
                       >
                         <div className="mb-2 flex items-center gap-2">
-                          <span className="h-5 w-1 rounded-full" style={{ backgroundColor: lane.color }} />
+                          <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: lane.color }} />
                           <h3 className="text-sm font-semibold text-slate-800">{lane.label}</h3>
                           <span className="ml-auto text-[10px] text-slate-400">{placements.length}枚</span>
                         </div>

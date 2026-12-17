@@ -130,11 +130,14 @@ export const CourseRateEditor = forwardRef<
     usesCycles?: boolean;
     cycles?: { cycleNo: number; label?: string | null }[];
     compact?: boolean;
+    /** 支払から引く日額リース代（円）。単価とは別にコース本体へ保存する。 */
+    dailyLease?: string;
+    onDailyLeaseChange?: (value: string) => void;
     previewData?: CourseRatePreviewData;
     onError: (msg: string) => void;
     onDirty?: () => void;
   }
->(function CourseRateEditor({ courseId, carrierId, usesCycles = false, cycles = [], compact = false, previewData, onError, onDirty }, ref) {
+>(function CourseRateEditor({ courseId, carrierId, usesCycles = false, cycles = [], compact = false, dailyLease = "", onDailyLeaseChange, previewData, onError, onDirty }, ref) {
   const [units, setUnits] = useState<Unit[]>([]);
   const [carrierMissing, setCarrierMissing] = useState(false);
   const [rates, setRates] = useState<Record<string, UnitRate>>({});
@@ -525,10 +528,7 @@ export const CourseRateEditor = forwardRef<
 
     return (
       <section className="relative z-10 min-w-0 self-start rounded-2xl border border-slate-200 bg-slate-50/95 p-4 shadow-sm sm:p-5">
-        <div className="mb-4 flex items-baseline justify-between gap-3">
-          <h3 className="text-lg font-bold text-slate-900">{revenue ? "売上" : "支払"}</h3>
-          <span className="text-[11px] text-slate-400">{revenue ? "取引先からの契約単価" : "ドライバーへの契約単価"}</span>
-        </div>
+        <h3 className="mb-3 text-lg font-bold text-slate-900">{revenue ? "売上" : "支払"}</h3>
 
         <RateModeField
           value={mode}
@@ -536,9 +536,6 @@ export const CourseRateEditor = forwardRef<
           onFixedChange={(enabled) => setSideMode(side, "fixed", enabled)}
           onPieceChange={(enabled) => setSideMode(side, "piece", enabled)}
         />
-        <AnimatedSection visible={mode === "BOTH"}>
-          <p className="mt-2 text-[11px] text-slate-500">日当と歩合（個数 × 単価）を合算します。</p>
-        </AnimatedSection>
 
         <div className="mt-5">
           <AnimatedSection visible={mode === "NONE"}>
@@ -585,9 +582,9 @@ export const CourseRateEditor = forwardRef<
               <div className="space-y-3">
                 <h4 className="font-semibold text-slate-800">歩合 <span className="text-xs font-normal text-slate-400">個数 × 単価</span></h4>
                 {carrierMissing ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">キャリアを設定すると歩合単価を入力できます。</div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">キャリアが未設定です</div>
                 ) : units.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-5 text-center text-xs text-slate-400">利用できる便・型がありません</div>
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-5 text-center text-xs text-slate-400">荷物の種類がありません</div>
                 ) : activeCycles.map((cycle) => (
                   <div key={cycle.cycleNo} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
                     {usesCycles && <div className="text-xs font-semibold text-slate-600">{cycle.label?.trim() || `C${cycle.cycleNo}`}</div>}
@@ -613,6 +610,18 @@ export const CourseRateEditor = forwardRef<
               </div>
           </AnimatedSection>
         </div>
+
+        {!revenue && onDailyLeaseChange && (
+          <label className="mt-5 flex items-center justify-between gap-3 whitespace-nowrap border-t border-slate-200 pt-4">
+            <span className="font-semibold text-slate-800">日額リース代 <span className="text-xs font-normal text-slate-400">控除</span></span>
+            <span className="flex items-center gap-1.5 text-xs text-slate-500">
+              <DigitInput value={dailyLease === "" ? null : Number(dailyLease)} allowEmpty placeholder="0" ariaLabel="日額リース代"
+                onValueChange={(value) => onDailyLeaseChange(value == null ? "" : String(value))}
+                className="w-24 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-right text-base font-semibold tabular-nums text-slate-900 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100" />
+              円
+            </span>
+          </label>
+        )}
       </section>
     );
   };
@@ -620,7 +629,7 @@ export const CourseRateEditor = forwardRef<
   return (
     <div className="text-sm">
       {createModeNoCarrier ? (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-8 text-center text-xs text-slate-500">基本情報でキャリアを選択してください。</div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-8 text-center text-xs text-slate-500">キャリアが未設定です</div>
       ) : loading ? (
         <p className="py-10 text-center text-xs text-slate-400">読み込み中…</p>
       ) : (
@@ -668,8 +677,7 @@ function RateModeField({ value, accent, onFixedChange, onPieceChange }: {
 }) {
   const activeBorder = accent === "blue" ? "has-[:checked]:border-blue-500" : "has-[:checked]:border-orange-500";
   return (
-    <div>
-      <div className="mb-1.5 text-[10px] text-slate-400">計算に使う単位</div>
+    <div role="group" aria-label="計算に使う単位">
       <div className="grid grid-cols-2 gap-2">
         <label className={`flex cursor-pointer items-center gap-2 rounded-lg border-2 border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 motion-safe:transition-[border-color,background-color,transform] motion-safe:duration-200 active:scale-[0.99] ${activeBorder}`}>
           <input type="checkbox" checked={hasFixed(value)} onChange={(event) => onFixedChange(event.target.checked)} className="h-4 w-4 rounded accent-slate-800 motion-safe:transition-transform motion-safe:duration-200 checked:scale-110" />
@@ -759,7 +767,7 @@ function TaxAmountPairFrame({ mode, value, exclusiveValue, onModeChange, onExclu
       <div role="button" tabIndex={0} onClick={() => onModeChange("excl")}
         onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onModeChange("excl"); } }}
         className={cardClass(mode === "excl")}>
-        <span className="mb-1 block text-[10px]">{mode === "excl" ? "契約単価・税抜" : "集計・税務用の税抜"}</span>
+        <span className="mb-1 block text-[10px]">{mode === "excl" ? "契約（税抜）" : "税抜"}</span>
         {mode === "excl"
           ? input
           : editableExclusive
@@ -771,7 +779,7 @@ function TaxAmountPairFrame({ mode, value, exclusiveValue, onModeChange, onExclu
       <div role="button" tabIndex={0} onClick={() => onModeChange("incl")}
         onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onModeChange("incl"); } }}
         className={cardClass(mode === "incl")}>
-        <span className="mb-1 block text-[10px]">{mode === "incl" ? "契約単価・税込" : "税込参考"}</span>
+        <span className="mb-1 block text-[10px]">{mode === "incl" ? "契約（税込）" : "税込"}</span>
         {mode === "incl" ? input : <span className="block py-1.5 text-right text-base font-semibold">¥{formatPrice(inclusive)}</span>}
       </div>
     </div>
@@ -811,18 +819,17 @@ function QuantityRuleField({ label, value, onChange }: {
         <input type="checkbox" checked={enabled}
           onChange={(e) => changeEnabled(e.target.checked)}
           className="h-4 w-4 rounded border-slate-300 accent-slate-800 motion-safe:transition-transform motion-safe:duration-200 checked:scale-110" />
-        最低個数を保証する
+        最低保証
       </label>
       <div className={`grid motion-safe:transition-[grid-template-rows,opacity,margin] motion-safe:duration-200 motion-safe:ease-out ${enabled ? "mt-2 grid-rows-[1fr] opacity-100" : "mt-0 grid-rows-[0fr] opacity-0"}`}>
         <div className="min-h-0 overflow-hidden">
           <label className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-            <span className="shrink-0">実績が</span>
             <DigitInput value={minimum}
               ariaLabel="最低保証個数"
               disabled={!enabled}
               onValueChange={(next) => onChange({ kind: "minimum", minimum: Math.max(0, next ?? 0), scope: "report" })}
               className="min-w-0 w-20 rounded border border-slate-300 bg-white px-2 py-1.5 text-right text-xs text-slate-700" />
-            <span>個以下のとき、{minimum.toLocaleString()}個として集計</span>
+            <span>個</span>
           </label>
         </div>
       </div>

@@ -24,7 +24,7 @@
 - 起動: `npm run preview:admin -- admin --port 3197` → `http://127.0.0.1:3197/preview/admin`（一覧）
 - ページ: `/preview/admin/<slug>`。登録済みは `dashboard`（/admin）・`vehicles`（/admin/vehicles）・`users`（/admin/users）・`courses`（/admin/courses）・`roles`（/admin/roles、API権限一覧）など。`roles` は既存のロール画面本体と架空のロール・メンバーを使用する。
 - ドライバー一覧: `npm run preview:admin -- admin --port 3197` → `/preview/admin/users?scenario=normal&role=admin`。本番ページと架空の認証状態を使い、SMS認証・パスキー登録の両状態をPC表・スマホ一覧で確認する。実認証・DBには接続しない。
-- コース管理: `/preview/admin/courses?scenario=normal&role=admin`。本番のコース管理ページと単価エディタを直接使い、新規コースの作成、売上・支払単価の入力を架空データで確認する。`empty` / `long-name` と共通の `loading` / `error` を切り替えられる。保存先はプレビュー内メモリのみ。
+- コース管理: `/preview/admin/courses?scenario=normal&role=admin`。本番のコース管理ページと単価エディタを直接使い、新規コースの作成、売上・支払単価の入力を架空データで確認する。`empty` / `long-name` と共通の `loading` / `error` を切り替えられる。保存先はプレビュー内メモリのみ。キャリア名から `/preview/admin/carriers` へ移り、区分の追加・編集がコース管理にも反映される（「初期化」で元に戻る）。
 - ドライバー詳細: `/preview/admin/users?scenario=normal&role=admin` の行を開く。基本情報に架空の生年月日を表示し、未登録例も含む。実在の本人情報は読み込まない。
 - データ状態: `?scenario=normal|empty|long-name|large|loading|error`（fixture 固有＋共通の loading/error。未知の値は normal）
 - 権限: `?role=admin|accounting|viewer`（本番のプリセット ADMIN / ACCOUNTING / ADMIN_VIEWER の capability 束を写す。メニューのロック・書込ボタン・コスト表示が本番と同じ判定で変わる）

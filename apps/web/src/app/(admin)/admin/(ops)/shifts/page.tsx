@@ -55,6 +55,7 @@ import { ImageExportDialog } from "@/lib/components/ImageExportDialog";
 import { ShiftDriverOrderDialog, type ShiftDriverOrderItem } from "@/lib/components/ShiftDriverOrderDialog";
 import { captureDispatchImage } from "@/lib/captureDispatchImage";
 import ShiftSubmitSettingsModal from "./ShiftSubmitSettingsModal";
+import { UsualCountModal } from "./UsualCountModal";
 import PendingChangesBar, { PENDING_CHANGES_KEY } from "./PendingChangesBar";
 import ShiftReadinessPanel, { SHIFT_READINESS_KEY } from "./ShiftReadinessPanel";
 import ShiftImportModal, { isImportableShiftFile, mergeImportFiles } from "./ShiftImportModal";
@@ -519,6 +520,7 @@ export default function ShiftsPage() {
     nextSlot: number;
     remainingCycleNos?: number[];
   } | null>(null);
+  const [usualCountCourseId, setUsualCountCourseId] = useState<string | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   // 同時編集カーソル（誰がどのセルを触っているか）。表示中は自動接続・未設定なら黙って無効。
   const [presenceName] = useState(() => getStoredDriver()?.name ?? "運営");
@@ -1530,6 +1532,15 @@ export default function ShiftsPage() {
     }
   };
 
+  /** コース別の見出しから「いつもの人数」を変える。保存できてから表に反映する。 */
+  const saveCourseUsualCount = async (courseId: string, count: number) => {
+    await apiFetch(`/api/admin/courses/${courseId}`, {
+      method: "PUT",
+      body: JSON.stringify({ max_drivers: count }),
+    });
+    setCourses((list) => list.map((c) => (c.id === courseId ? { ...c, max_drivers: count } : c)));
+  };
+
   /** 「いつもの人数」（courses.max_drivers）を更新。失敗しても割当自体は成立している前提 */
   const updateCourseUsualCount = async (courseId: string, count: number) => {
     const prev = courses;
@@ -1545,7 +1556,7 @@ export default function ShiftsPage() {
       setCourses(prev);
       setErrorState({
         title: "いつもの人数を更新できませんでした",
-        message: "この日の割当自体は保存されています。コース管理画面から人数を変更してください。",
+        message: "この日の割当自体は保存されています。表示の並びをコース軸にして、「いつも○人」から変更してください。",
         detail: e instanceof Error ? e.message : undefined,
       });
     }
@@ -2835,10 +2846,21 @@ export default function ShiftsPage() {
                             >
                               {courseShiftLabel(course)}
                             </span>
-                            <span className="mt-0.5 block text-[10px] text-slate-400">
-                              {display.shift && slotLabelById(course.slot_id) ? `${slotLabelById(course.slot_id)}・` : ""}
-                              いつも{usualSlots}人
-                            </span>
+                            {display.shift && slotLabelById(course.slot_id) && (
+                              <span className="mt-0.5 block text-[10px] text-slate-400">{slotLabelById(course.slot_id)}</span>
+                            )}
+                            {canManageCourses ? (
+                              <button
+                                type="button"
+                                onClick={() => setUsualCountCourseId(course.id)}
+                                aria-label={`${courseShiftLabel(course)}のいつもの人数（${usualSlots}人）を変更`}
+                                className="mt-1 flex min-h-8 items-center whitespace-nowrap rounded-md border border-slate-200 px-2 text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50"
+                              >
+                                いつも{usualSlots}人
+                              </button>
+                            ) : (
+                              <span className="mt-0.5 block whitespace-nowrap text-[10px] text-slate-400">いつも{usualSlots}人</span>
+                            )}
                           </td>
                           {displayDates.map((date) => {
                             const tone = shiftDayTone(date, today);
@@ -3656,6 +3678,14 @@ export default function ShiftsPage() {
               </div>
             </div>
           </div>
+        );
+      })()}
+
+      {usualCountCourseId && (() => {
+        const course = courses.find((c) => c.id === usualCountCourseId);
+        return course && (
+          <UsualCountModal key={course.id} courseName={courseShiftLabel(course)} count={Math.max(1, course.max_drivers ?? 1)}
+            onSave={(count) => saveCourseUsualCount(course.id, count)} onClose={() => setUsualCountCourseId(null)} />
         );
       })()}
 

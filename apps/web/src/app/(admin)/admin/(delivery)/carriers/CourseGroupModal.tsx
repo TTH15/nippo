@@ -3,16 +3,16 @@
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { ConfirmDialog } from "@/lib/components/ConfirmDialog";
-import { CoursePicker, type PickableCourse } from "@/lib/components/CoursePicker";
 import { EditorModal } from "@/lib/components/EditorModal";
 import { MAX_GROUP_NAME, type CourseGroup } from "@/lib/courseGroups";
 import { Button } from "@/lib/ui/button";
 
 /** 区分の名前と、そこに入れるコースを決める。courses は同じキャリアの稼働中のコースだけ。 */
-export function CourseGroupModal({ carrier, group, courses, onClose, onSaved }: {
+export function CourseGroupModal({ carrier, group, groups, courses, onClose, onSaved }: {
   carrier: { id: string; name: string };
   group: CourseGroup | null;
-  courses: (PickableCourse & { group_id?: string | null })[];
+  groups: CourseGroup[];
+  courses: { id: string; name: string; color: string; group_id?: string | null }[];
   onClose: () => void;
   onSaved: () => Promise<unknown>;
 }) {
@@ -22,6 +22,13 @@ export function CourseGroupModal({ carrier, group, courses, onClose, onSaved }: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
+
+  // 開いたときの並びのまま動かさない。入れやすい順に、この区分 → 区分なし → ほかの区分。
+  const [choices] = useState(() => {
+    const groupName = (id?: string | null) => groups.find(item => item.id === id)?.name;
+    const rank = (id?: string | null) => group && id === group.id ? 0 : groupName(id) ? 2 : 1;
+    return [...courses].sort((a, b) => rank(a.group_id) - rank(b.group_id)).map(course => ({ ...course, other: rank(course.group_id) === 2 ? groupName(course.group_id) : undefined }));
+  });
 
   const run = async (action: () => Promise<unknown>) => {
     if (busy) return;
@@ -56,10 +63,20 @@ export function CourseGroupModal({ carrier, group, courses, onClose, onSaved }: 
           <input type="text" value={name} maxLength={MAX_GROUP_NAME} placeholder="例: EC" disabled={busy} onChange={event => setName(event.target.value)}
             className="h-11 w-full rounded-lg border border-slate-200 px-3 text-base focus:border-slate-400 focus:outline-none sm:text-sm" />
         </label>
-        <div>
-          <p className="mb-1.5 text-xs font-medium text-slate-500">コース</p>
-          <CoursePicker courses={courses} selectedIds={selected} disabled={busy}
-            onToggle={id => setSelected(current => current.includes(id) ? current.filter(other => other !== id) : [...current, id])} />
+        <div role="group" aria-label="入れるコース">
+          <p className="mb-1.5 text-xs font-medium text-slate-500">入れるコース<span className="ml-1.5 tabular-nums">{selected.length}</span></p>
+          <div className="flex flex-wrap gap-1.5">
+            {choices.map(course => {
+              const on = selected.includes(course.id);
+              return <button key={course.id} type="button" aria-pressed={on} disabled={busy}
+                onClick={() => setSelected(current => on ? current.filter(id => id !== course.id) : [...current, course.id])}
+                className={`inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 ${on ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>
+                <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: course.color }} />
+                <span className="truncate">{course.name}</span>
+                {course.other && <span className={`max-w-24 shrink-0 truncate text-xs font-normal ${on ? "text-slate-300" : "text-slate-500"}`}>{course.other}</span>}
+              </button>;
+            })}
+          </div>
         </div>
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       </form>

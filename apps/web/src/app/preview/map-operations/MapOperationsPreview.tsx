@@ -176,7 +176,7 @@ function DesignSummary({ open, onToggle }: { open: boolean; onToggle: () => void
               <p className="mt-1 leading-5 text-slate-500">実際に停めた場所を記録</p>
             </div>
           </div>
-          <p className="mt-3 border-l-2 border-amber-400 pl-3 text-xs leading-5 text-slate-600">
+          <p className="mt-3 text-xs leading-5 text-slate-600">
             地図は判断する場所です。配車の正本はシフト、駐車の実績は記録から受け取ります。
             3D車両は識別を助けますが、色や灯火だけで状態を伝えません。
           </p>

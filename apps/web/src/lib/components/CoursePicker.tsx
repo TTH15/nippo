@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
+import { faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
 
 // ============================================================
 // コース選択（承認モーダル・ドライバー編集などで共用）。
@@ -10,7 +10,7 @@ import { faCheck, faMagnifyingGlass } from "@fortawesome/free-solid-svg-icons";
 //   ① キャリア（ヤマト / Amazon / 郵便局…）と、会社が作った区分（EC / リテール…）で見出しグループ化
 //   ② 各チップにコース色のドット（シフト表と同じ色の記憶が使える）
 //   ③ 絞り込み入力（コースが増えても寿命が長い対策）
-// の3点で走査コストを下げる。選択済みはチェック＋濃色で明示する。
+// の3点で走査コストを下げる。選択済みは色だけで示し、選んでも幅を変えない。
 // ============================================================
 
 export type PickableCourse = {
@@ -89,13 +89,10 @@ export function CoursePicker({
       {groups.length === 0 ? (
         <p className="py-2 text-xs text-slate-400">{query ? "該当するコースがありません" : emptyLabel}</p>
       ) : (
-        groups.map(({ carrier, group, list }) => (
+        groups.map(({ carrier, group, list }, index) => (
           <div key={`${carrier}|${group ?? ""}`}>
-            <p className="mb-1 text-[11px] font-semibold text-slate-400">
-              {carrier}
-              {group && <span className="ml-1.5 text-slate-600">{group}</span>}
-              <span className="ml-1 font-normal text-slate-300">{list.length}</span>
-            </p>
+            {groups[index - 1]?.carrier !== carrier && <p className="mb-1 text-xs font-semibold text-slate-700">{carrier}</p>}
+            {(group || groups[index - 1]?.carrier === carrier) && <p className="mb-1 text-[11px] font-medium text-slate-500">{group ?? "区分なし"}</p>}
             <div className="flex flex-wrap gap-1.5">
               {list.map((c) => {
                 const on = selected.has(c.id);
@@ -104,6 +101,7 @@ export function CoursePicker({
                     key={c.id}
                     type="button"
                     disabled={disabled}
+                    aria-pressed={on}
                     onClick={() => onToggle(c.id)}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
                       on
@@ -111,14 +109,10 @@ export function CoursePicker({
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                     }`}
                   >
-                    {on ? (
-                      <FontAwesomeIcon icon={faCheck} className="h-3 w-3" />
-                    ) : (
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: c.color || "#cbd5e1" }}
-                      />
-                    )}
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: c.color || "#cbd5e1" }}
+                    />
                     {c.name}
                   </button>
                 );

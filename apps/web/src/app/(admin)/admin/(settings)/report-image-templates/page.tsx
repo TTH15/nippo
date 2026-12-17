@@ -481,9 +481,9 @@ export default function ReportImageTemplatesPage() {
     <AdminLayout>
       <div className="mx-auto max-w-6xl px-4 py-6">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <Link href="/admin/carriers" className="text-xs text-slate-500 hover:text-slate-800">
+          <Link href={carrierId ? `/admin/carriers?carrier=${carrierId}` : "/admin/carriers"} className="text-xs text-slate-500 hover:text-slate-800">
             <FontAwesomeIcon icon={faArrowLeft} className="mr-1 h-3 w-3" />
-            {carrier ? `${carrier.name}の設定` : "キャリア／フォーム設計"}
+            {carrier ? `${carrier.name}の設定` : "キャリア設定"}
           </Link>
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900">
             <FontAwesomeIcon icon={faImage} className="h-5 w-5 text-slate-400" />
@@ -752,8 +752,8 @@ export default function ReportImageTemplatesPage() {
                                       <CustomSelect
                                         value={field.unitId}
                                         onChange={(value) => patchField(field.id, { unitId: value, fieldKey: "" })}
-                                        options={[{ value: "", label: "報告単位" }, ...unitOptions.map(({ value, label }) => ({ value, label }))]}
-                                        ariaLabel="報告単位"
+                                        options={[{ value: "", label: "荷物の種類" }, ...unitOptions.map(({ value, label }) => ({ value, label }))]}
+                                        ariaLabel="荷物の種類"
                                         size="sm"
                                         clearable={false}
                                         disabled={!canWrite}

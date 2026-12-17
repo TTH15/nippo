@@ -51,7 +51,7 @@ import { onboardingFixture } from "./onboarding";
 import { dashboardFixture } from "./dashboard";
 import { vehiclesFixture } from "./vehicles";
 import { usersFixture } from "./users";
-import { coursesFixture } from "./courses";
+import { carriersFixture, coursesFixture } from "./courses";
 import RolesPage from "@/app/(admin)/admin/(resource)/roles/page";
 import { rolesFixture } from "./roles";
 import { mapFixture } from "./map";
@@ -83,7 +83,7 @@ import RecordFormsPage from "@/app/(admin)/admin/(ops)/record-forms/page";
 import MiscReportsPage from "@/app/(admin)/admin/(ops)/misc-reports/page";
 import OtherReportsPage from "@/app/(admin)/admin/(ops)/misc-reports/others/page";
 import { utilityLoadingFixture } from "./loadingAudit";
-import { carriersFixture, deliveryFixture, eventsFixture, notificationsFixture, driverNotificationsFixture, rewardsFixture, adjustmentsFixture } from "./loadingAudit";
+import { deliveryFixture, eventsFixture, notificationsFixture, driverNotificationsFixture, rewardsFixture, adjustmentsFixture } from "./loadingAudit";
 
 export type PreviewPageEntry = {
   /** URLの末尾（/preview/admin/<slug>） */
@@ -94,6 +94,19 @@ export type PreviewPageEntry = {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const entry = <S,>(slug: string, fixture: PreviewFixture<S>, Page: ComponentType): PreviewPageEntry => ({ slug, fixture: fixture as PreviewFixture<any>, Page });
+
+// 画面を行き来しても変更が残るように、同じデータを使うページでは状態を共有する。「初期化」で消える。
+const sharedStates = new Map<string, unknown>();
+const shared = <S,>(name: string, fixture: PreviewFixture<S>): PreviewFixture<S> => ({
+  ...fixture,
+  createState: (context) => {
+    const key = `${name}:${context.scenario}`;
+    const fresh = fixture.createState(context);
+    if (!sharedStates.has(key)) sharedStates.set(key, fresh);
+    return sharedStates.get(key) as S;
+  },
+  onReset: (context) => { sharedStates.delete(`${name}:${context.scenario}`); fixture.onReset?.(context); },
+});
 
 export const PREVIEW_PAGES: PreviewPageEntry[] = [
   entry("external-connections", externalConnectionsFixture, ExternalConnectionsPage),
@@ -109,7 +122,7 @@ export const PREVIEW_PAGES: PreviewPageEntry[] = [
   entry("platform-home", { ...utilityLoadingFixture, id: "platform-home", title: "運営窓口", pathname: "/platform" }, PlatformHomePreview),
   entry("platform-applications", { ...utilityLoadingFixture, id: "platform-applications", title: "会社の申請", pathname: "/platform/applications" }, PlatformApplicationsPreview),
   entry("home-loading", { id: "home-loading", title: "ホームの遷移待ち", pathname: "/", scenarios: { normal: { label: "通常" } }, createState: () => null, read: () => undefined }, HomeLoadingPreview),
-  entry("carriers", carriersFixture, CarriersPage),
+  entry("carriers", shared("courses", carriersFixture), CarriersPage),
   entry("delivery", deliveryFixture, DeliveryPage),
   entry("events", eventsFixture, EventsPage),
   entry("notifications", notificationsFixture, NotificationsPage),
@@ -138,7 +151,7 @@ export const PREVIEW_PAGES: PreviewPageEntry[] = [
   entry("users", usersFixture, UsersPage),
   entry("users-pending", usersPendingFixture, UsersPendingPage),
   entry("bank-cleanup", bankCleanupFixture, BankCleanupPage),
-  entry("courses", coursesFixture, CoursesPage),
+  entry("courses", shared("courses", coursesFixture), CoursesPage),
   entry("roles", rolesFixture, RolesPage),
   entry("payments", paymentsFixture, PaymentsPage),
   entry("account", accountFixture, AccountPage),

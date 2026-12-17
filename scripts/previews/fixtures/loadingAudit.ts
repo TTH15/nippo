@@ -10,11 +10,6 @@ const carrier = { id: "carrier-preview", name: "見本配送", code: "SAMPLE", a
 const event = { id: "event-preview", name: "見本イベント", description: "", starts_on: "2026-11-01", ends_on: "2026-11-30", status: "active", created_at: "2026-11-01T00:00:00Z", scoring_rule: { version: 1, rules: [] } };
 const notificationSettings = { assignmentEnabled: false, assignmentSendAt: "18:00", assignmentIncludeMeeting: false, assignmentIncludeVehicle: false, restDayEnabled: false, changeEnabled: false, lineMonthlyLimit: null };
 
-export const carriersFixture: PreviewFixture<null> = {
-  id: "carriers", title: "キャリア", pathname: "/admin/carriers", scenarios,
-  createState: () => null,
-  read: (_state, { path }, { scenario }) => path === "/api/admin/carriers" ? { carriers: scenario === "empty" ? [] : [carrier] } : path === "/api/admin/report-image-templates" ? { templates: [] } : undefined,
-};
 export const deliveryFixture: PreviewFixture<null> = {
   id: "delivery", title: "配達実績", pathname: "/admin/delivery", scenarios,
   createState: () => null,

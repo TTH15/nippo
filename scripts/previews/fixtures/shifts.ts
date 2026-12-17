@@ -292,6 +292,12 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
     const { path, body } = request;
     const flow = writeReportFlow(request, scenario, role); if (flow !== undefined) return flow;
     const record = (driverId: string,date: string,title: string,detail = "") => state.history.push({ id: String(state.revision++), at: new Date().toISOString(), actor: "見本管理者", driverId,date,title,detail });
+    const usualCourse = state.courses.find(course => path === `/api/admin/courses/${course.id}`);
+    if (usualCourse) {
+      if (!driver.capabilities.includes("can_manage_courses")) throw new Error("この操作の権限がありません。");
+      usualCourse.max_drivers = Math.max(1, Math.floor(Number(body.max_drivers)) || 1);
+      return { course: usualCourse };
+    }
     if (path === "/api/admin/shifts/corrections/vehicle") {
       if (role !== "admin") throw new Error("権限がありません");
       const row = state.shifts.find(s => s.id===body.shiftId && s.driver_id===body.driverId && s.shift_date===body.date);
