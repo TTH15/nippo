@@ -3,10 +3,10 @@ import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import ReportSourceImageField from "./ReportSourceImageField";
 import type { ReportImageOutcome } from "@/lib/ocr/reportImageReader";
 import type { ShiftForm } from "@repo/core/types";
-const mocks=vi.hoisted(()=>({ api:vi.fn(),upload:vi.fn(),read:vi.fn(),refresh:vi.fn(),persistFails:false }));
+const mocks=vi.hoisted(()=>({ api:vi.fn(),upload:vi.fn(),read:vi.fn(),refresh:vi.fn(),persistFails:false,images:[] as {status:string;course_id:string|null}[],templates:[{key:"test",version:"1",name:"表"}] as unknown[] }));
 vi.mock("@/lib/api",()=>({apiFetch:mocks.api,apiUpload:mocks.upload}));
-vi.mock("@/lib/useApi",()=>({useApi:(key:string)=>({ data:key.includes("templates") ? {templates:[{key:"test",version:"1",name:"表"}]} : {images:[]},refresh:mocks.refresh })}));
-vi.mock("@/lib/ocr/reportImageReader",()=>({prefetchReportImageReader:vi.fn(),releaseReaders:vi.fn(),readReportImage:mocks.read}));
+vi.mock("@/lib/useApi",()=>({useApi:(key:string)=>({ data:key.includes("templates") ? {templates:mocks.templates} : {images:mocks.images},refresh:mocks.refresh })}));
+vi.mock("@/lib/ocr/reportImageReader",()=>({retainReportImageReader:()=>()=>{},readReportImage:mocks.read}));
 vi.mock("./ReportImageReviewSheet",()=>({ReportImageReviewSheet:({rows,onConfirm,saving}:{rows:{targetFormKey?:string}[];onConfirm:()=>void;saving:boolean})=><div><p>反映先の確認</p><p>{rows[0]?.targetFormKey}</p><button onClick={onConfirm} disabled={saving}>確認して反映</button></div>}));
 const shift:ShiftForm={courseId:"course",cycleNo:1,cycleLabel:"C1",courseName:"昼",color:null,carrierId:null,carrierName:"配送",existing:null,
  units:[{id:"u",name:"宅配",code:null,billingType:"PER_PIECE",fields:[{fieldKey:"done",label:"完了",inputType:"INT",required:false,groupLabel:"午前"}]}]};
@@ -17,8 +17,8 @@ function outcome():ReportImageOutcome {
 }
 function upload(container:HTMLElement) {fireEvent.change(container.querySelector('input[type="file"]')!,{target:{files:[new File(["image"],"sample.png",{type:"image/png"})]}});}
 beforeEach(()=>{
- mocks.persistFails=false;
- mocks.api.mockImplementation(async(_path:string,init?:RequestInit)=>{if(init?.method==="POST"&&mocks.persistFails) throw Error("failed"); return {templates:[{key:"test",version:"1",name:"表"}]};});
+ mocks.persistFails=false;mocks.images=[];mocks.templates=[{key:"test",version:"1",name:"表"}];
+ mocks.api.mockImplementation(async(_path:string,init?:RequestInit)=>{if(init?.method==="POST"&&mocks.persistFails) throw Error("failed"); return {templates:mocks.templates};});
  mocks.upload.mockResolvedValue({id:"image-1",duplicate:"none",capturedAt:null,capturedAtSource:"unknown"});
  mocks.read.mockResolvedValue(outcome());mocks.refresh.mockResolvedValue(undefined);
  vi.stubGlobal("Image",class {naturalWidth=100;naturalHeight=100;onload:(()=>void)|null=null;set src(_s:string){queueMicrotask(()=>this.onload?.());}});
@@ -39,6 +39,26 @@ it("読取中に日付が変わった結果を、新しい日の日報へ反映�
  const apply=vi.fn();const {container,rerender}=render(<ReportSourceImageField reportDate="2026-10-17" shifts={[shift]} courseId="course" onApply={apply}/>);
  upload(container);await waitFor(()=>expect(mocks.read).toHaveBeenCalled());
  rerender(<ReportSourceImageField reportDate="2026-10-18" shifts={[shift]} courseId="course" onApply={apply}/>);
- finish(outcome());await waitFor(()=>expect(screen.getByRole("button",{name:"スクリーンショットから件数を読み取る"}).hasAttribute("disabled")).toBe(false));
+ finish(outcome());await waitFor(()=>expect(screen.getByRole("button",{name:"写真から件数を読み取る"}).hasAttribute("disabled")).toBe(false));
  expect(apply).not.toHaveBeenCalled();expect(screen.queryByText("反映先の確認")).toBeNull();
+});
+it("別のコースへ出した画像は数えず、コース不明の画像は1コースの日だけ数える",()=>{
+ mocks.images=[{status:"confirmed",course_id:"course"},{status:"received",course_id:"other"},{status:"received",course_id:null}];
+ const {rerender}=render(<ReportSourceImageField reportDate="2026-10-17" shifts={[shift]} courseId="course"/>);
+ expect(screen.getByText("添付1枚 · 確認済み1枚")).toBeTruthy();
+ rerender(<ReportSourceImageField reportDate="2026-10-17" shifts={[shift]} courseId="course" includeUnassigned/>);
+ expect(screen.getByText("添付2枚 · 確認済み1枚")).toBeTruthy();
+});
+it("別のコースの配完表と分かった画像は、件数を入れずに知らせる",async()=>{
+ const definition=(fieldKey:string)=>({fields:[{unitId:"u",fieldKey}],match:{required:[]}});
+ mocks.templates=[{key:"own",version:"1",name:"昼",definition:definition("done")},{key:"test",version:"1",name:"夜",definition:definition("night")}];
+ const apply=vi.fn();const {container}=render(<ReportSourceImageField reportDate="2026-10-17" shifts={[shift]} courseId="course" onApply={apply}/>);
+ upload(container);await waitFor(()=>expect(screen.getByRole("alert").textContent).toContain("別のコースの配完表"));
+ expect(mocks.read.mock.calls[0][1].map((item:{key:string})=>item.key)).toEqual(["own","test"]);expect(apply).not.toHaveBeenCalled();
+});
+it("このコースに合う様式がなければ、読み取らずに添付だけする",async()=>{
+ mocks.templates=[{key:"test",version:"1",name:"夜",definition:{fields:[{unitId:"u",fieldKey:"night"}]}}];
+ const {container}=render(<ReportSourceImageField reportDate="2026-10-17" shifts={[shift]} courseId="course"/>);
+ expect(screen.getByRole("button",{name:"写真を添付"})).toBeTruthy();
+ upload(container);await waitFor(()=>expect(mocks.refresh).toHaveBeenCalled());expect(mocks.read).not.toHaveBeenCalled();expect(screen.queryByRole("alert")).toBeNull();
 });

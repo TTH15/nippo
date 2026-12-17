@@ -37,7 +37,7 @@ const PLACES = [
   { id: "place-suita", name: "吹田 待機", lat: 34.7645, lng: 135.5158, icon: "parking", slots: [] },
 ];
 
-type SourceImage = { id: string; report_date: string; status: string; received_at: string; original_filename: string | null; byte_size: number };
+type SourceImage = { id: string; course_id: string | null; report_date: string; status: string; received_at: string; original_filename: string | null; byte_size: number };
 
 type State = { places: typeof PLACES; submissions: unknown[]; phoneVerified: boolean; hasPasskey: boolean;
   recent: boolean; smsSent: boolean; challenge: string | null; attempts: number; statusFailures: number;
@@ -62,6 +62,12 @@ const fixtureParkingStage = (scenario: string, body: Record<string, unknown>) =>
   const stage = vehicleId && vehicleReturnRequired(scenario) ? "required" : "not_required";
   writeParkingFixture(scenario, { vehicleId, stage, reportDate: String(body.reportDate), receiptKey: String(body.clientKey), attempts: 0, pendingCourseCount });
   return { reportSaved: true, parkingStage: stage, parkingVehicleId: vehicleId };
+};
+
+/** どのコースの欄から出したか。本番と同じく meta に入っている */
+const sourceImageCourse = (body: unknown): string | null => {
+  const meta = body instanceof FormData ? body.get("meta") : (body as { meta?: unknown })?.meta;
+  try { return (typeof meta === "string" ? JSON.parse(meta) as { courseId?: string } : meta as { courseId?: string } | undefined)?.courseId ?? null; } catch { return null; }
 };
 
 export const submitFixture: PreviewFixture<State> = {
@@ -103,7 +109,7 @@ export const submitFixture: PreviewFixture<State> = {
     phoneVerified: scenario.startsWith("parking-") || ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario), hasPasskey: scenario.startsWith("parking-") || ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario),
     recent: false, smsSent: false, challenge: null, attempts: 0, statusFailures: scenario === "setup-error" ? 1 : 0,
     sourceImages: scenario === "image-reupload" ? ["confirmed", "received"].map((status, index) => ({
-      id: `preview-image-${index + 1}`, status, original_filename: `sample-${index + 1}.png`,
+      id: `preview-image-${index + 1}`, course_id: SHIFT.courseId, status, original_filename: `sample-${index + 1}.png`,
       report_date: new Date().toISOString().slice(0, 10), received_at: new Date().toISOString(), byte_size: 120000,
     })) : [], readings: [], imageTemplates: scenario !== "no-image-template", rewardFetchFailures: scenario === "post-error" ? 1 : 0 }),
   onReset: ({ scenario }) => {
@@ -210,6 +216,7 @@ export const submitFixture: PreviewFixture<State> = {
     if (path === "/api/reports/source-images" && method === "POST") {
       const image: SourceImage = {
         id: `preview-image-${state.sourceImages.length + 1}`,
+        course_id: sourceImageCourse(body),
         report_date: new Date().toISOString().slice(0, 10),
         status: "received",
         received_at: new Date().toISOString(),

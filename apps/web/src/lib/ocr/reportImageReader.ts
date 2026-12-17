@@ -130,7 +130,22 @@ export async function releaseReaders(): Promise<void> {
 
 /** 言語データ（数MB）を先に温めておく。画像を選んだ直後の待ち時間を減らす */
 export function prefetchReportImageReader(): void {
-  void getPageWorker().catch(() => undefined);
+  // 見出し用の準備が終わってから数字用も用意する。件数を読む段で初めて起動すると、その分だけ待たせる
+  void getPageWorker().then(() => getDigitWorker()).catch(() => undefined);
+}
+
+let readerUsers = 0;
+/** 写真欄はコースごとに並ぶ。どれか1つが消えても、ほかの欄が使う読み取り処理は止めない */
+export function retainReportImageReader(): () => void {
+  readerUsers += 1;
+  prefetchReportImageReader();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    readerUsers -= 1;
+    if (readerUsers === 0) void releaseReaders();
+  };
 }
 
 function makeCanvas(width: number, height: number): HTMLCanvasElement {
@@ -528,11 +543,19 @@ const uniqueRotations = (templates: readonly ImageTemplate[]): Rotation[] => {
   return Array.from(new Set<Rotation>([...hints, 0, 90, 270, 180]));
 };
 
+let lastRead: Promise<unknown> = Promise.resolve();
+export function readReportImage(...args: Parameters<typeof readOne>): Promise<ReportImageOutcome> {
+  // 読み取り処理は1つを使い回し、途中で読み方の設定も切り替える。同時に走らせると結果が混ざるため1枚ずつ読む
+  const next = lastRead.then(() => readOne(...args), () => readOne(...args));
+  lastRead = next.catch(() => undefined);
+  return next;
+}
+
 /**
  * 1枚を読む。様式の向きヒントから順に試し、当てはまった様式で値まで読む。
  * どの様式にも当てはまらなければ template=null を返す（手入力のまま進める）。
  */
-export async function readReportImage(
+async function readOne(
   file: Blob,
   templates: readonly ImageTemplate[],
   options: { reportDate?: string | null; onStep?: (step: string) => void } = {},
