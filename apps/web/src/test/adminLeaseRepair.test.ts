@@ -33,6 +33,8 @@ class Query {
   select() { return this; }
   eq(k: string, v: unknown) { this.filters.push(r => r[k] === v); return this; }
   in(k: string, v: unknown[]) { this.filters.push(r => v.includes(r[k])); return this; }
+  neq(k: string, v: unknown) { this.filters.push(r => r[k] !== v); return this; }
+  not(k: string, _op: string, v: unknown) { return this.neq(k, v); }
   is(k: string, v: unknown) { return this.eq(k,v); }
   gte(k: string, v: string) { this.filters.push(r => r[k] >= v); return this; }
   lte(k: string, v: string) { this.filters.push(r => r[k] <= v); return this; }
@@ -183,6 +185,17 @@ describe("シフトと配車の会社境界", () => {
       expect(await (await periodPost(request({ ...body, detach: true }))).json()).toEqual({ ok: true });
       expect(writes).toEqual(["shifts", "vehicle_loans"]);
       expect(tables.shifts[0].vehicle_id).toBeNull();
+    });
+    it("単発案件で使う車も重なりとして返し、確認後に外す。中止と他社の案件は数えない", async () => {
+      tables.shifts = [];
+      const member = (n: number, org: string, status: string) => ({ id: id(n), job_id: id(n + 10), driver_id: null, display_name: "応援", drivers: null, vehicle_id: vehicle,
+        spot_jobs: { job_date: "2099-09-02" }, "spot_jobs.org_id": org, "spot_jobs.status": status, "spot_jobs.job_date": "2099-09-02" });
+      tables.spot_job_members = [member(20, "org-a", "planned"), member(21, "org-a", "cancelled"), member(22, "org-b", "planned")];
+      const body = { vehicleId: vehicle, period: { start, end }, reason: "故障" };
+      expect(await (await periodPost(request(body))).json()).toEqual({ ok: false, canDetach: true, conflicts: [{ date: "2099-09-02", driverName: "応援" }] });
+      expect(writes).toEqual([]);
+      expect(await (await periodPost(request({ ...body, detach: true }))).json()).toEqual({ ok: true });
+      expect(tables.spot_job_members.map(m => m.vehicle_id)).toEqual([null, vehicle, vehicle]);
     });
     it("終わり未定は車両の使用不可として保存し、解除で戻す", async () => {
       tables.shifts = [];

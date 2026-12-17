@@ -6,6 +6,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBriefcase, faPlus, faPen, faTrash, faChevronLeft, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import { AdminLayout } from "@/lib/components/AdminLayout";
 import { Skeleton } from "@/lib/components/Skeleton";
+import { VehiclePlate } from "@/lib/components/VehiclePlate";
 import { ConfirmDialog } from "@/lib/components/ConfirmDialog";
 import { ErrorDialog } from "@/lib/components/ErrorDialog";
 import { apiFetch } from "@/lib/api";
@@ -16,7 +17,7 @@ import { Button } from "@/lib/ui/button";
 import { todayJST, currentMonthJST, reportDateStrToDate } from "@/lib/date";
 import { formatMonthDayJP } from "@repo/core/logic/calendar";
 import { SpotJobModal } from "./SpotJobModal";
-import { STATUS_LABEL, type MemberCandidate, type SpotJob, type SpotJobSavePayload } from "./types";
+import { STATUS_LABEL, type MemberCandidate, type SpotJob, type SpotJobSavePayload, type SpotJobsResponse } from "./types";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"] as const;
 
@@ -51,7 +52,7 @@ export default function SpotJobsPage() {
     setCanWrite(hasCapability("can_manage_shifts"));
   }, []);
 
-  const { data, error, isInitialLoading, mutate } = useApi<{ jobs: SpotJob[]; drivers: MemberCandidate[] }>(
+  const { data, error, isInitialLoading, mutate } = useApi<SpotJobsResponse>(
     `/api/admin/spot-jobs?month=${month}`,
   );
 
@@ -77,6 +78,7 @@ export default function SpotJobsPage() {
 
   const jobs = data?.jobs ?? [];
   const drivers = data?.drivers ?? [];
+  const vehicleById = useMemo(() => new Map((data?.vehicles ?? []).map((v) => [v.id, v])), [data?.vehicles]);
   const driverNames = useMemo(() => new Map(drivers.map((d) => [d.id, d.name])), [drivers]);
 
   const load = useCallback(() => mutate(), [mutate]);
@@ -142,13 +144,8 @@ export default function SpotJobsPage() {
     });
   }
 
-  function memberLabel(job: SpotJob): string {
-    if (job.members.length === 0) return "—";
-    return job.members
-      .map((m) => (m.driverId ? (driverNames.get(m.driverId) ?? "（不明）") : (m.displayName ?? "")))
-      .filter(Boolean)
-      .join("、");
-  }
+  const memberName = (m: SpotJob["members"][number]) =>
+    m.driverId ? (driverNames.get(m.driverId) ?? "（不明）") : (m.displayName ?? "");
 
   function timeLabel(job: SpotJob): string {
     if (!job.meetingTime && !job.endTime) return "—";
@@ -179,17 +176,11 @@ export default function SpotJobsPage() {
             )}
           </div>
         </div>
-        <p className="text-xs text-slate-500 mb-5 leading-relaxed">
-          コースを作らない一日きりの仕事と、その日の参加者（登録メンバー・その日だけの人）を記録します。
-          金額はどちらも<b>参考値</b>で、請求・給与の確定計算には使われません。
-        </p>
-
         {isInitialLoading ? (
           <Skeleton className="h-64 w-full" />
         ) : jobs.length === 0 ? (
           <div className="py-16 text-center text-slate-400 text-sm">
             {monthLabel(month)}の単発案件はありません
-            {canWrite && <span>。「案件を追加」から登録できます</span>}
           </div>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
@@ -200,7 +191,7 @@ export default function SpotJobsPage() {
                   <th className="whitespace-nowrap text-left font-medium px-3 py-2.5">案件名</th>
                   <th className="text-left font-medium px-3 py-2.5 whitespace-nowrap">時間</th>
                   <th className="whitespace-nowrap text-left font-medium px-3 py-2.5">集合場所</th>
-                  <th className="whitespace-nowrap text-left font-medium px-3 py-2.5">参加者</th>
+                  <th className="whitespace-nowrap text-left font-medium px-3 py-2.5">参加者・車両</th>
                   {canViewSales && <th className="text-right font-medium px-3 py-2.5 whitespace-nowrap">請求（参考）</th>}
                   <th className="text-left font-medium px-3 py-2.5 whitespace-nowrap">状態</th>
                   {canWrite && <th className="px-3 py-2.5" />}
@@ -225,7 +216,15 @@ export default function SpotJobsPage() {
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{timeLabel(job)}</td>
                     <td className="px-3 py-2.5 text-slate-600">{job.meetingPlace ?? "—"}</td>
-                    <td className="px-3 py-2.5 text-slate-600">{memberLabel(job)}</td>
+                    <td className="px-3 py-2.5 text-slate-600">
+                      {job.members.length === 0 ? "—" : <ul className="space-y-1">{job.members.map((m) => {
+                        const vehicle = m.vehicleId ? vehicleById.get(m.vehicleId) : undefined;
+                        return <li key={m.id} className="flex min-h-7 items-center justify-between gap-3 whitespace-nowrap">
+                          {memberName(m)}
+                          {vehicle && <VehiclePlate vehicle={{ ...vehicle, is_unavailable: false }} compact className="w-20 shrink-0" />}
+                        </li>;
+                      })}</ul>}
+                    </td>
                     {canViewSales && <td className="px-3 py-2.5 text-right whitespace-nowrap text-slate-600">
                       {job.billingAmount != null ? `¥${job.billingAmount.toLocaleString()}` : "—"}
                     </td>}
@@ -274,6 +273,7 @@ export default function SpotJobsPage() {
           initial={modal.job}
           defaultDate={month === currentMonthJST() ? todayJST() : `${month}-01`}
           drivers={drivers}
+          vehicles={data?.vehicles ?? []}
           onSave={save}
           onClose={() => setModal(null)}
           createGuest={createGuest}

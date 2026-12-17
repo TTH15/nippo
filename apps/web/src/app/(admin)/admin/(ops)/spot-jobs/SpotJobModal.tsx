@@ -6,14 +6,22 @@ import { faPlus, faXmark, faUserPlus } from "@fortawesome/free-solid-svg-icons";
 import { hasCapability } from "@/lib/capabilities";
 import { DatePicker } from "@/lib/components/DatePicker";
 import { CustomSelect } from "@/lib/components/CustomSelect";
+import { ConfirmDialog } from "@/lib/components/ConfirmDialog";
+import { EditorModal } from "@/lib/components/EditorModal";
+import { VehiclePlatePicker } from "@/lib/components/VehiclePlatePicker";
+import { UNAVAILABILITY_KEY } from "@/lib/components/VehicleUnavailabilityEditor";
+import { coversDate, type UnavailablePeriod } from "@/lib/vehicleUnavailability";
+import { useApi } from "@/lib/useApi";
+import { Button } from "@/lib/ui/button";
 import { TimePicker } from "@/lib/ui/time-picker";
-import { reportDateStrToDate, dateToReportDateStr } from "@/lib/date";
+import { reportDateStrToDate, dateToReportDateStr, todayJST } from "@/lib/date";
 import {
   STATUS_LABEL,
   type MemberCandidate,
   type SpotJob,
   type SpotJobSavePayload,
   type SpotJobStatus,
+  type SpotVehicle,
 } from "./types";
 
 // 参加者の下書き行。type="driver" は登録メンバー（正規/ゲスト）の選択、
@@ -25,13 +33,16 @@ type MemberDraft = {
   driverId: string;
   displayName: string;
   payAmount: string;
+  vehicleId: string;
 };
 
 let draftSeq = 0;
 const nextKey = () => `m${draftSeq++}`;
+const blankMember = (patch: Partial<MemberDraft> = {}): MemberDraft =>
+  ({ key: nextKey(), type: "driver", driverId: "", displayName: "", payAmount: "", vehicleId: "", ...patch });
 
-function toDrafts(job: SpotJob | undefined): MemberDraft[] {
-  if (!job) return [];
+function toDrafts(job: SpotJob | undefined, defaultDriverId = ""): MemberDraft[] {
+  if (!job) return [blankMember({ driverId: defaultDriverId })];
   return job.members.map((m) => ({
     id: m.id,
     key: nextKey(),
@@ -39,6 +50,7 @@ function toDrafts(job: SpotJob | undefined): MemberDraft[] {
     driverId: m.driverId ?? "",
     displayName: m.displayName ?? "",
     payAmount: m.payAmount != null ? String(m.payAmount) : "",
+    vehicleId: m.vehicleId ?? "",
   }));
 }
 
@@ -46,16 +58,26 @@ export function SpotJobModal({
   mode,
   initial,
   defaultDate,
+  defaultDriverId,
   drivers,
+  vehicles,
+  usedByOn,
   onSave,
+  onDelete,
   onClose,
   createGuest,
 }: {
   mode: "create" | "edit";
   initial?: SpotJob;
   defaultDate: string; // YYYY-MM-DD（create 時の初期日付）
+  /** create 時に最初から入れておく人 */
+  defaultDriverId?: string;
   drivers: MemberCandidate[];
+  vehicles: SpotVehicle[];
+  /** その日のシフトで使っている車 → 名前（表示期間の外は分からないので undefined） */
+  usedByOn?: (date: string) => Map<string, string> | undefined;
   onSave: (payload: SpotJobSavePayload) => Promise<void>;
+  onDelete?: () => Promise<void>;
   onClose: () => void;
   createGuest: (name: string) => Promise<MemberCandidate>;
 }) {
@@ -69,16 +91,37 @@ export function SpotJobModal({
   const [billingAmount, setBillingAmount] = useState(initial?.billingAmount != null ? String(initial.billingAmount) : "");
   const [note, setNote] = useState(initial?.note ?? "");
   const [status, setStatus] = useState<SpotJobStatus>(initial?.status ?? "planned");
-  const [members, setMembers] = useState<MemberDraft[]>(() => toDrafts(initial));
+  const [members, setMembers] = useState<MemberDraft[]>(() => toDrafts(initial, defaultDriverId));
   const [guestName, setGuestName] = useState("");
   const [guestBusy, setGuestBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const { data: unavailability } = useApi<{ periods: UnavailablePeriod[] }>(UNAVAILABILITY_KEY);
 
   const driverOptions = useMemo(
     () => drivers.map((d) => ({ value: d.id, label: d.isGuest ? `${d.name}（ゲスト）` : d.name })),
     [drivers],
   );
+
+  const day = date ? dateToReportDateStr(date) : "";
+  const vehicleOptions = useMemo(() => {
+    const usedBy = usedByOn?.(day);
+    const periods = (unavailability?.periods ?? []).filter((p) => day >= todayJST() && coversDate(p, day));
+    const picked = new Set(members.map((m) => m.vehicleId));
+    return vehicles
+      .filter((v) => !v.is_disposed || picked.has(v.id))
+      .map((v) => {
+        const reason = periods.find((p) => p.vehicleId === v.id)?.reason;
+        const user = usedBy?.get(v.id);
+        return {
+          vehicle: { ...v, is_unavailable: false },
+          name: [v.manufacturer, v.brand].filter(Boolean).join(" "),
+          description: reason ?? (user ? `${user} 使用` : undefined),
+          disabled: !!reason,
+        };
+      });
+  }, [vehicles, unavailability, usedByOn, day, members]);
 
   const setMember = (key: string, patch: Partial<MemberDraft>) =>
     setMembers((prev) => prev.map((m) => (m.key === key ? { ...m, ...patch } : m)));
@@ -92,8 +135,8 @@ export function SpotJobModal({
     try {
       const guest = await createGuest(name);
       setMembers((prev) => [
-        ...prev,
-        { key: nextKey(), type: "driver", driverId: guest.id, displayName: "", payAmount: "" },
+        ...prev.filter((m) => m.type !== "driver" || m.driverId || m.vehicleId || m.payAmount),
+        blankMember({ driverId: guest.id }),
       ]);
       setGuestName("");
     } catch (e) {
@@ -114,6 +157,10 @@ export function SpotJobModal({
       setError("日付を選択してください");
       return;
     }
+    if (members.some((m) => m.vehicleId && !(m.type === "driver" ? m.driverId : m.displayName.trim()))) {
+      setError("車両を使う人を選んでください");
+      return;
+    }
     const payload: SpotJobSavePayload = {
       title: trimmedTitle,
       jobDate: dateToReportDateStr(date),
@@ -131,6 +178,7 @@ export function SpotJobModal({
           ...(m.id ? { id: m.id } : {}),
           driverId: m.type === "driver" ? m.driverId : null,
           displayName: m.type === "name" ? m.displayName.trim() : null,
+          vehicleId: m.vehicleId || null,
           ...(finance ? { payAmount: m.payAmount.trim() === "" ? null : Number(m.payAmount) } : {}),
         })),
     };
@@ -145,18 +193,26 @@ export function SpotJobModal({
   }
 
   return (
-    <div className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div
-        className="modal-panel-in bg-white rounded-lg shadow-lg w-full max-w-lg max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-5 pt-5 pb-3 border-b border-slate-200">
-          <h2 className="text-sm font-semibold text-slate-900">
-            単発案件を{mode === "create" ? "追加" : "編集"}
-          </h2>
+    <EditorModal
+      title={mode === "create" ? "単発案件を追加" : "単発案件を編集"}
+      variant="shift"
+      trapFocus
+      dismissible={!saving}
+      onClose={onClose}
+      footer={
+        <div className="space-y-2">
+          {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+          <div className="flex items-center justify-end gap-2">
+          {onDelete && (
+            <Button variant="ghost" disabled={saving} onClick={() => setConfirmDelete(true)} className="mr-auto text-slate-500">削除</Button>
+          )}
+          <Button variant="outline" disabled={saving} onClick={onClose}>キャンセル</Button>
+          <Button disabled={saving} onClick={save}>{saving ? "保存中…" : "保存"}</Button>
+          </div>
         </div>
-
-        <div className="px-5 py-4 space-y-3 text-sm overflow-y-auto">
+      }
+    >
+        <div className="space-y-4 text-sm">
           <Field label="案件名">
             <input
               value={title}
@@ -168,7 +224,7 @@ export function SpotJobModal({
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="日付">
-              <DatePicker value={date} onChange={(d) => d && setDate(d)} />
+              <DatePicker displayFormat="M月d日（E）" value={date} onChange={(d) => d && setDate(d)} />
             </Field>
             <Field label="状態">
               <CustomSelect
@@ -226,67 +282,71 @@ export function SpotJobModal({
           {/* 参加者 */}
           <div>
             <div className="block text-[11px] font-medium text-slate-500 mb-1">参加者</div>
-            <div className="space-y-1.5">
-              {members.map((m) => (
-                <div key={m.key} className="flex items-center gap-1.5">
-                  <div className="flex-1 min-w-0">
-                    {m.type === "driver" ? (
-                      <CustomSelect
-                        size="sm"
-                        clearable={false}
-                        value={m.driverId || undefined}
-                        onChange={(v) => setMember(m.key, { driverId: v, ...(v !== m.driverId ? { id: undefined } : {}) })}
-                        options={driverOptions}
-                        placeholder="メンバーを選択"
-                      />
-                    ) : (
-                      <input
-                        value={m.displayName}
-                        onChange={(e) => setMember(m.key, { displayName: e.target.value, id: undefined })}
-                        className="w-full px-2 py-1.5 border border-slate-300 rounded"
-                        placeholder="名前（その日だけの人）"
-                      />
-                    )}
+            <div className="divide-y divide-slate-100">
+              {members.map((m, index) => (
+                <div key={m.key} className="space-y-1.5 py-3 first:pt-0">
+                  <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      {m.type === "driver" ? (
+                        <CustomSelect
+                          size="sm"
+                          clearable={false}
+                          value={m.driverId || undefined}
+                          onChange={(v) => setMember(m.key, { driverId: v, ...(v !== m.driverId ? { id: undefined } : {}) })}
+                          options={driverOptions}
+                          placeholder="メンバーを選択"
+                        />
+                      ) : (
+                        <input
+                          aria-label={`参加者${index + 1}の名前`}
+                          value={m.displayName}
+                          onChange={(e) => setMember(m.key, { displayName: e.target.value, id: undefined })}
+                          className="w-full px-2 py-1.5 border border-slate-300 rounded"
+                          placeholder="名前"
+                        />
+                      )}
+                    </div>
+                    {finance && <input
+                      type="number"
+                      min={0}
+                      aria-label={`参加者${index + 1}の日当（参考・円）`}
+                      value={m.payAmount}
+                      onChange={(e) => setMember(m.key, { payAmount: e.target.value })}
+                      className="w-24 px-2 py-1.5 border border-slate-300 rounded text-right"
+                      placeholder="日当"
+                      title="日当（参考・円）"
+                    />}
+                    <button
+                      type="button"
+                      onClick={() => removeMember(m.key)}
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      aria-label={`参加者${index + 1}を外す`}
+                    >
+                      <FontAwesomeIcon icon={faXmark} className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  {finance && <input
-                    type="number"
-                    min={0}
-                    value={m.payAmount}
-                    onChange={(e) => setMember(m.key, { payAmount: e.target.value })}
-                    className="w-24 px-2 py-1.5 border border-slate-300 rounded text-right"
-                    placeholder="日当"
-                    title="日当（参考・円）"
-                  />}
-                  <button
-                    onClick={() => removeMember(m.key)}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-300 hover:text-red-600 hover:bg-red-50"
-                    title="外す"
-                  >
-                    <FontAwesomeIcon icon={faXmark} className="w-3.5 h-3.5" />
-                  </button>
+                  <VehiclePlatePicker
+                    label={`参加者${index + 1}の車両`}
+                    value={m.vehicleId}
+                    options={vehicleOptions}
+                    onChange={(vehicleId) => setMember(m.key, { vehicleId })}
+                  />
                 </div>
               ))}
-              {members.length === 0 && <p className="text-xs text-slate-400">まだ参加者がいません。</p>}
             </div>
-            <div className="flex items-center gap-3 mt-2 text-[11px]">
-              <button
-                onClick={() =>
-                  setMembers((prev) => [...prev, { key: nextKey(), type: "driver", driverId: "", displayName: "", payAmount: "" }])
-                }
-                className="text-slate-600 hover:text-slate-900"
-              >
-                <FontAwesomeIcon icon={faPlus} className="mr-1" />
-                メンバー
-              </button>
-              <button
-                onClick={() =>
-                  setMembers((prev) => [...prev, { key: nextKey(), type: "name", driverId: "", displayName: "", payAmount: "" }])
-                }
-                className="text-slate-600 hover:text-slate-900"
-              >
-                <FontAwesomeIcon icon={faPlus} className="mr-1" />
-                名前だけ
-              </button>
+            <div className="flex items-center gap-2 text-xs">
+              {([["driver", "メンバー"], ["name", "名前だけ"]] as const).map(([type, label]) => (
+                <button
+                  key={type}
+                  type="button"
+                  aria-label={`${label}を追加`}
+                  onClick={() => setMembers((prev) => [...prev, blankMember({ type })])}
+                  className="inline-flex min-h-9 items-center rounded-lg border border-dashed border-slate-300 px-3 text-slate-600 hover:bg-slate-50"
+                >
+                  <FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3 w-3" />
+                  {label}
+                </button>
+              ))}
             </div>
             {/* ゲスト登録: 繰り返し来る人を選択肢に昇格させる（名前だけで作成・ログイン不可） */}
             <div className="mt-2 flex items-center gap-1.5">
@@ -295,7 +355,8 @@ export function SpotJobModal({
                 onChange={(e) => setGuestName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && addGuest()}
                 className="flex-1 px-2 py-1.5 border border-slate-200 rounded text-xs"
-                placeholder="繰り返し来る人はゲスト登録（名前のみ）"
+                aria-label="ゲストの名前"
+                placeholder="ゲストの名前"
               />
               <button
                 onClick={addGuest}
@@ -317,24 +378,25 @@ export function SpotJobModal({
               placeholder="持ち物・注意事項など"
             />
           </Field>
-
-          {error && <p className="text-xs text-red-600">{error}</p>}
         </div>
-
-        <div className="px-5 py-3 flex justify-end gap-2 border-t border-slate-100">
-          <button onClick={onClose} className="px-3 py-1.5 text-xs text-slate-600 hover:text-slate-800">
-            キャンセル
-          </button>
-          <button
-            onClick={save}
-            disabled={saving}
-            className="px-4 py-1.5 text-xs font-medium text-white bg-slate-900 rounded hover:bg-slate-700 disabled:opacity-50"
-          >
-            {saving ? "保存中…" : "保存"}
-          </button>
-        </div>
-      </div>
-    </div>
+        <ConfirmDialog
+          open={confirmDelete}
+          message={`「${initial?.title ?? ""}」を削除しますか？`}
+          confirmLabel="削除"
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={async () => {
+            setConfirmDelete(false);
+            setSaving(true);
+            setError(null);
+            try {
+              await onDelete?.();
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "削除できませんでした");
+              setSaving(false);
+            }
+          }}
+        />
+    </EditorModal>
   );
 }
 

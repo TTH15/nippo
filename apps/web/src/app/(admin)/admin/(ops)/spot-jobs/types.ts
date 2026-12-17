@@ -1,3 +1,5 @@
+import type { VehiclePlateData } from "@/lib/components/VehiclePlate";
+
 // 単発案件（spot-jobs）画面の共有型。API のシリアライズ形と一致させる。
 export type SpotJobStatus = "planned" | "done" | "cancelled";
 
@@ -6,6 +8,7 @@ export type SpotJobMember = {
   driverId: string | null;
   displayName: string | null;
   payAmount: number | null;
+  vehicleId?: string | null;
 };
 
 export type SpotJob = {
@@ -23,6 +26,9 @@ export type SpotJob = {
   members: SpotJobMember[];
 };
 
+export type SpotJobsResponse = { jobs: SpotJob[]; drivers: MemberCandidate[]; vehicles?: SpotVehicle[] };
+export type SpotVehicle = VehiclePlateData & { is_disposed?: boolean | null };
+
 export type MemberCandidate = { id: string; name: string; isGuest: boolean };
 
 export type SpotJobSavePayload = {
@@ -36,7 +42,7 @@ export type SpotJobSavePayload = {
   expectedVersion?: string;
   note: string | null;
   status: SpotJobStatus;
-  members: { id?: string; driverId: string | null; displayName: string | null; payAmount?: number | null }[];
+  members: { id?: string; driverId: string | null; displayName: string | null; payAmount?: number | null; vehicleId: string | null }[];
 };
 
 export const STATUS_LABEL: Record<SpotJobStatus, string> = {

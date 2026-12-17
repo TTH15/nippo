@@ -11,6 +11,7 @@ import {
   faFileImport,
   faGear,
   faOilCan,
+  faPlus,
   faRotateRight,
   faUser,
 } from "@fortawesome/free-solid-svg-icons";
@@ -75,7 +76,8 @@ import { ShiftCorrectionDialog, ShiftCorrectionHistory } from "./ShiftCorrection
 import { shiftCorrectionState } from "@/lib/shiftCorrectionPolicy";
 import { exportDayChrome, exportVehicleKey, type ShiftExportCell, type ShiftExportCourse, type ShiftExportData, type ShiftExportVehicle } from "@/lib/shiftExport/data";
 import { groupShiftExportCourses } from "@/lib/shiftExport/groupCourses";
-import type { SpotJob } from "../spot-jobs/types";
+import type { MemberCandidate, SpotJob, SpotJobSavePayload, SpotJobsResponse } from "../spot-jobs/types";
+import { SpotJobModal } from "../spot-jobs/SpotJobModal";
 import { shouldShowCycleBadgesForSelection } from "@repo/core/logic/courseCycle";
 import { formatDateSlashWeekdayJP } from "@repo/core/logic/calendar";
 
@@ -787,10 +789,12 @@ export default function ShiftsPage() {
     if (isMobile === null || displayDates.length === 0) return null;
     return `/api/admin/spot-jobs?start=${displayDates[0]}&end=${displayDates[displayDates.length - 1]}`;
   }, [displayDates, isMobile]);
-  const { data: spotJobsData } = useApi<{ jobs: SpotJob[] }>(spotJobsKey, {
+  const { data: spotJobsData, mutate: mutateSpotJobs } = useApi<SpotJobsResponse>(spotJobsKey, {
     revalidateOnFocus: false,
   });
-  const spotJobs = useMemo(() => spotJobsData?.jobs ?? [], [spotJobsData]);
+  // 中止した案件は稼働ではないので、シフト表には出さない（単発案件の一覧には残る）
+  const spotJobs = useMemo(() => (spotJobsData?.jobs ?? []).filter(job => job.status !== "cancelled"), [spotJobsData]);
+  const [spotModal, setSpotModal] = useState<{ job?: SpotJob; date: string; driverId?: string } | null>(null);
   const spotJobsByDate = useMemo(() => {
     const map = new Map<string, SpotJob[]>();
     for (const job of spotJobs) {
@@ -814,6 +818,25 @@ export default function ShiftsPage() {
     }
     return map;
   }, [spotJobs]);
+
+  const saveSpotJob = async (payload: SpotJobSavePayload) => {
+    const id = spotModal?.job?.id;
+    await apiFetch(id ? `/api/admin/spot-jobs/${id}` : "/api/admin/spot-jobs", { method: id ? "PATCH" : "POST", body: JSON.stringify(payload) });
+    setSpotModal(null);
+    void mutateSpotJobs();
+  };
+  const deleteSpotJob = async () => {
+    await apiFetch(`/api/admin/spot-jobs/${spotModal!.job!.id}`, { method: "DELETE" });
+    setSpotModal(null);
+    void mutateSpotJobs();
+  };
+  const createSpotGuest = async (name: string): Promise<MemberCandidate> => {
+    const { driver } = await apiFetch<{ driver: MemberCandidate }>("/api/admin/spot-jobs/guests", { method: "POST", body: JSON.stringify({ name }) });
+    void mutateSpotJobs();
+    return driver;
+  };
+  const spotVehicles = (date: string, driverId: string) => (spotJobsByDriverDate.get(`${date}:${driverId}`) ?? [])
+    .flatMap(job => job.members.filter(m => m.driverId === driverId && m.vehicleId).map(m => m.vehicleId!));
 
   // SWR が取得した生データを既存の state に同期する。
   // 楽観更新（localShifts 等）のオーバーレイはここでクリアし、サーバ最新で置き換える。
@@ -1102,9 +1125,15 @@ export default function ShiftsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayDates, courses, localShifts, shifts]);
   const workingCountByDate = useMemo(
-    () => new Map([...workingDriverIdsByDate].map(([date, ids]) => [date, ids.size])),
-    [workingDriverIdsByDate],
+    () => new Map([...workingDriverIdsByDate].map(([date, ids]) => {
+      const spotIds = (spotJobsByDate.get(date) ?? []).flatMap(job => job.members.flatMap(m => m.driverId ?? []));
+      return [date, new Set([...ids, ...spotIds]).size];
+    })),
+    [workingDriverIdsByDate, spotJobsByDate],
   );
+  /** コースか単発案件のどちらかに入っている */
+  const worksOn = (date: string, driverId: string) =>
+    !!workingDriverIdsByDate.get(date)?.has(driverId) || spotJobsByDriverDate.has(`${date}:${driverId}`);
 
   /** バッチ更新用: Map を重ねて効いている driverId を返す */
   const getEffectiveIdFromMap = (
@@ -1219,11 +1248,19 @@ export default function ShiftsPage() {
         if (arr) arr.push(d.id);
         else inner.set(vid, [d.id]);
       }
+      for (const m of (spotJobsByDate.get(date) ?? []).flatMap(job => job.members)) if (m.vehicleId) {
+        inner.set(m.vehicleId, [...new Set([...inner.get(m.vehicleId) ?? [], m.driverId ?? `spot:${m.id}`])]);
+      }
       byDate.set(date, inner);
     }
     return byDate;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayDates, driversWithCourses, localShifts, localVehicleByDriverDay, shifts]);
+  }, [displayDates, driversWithCourses, localShifts, localVehicleByDriverDay, shifts, spotJobsByDate]);
+
+  const spotMemberName = (m: SpotJob["members"][number]) => {
+    const driver = m.driverId ? drivers.find(d => d.id === m.driverId) : undefined;
+    return driver ? getDisplayName(driver) : spotJobsData?.drivers.find(d => d.id === m.driverId)?.name ?? m.displayName ?? "別のドライバー";
+  };
 
   // その日の車両の余り・不足（稼働人数の下に出す）。
   // 必要台数は「割り当て済みの車の台数（同じ車を時間帯違いで2人が使う分は1台）＋車未割当で他社車両でもない人数」。
@@ -1245,12 +1282,23 @@ export default function ShiftsPage() {
       const name = driver ? getDisplayName(driver) : "別のドライバー";
       usedBy.set(vehicleId, usedBy.has(vehicleId) ? `${usedBy.get(vehicleId)}・${name}` : name);
     }
-    return [date, { usedBy, ...dailyFleetAvailability({
-      fleet: fleetVehicles, loanedIds: new Set(unavailableByDate.get(date)?.keys()), workingDriverIds: workingIds,
+    // 単発案件は車を使う人だけを台数に数える（車のいらない応援もあるため）
+    const shiftUsedBy = new Map(usedBy);
+    const spotIds: string[] = [];
+    for (const job of spotJobsByDate.get(date) ?? []) for (const m of job.members) if (m.vehicleId) {
+      const spotId = `spot:${m.id}`;
+      spotIds.push(spotId);
+      vehiclesByDriver.set(spotId, [m.vehicleId]);
+      const name = spotMemberName(m);
+      const current = usedBy.get(m.vehicleId);
+      if (!current?.split("・").includes(name)) usedBy.set(m.vehicleId, current ? `${current}・${name}` : name);
+    }
+    return [date, { usedBy, shiftUsedBy, ...dailyFleetAvailability({
+      fleet: fleetVehicles, loanedIds: new Set(unavailableByDate.get(date)?.keys()), workingDriverIds: [...workingIds, ...spotIds],
       vehicleOf: id => vehiclesByDriver.get(id), isExternal: id => externalOnly.has(id),
     }) }];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  })), [displayDates, drivers, fleetVehicles, unavailableByDate, workingDriverIdsByDate, localVehicleByDriverDay, localExternalByDriverDay, localShifts, shifts]);
+  })), [displayDates, drivers, fleetVehicles, unavailableByDate, workingDriverIdsByDate, localVehicleByDriverDay, localExternalByDriverDay, localShifts, shifts, spotJobsByDate, spotJobsData]);
 
   /** その日に2人以上へ割り当てられている車両 id（シフト表のナンバーを赤枠にする） */
   const duplicateVehicleIdsByDate = useMemo(
@@ -1882,7 +1930,7 @@ export default function ShiftsPage() {
   /** その日に未割当（いずれのコースにも入っていない）ドライバー実体。名簿と同じ No. 順。 */
   const getUnassignedDriversOnDate = (date: string): Driver[] => {
     const assignedOnDate = assignedDriverIdsOnDate(date);
-    return driversWithCourses.filter((d) => !assignedOnDate.has(d.id));
+    return driversWithCourses.filter((d) => !assignedOnDate.has(d.id) && !spotJobsByDriverDate.has(`${date}:${d.id}`));
   };
 
   // ドライバー×コースの割当実績（表示期間内 + 期間前35日）。「＋コース」チップで
@@ -1986,7 +2034,7 @@ export default function ShiftsPage() {
   const gridDriverRows = gridLeaseGroups.flatMap(group => group.drivers.map((driver, index) => ({ driver, mode: group.mode, groupStart: index === 0, groupSize: group.drivers.length })));
   const gridDriverIds = new Set(gridDriverRows.map(row => row.driver.id));
 
-  const gridWorkingCount = (date: string) => gridDriverRows.filter(({ driver }) => workingDriverIdsByDate.get(date)?.has(driver.id)).length;
+  const gridWorkingCount = (date: string) => gridDriverRows.filter(({ driver }) => worksOn(date, driver.id)).length;
 
   const placementMeetingTimes = (date: string, placements: { courseId: string; cycleNo: number; slot: number }[]) =>
     placements.map(p => {
@@ -2108,33 +2156,51 @@ export default function ShiftsPage() {
     const allRows = getDayRows(date);
     const rows =
       mobileFilter === "working"
-        ? allRows.filter((r) => r.placements.length > 0)
+        ? allRows.filter((r) => worksOn(date, r.driver.id))
         : mobileFilter === "unassigned"
-          ? allRows.filter((r) => r.placements.length === 0)
+          ? allRows.filter((r) => !worksOn(date, r.driver.id))
           : allRows;
     const dayJobs = spotJobsByDate.get(date) ?? [];
     const dayGroups = shiftLeaseGroups(rows, leaseIndex, date, "all", groupByLease);
     return (
       <div className="space-y-3">
       {/* 単発案件（その日の全件。ゲスト・名前だけの参加者もここで見える） */}
-      {dayJobs.length > 0 && (
+      {(dayJobs.length > 0 || (canWrite && !forExport)) && (
         <div data-export-section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-sky-600">
-            単発案件
+          <div className="flex items-center justify-between pl-3">
+            <span className="py-2 text-xs font-semibold text-slate-600">単発案件</span>
+            {canWrite && !forExport && (
+              <button type="button" data-export-omit aria-label="単発案件を追加" onClick={() => setSpotModal({ date })}
+                className="inline-flex h-11 w-11 items-center justify-center text-slate-500 active:bg-slate-100">
+                <FontAwesomeIcon icon={faPlus} className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-          <div className="divide-y divide-slate-100">
+          {dayJobs.length > 0 && <div className="divide-y divide-slate-100 border-t border-slate-100">
             {dayJobs.map((job) => (
-              <a data-export-row data-export-group="spot-jobs" key={job.id} href="/admin/spot-jobs" className="flex items-center gap-3 px-3 py-2.5 active:bg-slate-100">
-                <span className="min-w-0 flex-1 truncate rounded bg-sky-100 px-2 py-0.5 text-[12px] font-semibold text-sky-800">
-                  {job.title}
+              <button type="button" data-export-row data-export-group="spot-jobs" key={job.id} disabled={!canWrite} onClick={() => setSpotModal({ job, date })}
+                className="flex w-full flex-col gap-1.5 px-3 py-2.5 text-left active:bg-slate-100">
+                <span className="flex w-full items-center gap-3">
+                  <span className="min-w-0 truncate rounded bg-sky-100 px-2 py-0.5 text-[12px] font-semibold text-sky-800">{job.title}</span>
+                  {job.meetingTime && <span className="ml-auto shrink-0 text-[11px] text-slate-500">集合 {job.meetingTime}</span>}
                 </span>
-                <span className="shrink-0 text-[11px] text-slate-500">
-                  {job.meetingTime ? `${job.meetingTime}〜` : ""}
-                  {job.members.length > 0 ? ` ${job.members.length}名` : ""}
-                </span>
-              </a>
+                {job.members.map((m) => {
+                  const vehicle = m.vehicleId ? fleetById.get(m.vehicleId) : undefined;
+                  return <span key={m.id} className="flex w-full items-center justify-between gap-3 text-sm font-semibold text-slate-900">
+                    <span className="min-w-0 truncate">{spotMemberName(m)}</span>
+                    {vehicle && display.vehicle && <span className="block w-[5.5rem] shrink-0"
+                      data-mobile-export-plate="true" data-mobile-export-plate-id={vehicle.id} data-mobile-export-plate-color={vehicle.plate_color ?? "black"}
+                      data-mobile-export-plate-region={vehicle.number_prefix} data-mobile-export-plate-class={vehicle.number_class}
+                      data-mobile-export-plate-kana={vehicle.number_hiragana} data-mobile-export-plate-number={vehicle.number_numeric}>
+                      <DuplicateVehicleFrame active={isDuplicateVehicle(date, vehicle.id)} title={DUPLICATE_VEHICLE_TITLE}>
+                        <VehiclePlate vehicle={vehicle} compact className="!max-w-none w-full min-w-0 pointer-events-none" />
+                      </DuplicateVehicleFrame>
+                    </span>}
+                  </span>;
+                })}
+              </button>
             ))}
-          </div>
+          </div>}
         </div>
       )}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
@@ -2175,7 +2241,9 @@ export default function ShiftsPage() {
                 </span> : <span className="w-16 shrink-0 truncate text-sm font-semibold text-slate-900">{getDisplayName(driver)}</span>}
                 {/* 名前・コース・車両を1行に収め、行の高さを揃える */}
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                  {forExport && !hasAny && spotNames?.length ? spotNames.join("・") : off && !hasAny ? (
+                  {!hasAny && spotNames?.length ? spotNames.map((name, i) => (
+                    <span key={i} className="min-w-0 truncate rounded bg-sky-100 px-2 py-0.5 text-[12px] font-semibold text-sky-800">{name}</span>
+                  )) : off && !hasAny ? (
                     <span className="rounded bg-amber-100 px-2 py-0.5 text-[12px] font-semibold text-amber-800">
                       希望休
                     </span>
@@ -2311,12 +2379,12 @@ export default function ShiftsPage() {
         };
       }),
       rows,
-      unassigned: displayDates.map(date => gridDriverRows.filter(({ driver }) => !workingDriverIdsByDate.get(date)?.has(driver.id)).map(({ driver }) => getDisplayName(driver)).join("、")),
+      unassigned: displayDates.map(date => gridDriverRows.filter(({ driver }) => !worksOn(date, driver.id)).map(({ driver }) => getDisplayName(driver)).join("、")),
     };
   };
 
 
-  const exportRows = getDayRows(activeMobileDate).filter(row => mobileFilter === "all" || (row.placements.length > 0) === (mobileFilter === "working"));
+  const exportRows = getDayRows(activeMobileDate).filter(row => mobileFilter === "all" || worksOn(activeMobileDate, row.driver.id) === (mobileFilter === "working"));
   const driverOrderItems: ShiftDriverOrderItem[] = getDayRows(activeMobileDate, "all").map(row => ({
     id: row.driver.id,
     name: getDisplayName(row.driver),
@@ -2513,7 +2581,7 @@ export default function ShiftsPage() {
         {isMobile && !loading && activeMobileDate && (() => {
           const date = activeMobileDate;
           const rows = getDayRows(date);
-          const workingCount = rows.filter((r) => r.placements.length > 0).length;
+          const workingCount = rows.filter((r) => worksOn(date, r.driver.id)).length;
           const unassignedCount = rows.length - workingCount;
           const count = workingCountByDate.get(date) ?? 0;
           const isToday = date === today;
@@ -3075,6 +3143,12 @@ export default function ShiftsPage() {
                                           {job.title}
                                         </span>
                                       ))}
+                                      {display.vehicle && [...new Set(spotVehicles(date, driver.id))].map((vehicleId) => {
+                                        const vehicle = fleetById.get(vehicleId);
+                                        return vehicle && <DuplicateVehicleFrame key={vehicleId} active={isDuplicateVehicle(date, vehicleId)} title={DUPLICATE_VEHICLE_TITLE}>
+                                          <VehiclePlate vehicle={vehicle} compact className="!max-w-none w-full pointer-events-none" />
+                                        </DuplicateVehicleFrame>;
+                                      })}
                                       {hasAny ? (
                                         <>
                                           {display.shift && assignedCourses.map(({ course, placements: coursePlacements }) => {
@@ -3150,7 +3224,7 @@ export default function ShiftsPage() {
                                             </span>
                                           )}
                                         </>
-                                      ) : (
+                                      ) : spotJobsByDriverDate.has(`${date}:${driver.id}`) ? null : (
                                         <span className="flex flex-1 items-center justify-center text-base text-slate-300 group-hover:text-slate-400">
                                           {canWrite ? "＋" : "—"}
                                         </span>
@@ -3218,53 +3292,47 @@ export default function ShiftsPage() {
                       );
                     })}
                   </tr>
-                  {/* 単発案件（期間内にあるときだけ行を出す）。ゲスト・名前だけの参加者も
-                      ここで全件見える（ドライバー行のチップは登録メンバー分のみ） */}
-                  {spotJobs.length > 0 && (
+                  {/* 単発案件。ゲスト・名前だけの参加者もここで全件見える
+                      （ドライバー行のチップは登録メンバー分のみ） */}
+                  {(canWrite || spotJobs.length > 0) && (
                     <tr className="bg-slate-50/93">
-                      <td className="sticky left-0 z-10 py-2 px-3 text-xs font-medium text-slate-600 bg-slate-50 border-r border-t border-slate-200/95">
-                        <span className="block text-[10px] font-normal text-slate-400 leading-none">タップで一覧へ</span>
-                        単発案件
+                      <td className="sticky left-0 z-10 border-r border-t border-slate-200/95 bg-slate-50 p-0 text-xs font-medium text-slate-600">
+                        <a href="/admin/spot-jobs" className="flex min-h-11 items-center whitespace-nowrap px-3 hover:text-slate-900 hover:underline">単発案件</a>
                       </td>
                       {displayDates.map((date) => {
                         const dayJobs = spotJobsByDate.get(date) ?? [];
                         const tone = shiftDayTone(date, today);
-                        const isToday = date.trim() === today;
-                        if (dayJobs.length === 0) {
-                          return (
-                            <td
-                              key={`spot-${date}`}
-                              className={cn(
-                                `${SHIFT_COL_WIDTH_CLASS} border-l border-t border-slate-200/90 px-1 py-2 text-center text-[11px] text-slate-400 align-middle ${tone.body}`,
-                                isToday && TODAY_RULE_BOTTOM,
-                              )}
-                            >
-                              —
-                            </td>
-                          );
-                        }
                         return (
                           <td
                             key={`spot-${date}`}
                             className={cn(
-                              `${SHIFT_COL_WIDTH_CLASS} border-l border-t border-slate-200/90 px-0.5 py-0.5 align-top ${tone.body}`,
-                              isToday && TODAY_RULE_BOTTOM,
+                              `${SHIFT_COL_WIDTH_CLASS} border-l border-t border-slate-200/90 px-0.5 py-0.5 text-center align-top text-[11px] text-slate-400 ${tone.body}`,
+                              date.trim() === today && TODAY_RULE_BOTTOM,
                             )}
                           >
-                            <a
-                              href="/admin/spot-jobs"
-                              className="flex min-h-[2.25rem] w-full flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-center transition-colors hover:bg-white/70 hover:ring-1 hover:ring-slate-300"
-                              title="単発案件の一覧へ"
-                            >
-                              {dayJobs.map((job) => (
-                                <span
-                                  key={job.id}
-                                  className="w-full truncate rounded bg-sky-100 px-1 py-0.5 text-[10px] font-semibold leading-tight text-sky-800"
-                                >
-                                  {job.title}
-                                </span>
-                              ))}
-                            </a>
+                            {dayJobs.map((job) => (
+                              <button
+                                key={job.id}
+                                type="button"
+                                disabled={!canWrite}
+                                onClick={() => setSpotModal({ job, date })}
+                                title={`${job.title}\n${job.members.map(spotMemberName).join("・")}`}
+                                className="mb-0.5 flex min-h-8 w-full flex-col justify-center rounded bg-sky-100 px-1 py-1 text-left text-[10px] leading-tight text-sky-800 enabled:hover:bg-sky-200"
+                              >
+                                <span className="w-full truncate font-semibold">{job.title}</span>
+                                {job.members.length > 0 && <span className="w-full truncate">{job.members.map(spotMemberName).join("・")}</span>}
+                              </button>
+                            ))}
+                            {canWrite ? (
+                              <button
+                                type="button"
+                                aria-label={`${formatDate(date)}に単発案件を追加`}
+                                onClick={() => setSpotModal({ date })}
+                                className="flex min-h-9 w-full items-center justify-center rounded-md text-base text-slate-300 hover:bg-white/70 hover:text-slate-500"
+                              >
+                                ＋
+                              </button>
+                            ) : dayJobs.length === 0 && <span className="flex min-h-9 items-center justify-center">—</span>}
                           </td>
                         );
                       })}
@@ -3847,17 +3915,26 @@ export default function ShiftsPage() {
                         </div>
                       );
                     })() : null}
-                    {/* 単発案件（このドライバーがその日参加する分・読み取り専用） */}
-                    {(spotJobsByDriverDate.get(`${date}:${driverId}`) ?? []).length > 0 && (
+                    {/* 単発案件（このドライバーがその日参加する分） */}
+                    {(canWrite || spotJobsByDriverDate.has(`${date}:${driverId}`)) && (
                       <div className="pt-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">単発案件</p>
-                        <div className="mt-1 flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">単発案件</p>
+                          {canWrite && (
+                            <button type="button" aria-label="単発案件を追加" onClick={() => setSpotModal({ date, driverId })}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
+                              <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-col gap-1.5">
                           {(spotJobsByDriverDate.get(`${date}:${driverId}`) ?? []).map((job) => (
-                            <a
+                            <button
                               key={job.id}
-                              href="/admin/spot-jobs"
-                              className="flex h-9 items-center gap-2 rounded-lg bg-sky-50 px-2.5 text-[13px] font-semibold text-sky-900 transition-colors hover:bg-sky-100"
-                              title="単発案件の一覧へ"
+                              type="button"
+                              disabled={!canWrite}
+                              onClick={() => setSpotModal({ job, date })}
+                              className="flex min-h-9 w-full items-center gap-2 rounded-lg bg-sky-50 px-2.5 text-left text-[13px] font-semibold text-sky-900 transition-colors enabled:hover:bg-sky-100"
                             >
                               <span className="min-w-0 flex-1 truncate">{job.title}</span>
                               {job.meetingTime && (
@@ -3865,7 +3942,7 @@ export default function ShiftsPage() {
                                   集合 {job.meetingTime}
                                 </span>
                               )}
-                            </a>
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -4103,6 +4180,12 @@ export default function ShiftsPage() {
         courses={courses}
         onClose={() => setSettingsModalOpen(false)}
       />
+      {spotModal && <SpotJobModal key={spotModal.job?.id ?? "new"} mode={spotModal.job ? "edit" : "create"} initial={spotModal.job}
+        defaultDate={spotModal.date} defaultDriverId={spotModal.driverId}
+        drivers={spotJobsData?.drivers ?? []} vehicles={spotJobsData?.vehicles ?? []}
+        usedByOn={day => fleetAvailabilityByDate.get(day)?.shiftUsedBy}
+        onSave={saveSpotJob} onDelete={spotModal.job ? deleteSpotJob : undefined}
+        onClose={() => setSpotModal(null)} createGuest={createSpotGuest} />}
       {vehiclesDate && <DayVehiclesModal date={vehiclesDate} vehicles={fleetVehicles} canEdit={canLoan}
         reasons={unavailableByDate.get(vehiclesDate) ?? new Map()}
         usedBy={fleetAvailabilityByDate.get(vehiclesDate)?.usedBy ?? new Map()}

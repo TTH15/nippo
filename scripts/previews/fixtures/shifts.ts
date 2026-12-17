@@ -1,6 +1,10 @@
 import { isReportFlow, readReportFlow, writeReportFlow, resetReportFlow, flowShiftRows, FLOW_DRIVER } from "./reportLifecycle";
 // 本番 /admin/shifts/page.tsx と PersonalShiftMemoBoard を架空データで操作する。
 import { loanDays, readUnavailability, UNAVAILABILITY_PATH, writeUnavailability, type PreviewLoan } from "./unavailability";
+import { SPOT_JOBS_PATH, writeSpotJobs } from "./spotJobs";
+import { nextDay } from "@/lib/vehicleUnavailability";
+import type { SpotJob } from "@/app/(admin)/admin/(ops)/spot-jobs/types";
+import { todayJST } from "@/lib/date";
 import { isMemberInPeriod } from "@/lib/drivers/activePeriod";
 import type { PreviewFixture } from "@/lib/preview/fixtureStore";
 import type { ReflectGroup, ReflectInput, ReflectPreview } from "@/lib/shiftMemo/reflect";
@@ -80,7 +84,15 @@ function createData(scenario: string) {
     valid_from: "2026-01-01",
     valid_to: null as string | null,
   }));
-  return { courses, drivers: scenario === "empty" ? [] : drivers, vehicles, loans, failNext: scenario === "unavailability-error", driverLeases, shifts: [] as PreviewShift[], baselines, requirements, readinessSettings, deadlineRules, timeSlots,
+  const spotJob = (key: string, offset: number, title: string, meetingTime: string | null, members: SpotJob["members"]): SpotJob => ({
+    id: key, updatedAt: new Date().toISOString(), title, jobDate: nextDay(todayJST(), offset), meetingPlace: null, meetingTime, endTime: null,
+    clientName: null, billingAmount: null, note: null, status: "planned", members });
+  const spot: Parameters<typeof writeSpotJobs>[0] = { failNext: scenario === "spot-jobs-error", jobs: scenario.startsWith("spot-jobs") ? [
+    spotJob("spot-1", 0, "倉庫の引越し応援", "08:30", [{ id: "spot-1-a", driverId: id(5), displayName: null, payAmount: null, vehicleId: vehicles[(Number(todayJST().slice(8)) + 3) % 4]?.id ?? null },
+      { id: "spot-1-b", driverId: null, displayName: "応援 太郎", payAmount: null, vehicleId: null }]),
+    spotJob("spot-2", 1, "スポット便", null, [{ id: "spot-2-a", driverId: id(6), displayName: null, payAmount: null, vehicleId: null }]),
+  ] : [] };
+  return { courses, spot, drivers: scenario === "empty" ? [] : drivers, vehicles, loans, failNext: scenario === "unavailability-error", driverLeases, shifts: [] as PreviewShift[], baselines, requirements, readinessSettings, deadlineRules, timeSlots,
     history: [] as { id: string; driverId: string; date: string; actor: string; at: string; title: string; detail: string }[],
     correctionSessions: [] as { id: string; driver_id: string; shift_date: string }[], approvedReports: scenario === "correction" ? [{ driver_id: drivers[2].id, report_date: day(-2) }] : [] as { driver_id: string; report_date: string }[],
     seeded: new Set<string>(), revision: 0,
@@ -152,6 +164,8 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
   scenarios: {
     "memo-dispatch": { label: "配車担当の共有メモ", description: "共有メモの編集可・正式シフトの編集不可" },
     unavailability: { label: "車の使えない期間", description: "空き・貸出・故障・整備・終わり未定と、配車中の車の登録" },
+    "spot-jobs": { label: "単発案件", description: "シフト表から単発案件を追加・編集し、車両も入れる" },
+    "spot-jobs-error": { label: "単発案件の保存失敗", description: "最初の保存に失敗し、次で成功" },
     "unavailability-error": { label: "使えない期間の保存失敗", description: "最初の保存に失敗し、次で成功" },
     "vehicle-timeline": { label: "時間帯別の配車", description: "シフトと車両貸出を半月表・時間帯で編集" },
     "external-vehicles": { label: "他社車両・休", description: "便別の車両と出力" },
@@ -242,7 +256,11 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
       if (scenario === "empty") return { baselines: [], requirements: [], unavailable: true };
       return { baselines: state.baselines, requirements: state.requirements, unavailable: false };
     }
-    if (path === "/api/admin/spot-jobs") return { jobs: [] };
+    if (path === SPOT_JOBS_PATH) return {
+      jobs: state.spot.jobs.filter(job => job.jobDate >= params.get("start")! && job.jobDate <= params.get("end")!).map(job => ({ ...job })),
+      drivers: [...state.drivers.map(d => ({ id: d.id, name: d.display_name || d.name, isGuest: false })), ...state.spot.guests ?? []],
+      vehicles: state.vehicles.map(v => ({ ...v })),
+    };
     if (path !== "/api/admin/shifts") return undefined;
     const start = params.get("start")!, end = params.get("end")!;
     if (start && end) {
@@ -334,13 +352,21 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
       state.correctionSessions = state.correctionSessions.filter(item => item.id !== body.id);
       return { ok: true };
     }
+    const spot = writeSpotJobs(state.spot, path, request.method, body, driver.capabilities);
+    if (spot) return spot;
     if (path === UNAVAILABILITY_PATH) {
       const caps = driver.capabilities;
       if (!caps.includes("can_dispatch") && !caps.includes("can_manage_vehicles")) throw new Error("この操作の権限がありません。");
       const used = (inRange: (date: string) => boolean) => state.shifts.filter(s => s.vehicle_id === body.vehicleId && s.driver_id && inRange(s.shift_date));
+      const spotUsed = (inRange: (date: string) => boolean) => state.spot.jobs.filter(job => job.status !== "cancelled" && inRange(job.jobDate))
+        .flatMap(job => job.members.filter(m => m.vehicleId === body.vehicleId).map(m => ({ job, m })));
       return writeUnavailability(state, body, { canDetach: caps.includes("can_dispatch"),
-        conflicts: inRange => used(inRange).map(s => ({ date: s.shift_date, driverName: state.drivers.find(d => d.id === s.driver_id)?.name ?? "担当なし" })).sort((a, b) => a.date.localeCompare(b.date)),
-        detach: inRange => used(inRange).forEach(s => { s.vehicle_id = null; }) });
+        conflicts: inRange => [...used(inRange).map(s => ({ date: s.shift_date, driverName: state.drivers.find(d => d.id === s.driver_id)?.name ?? "担当なし" })),
+          ...spotUsed(inRange).map(({ job, m }) => ({ date: job.jobDate, driverName: state.drivers.find(d => d.id === m.driverId)?.name ?? m.displayName ?? "担当なし" }))].sort((a, b) => a.date.localeCompare(b.date)),
+        detach: inRange => {
+          used(inRange).forEach(s => { s.vehicle_id = null; });
+          spotUsed(inRange).forEach(({ m }) => { m.vehicleId = null; });
+        } });
     }
     if (path === "/api/admin/shifts/vehicle") {
       if (role !== "admin") throw new Error("この操作の権限がありません。");

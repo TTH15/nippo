@@ -129,6 +129,14 @@ try {
     equal(rows(), '');
     equal((await call('admin', { vehicleId: car, replace: { start: null, end: null }, period: null })).body, { ok: true });
     equal(sql(`SELECT is_unavailable||':'||coalesce(unavailable_reason,'') FROM vehicles WHERE id='${car}'`), 'false:');
+    // 単発案件の車も重なりに出し、他社の案件は混ぜない
+    sql(`INSERT INTO spot_jobs(id,org_id,title,job_date) VALUES('${id(970)}','${orgA}','応援','${to}'),('${id(971)}','${orgB}','他社の応援','${to}');
+      INSERT INTO spot_job_members(job_id,display_name,vehicle_id) VALUES('${id(970)}','応援 太郎','${car}'),('${id(971)}','他社の人','${car}');`);
+    const last = { vehicleId: car, period: { start: to, end: to }, reason: '故障' };
+    equal((await call('admin', last)).body, { ok: false, canDetach: true, conflicts: [{ date: to, driverName: '応援 太郎' }] });
+    equal((await call('admin', { ...last, detach: true })).body, { ok: true });
+    equal(sql(`SELECT count(*) FROM spot_job_members WHERE vehicle_id IS NULL`), '1', 'only the own spot job is detached');
+    sql(`DELETE FROM spot_jobs; DELETE FROM vehicle_loans WHERE vehicle_id='${car}'`);
     // 以降の試験のために元へ戻す
     sql(`DELETE FROM shifts WHERE shift_date='${mid}'; UPDATE shifts SET vehicle_id='${car}' WHERE shift_date='${day(1)}' AND course_id='${id(40)}' AND slot=1; DELETE FROM shift_change_logs;`);
   }
@@ -296,6 +304,9 @@ try {
   const injected = await mcp(tokens.access_token, client => client.callTool({ name: 'get_context', arguments: { orgId: orgB } })).then(r => !!r.isError, () => true);
   check(injected, 'organization cannot be supplied as an argument');
   equal((await call(tokens.access_token, 'get_vehicle_availability', { date: day(1) })).data.vehicles.map(v => [v.plate, v.status]), [['大阪 480 り 1201', 'assigned'], ['大阪 480 り 2792', 'loaned']]);
+  sql(`INSERT INTO spot_jobs(id,org_id,title,job_date) VALUES('${id(972)}','${orgA}','応援','${day(20)}'); INSERT INTO spot_job_members(job_id,display_name,vehicle_id) VALUES('${id(972)}','応援','${id(60)}')`);
+  equal((await call(tokens.access_token, 'get_vehicle_availability', { date: day(20) })).data.vehicles.find(v => v.id === id(60)).status, 'assigned', 'a spot job uses the vehicle');
+  sql('DELETE FROM spot_jobs');
   const summary = await call(tokens.access_token, 'get_operation_summary', { from: day(1), to: day(1) });
   check(summary.data.counts.shortage === 1, JSON.stringify(summary.data));
   const resolved = await call(tokens.access_token, 'resolve_entities', { type: 'driver', queries: ['佐藤花子', '佐藤', '他社太郎'] });
