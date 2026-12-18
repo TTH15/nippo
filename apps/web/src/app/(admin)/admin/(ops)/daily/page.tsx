@@ -245,7 +245,7 @@ export default function AdminDailyPage() {
       await apiFetch("/api/admin/daily/report-unlocks", { method: open ? "POST" : "DELETE", body: JSON.stringify({ driverId, date }) });
       await unlocksApi.mutate();
     } catch (err: unknown) {
-      setFetchError(err instanceof Error ? err.message : "送れるようにできませんでした");
+      setFetchError(err instanceof Error ? err.message : "提出を依頼できませんでした");
     } finally {
       setUnlockBusy(null);
     }
