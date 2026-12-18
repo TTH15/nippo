@@ -8,7 +8,6 @@ import { StrictMode, useEffect } from "react";
 import { SWRConfig } from "swr";
 
 vi.mock("@/lib/api", () => ({ apiFetch: vi.fn() }));
-vi.mock("@/lib/components/DatePicker", () => ({ DatePicker: ({ onChange }: { onChange: (date: Date) => void }) => <button type="button" onClick={() => onChange(new Date(2026, 10, 23, 12))}>前日を選ぶ</button> }));
 vi.mock("@/lib/components/VehiclePlate", () => ({ VehiclePlate: ({ vehicle }: { vehicle: { id: string } }) => <div>plate-{vehicle.id}</div> }));
 vi.mock("@/lib/components/Skeleton", () => ({ Skeleton: () => <div data-testid="skeleton" /> }));
 
@@ -75,6 +74,7 @@ function mockEndpoints({ mileage = 50000, isEv = false, candidates = [], parking
         shiftVehicleId: null,
       });
     }
+    if (u.includes("/api/me/report-unlocks")) return Promise.resolve({ dates: ["2026-11-23"] });
     if (u.includes("/api/me/submit-screen")) return postScreen?.() ?? Promise.resolve({ blocks: [] });
     return Promise.resolve({});
   });
@@ -269,11 +269,28 @@ describe("SubmitPageClientV2 — 車の置き場所", () => {
     expect(mockApiFetch.mock.calls.filter(([url, init]) => url === "/api/reports/v2" && init?.method === "POST")).toHaveLength(1);
   });
 
+  it("日付は選ばず、当日と運営が開けた日だけを切り替えられる", async () => {
+    mockEndpoints();
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    const group = await screen.findByRole("group", { name: "日報の日" });
+    expect(within(group).getAllByRole("button").map(b => b.textContent)).toEqual(["今日", "11月23日(月)"]);
+    expect(within(group).getByRole("button", { name: "今日" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("開けた過去の日はメーターなしで送れる", async () => {
+    mockEndpoints({ mileage: 50000 });
+    render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
+    await userEvent.click(await screen.findByRole("button", { name: "11月23日(月)" }));
+    await userEvent.click(await screen.findByText("plate-v1"));
+    expect(screen.queryByText(/走行距離/)).toBeNull();
+  });
+
   it("前日の日報保存後は現在地を読まず、駐車時刻を求める", async () => {
     mockEndpoints();
     render(<SWRConfig value={{ provider: () => new Map() }}><SubmitPageClientV2 /></SWRConfig>);
-    await userEvent.click(await screen.findByRole("button", { name: "前日を選ぶ" }));
-    await submitVehicle();
+    await userEvent.click(await screen.findByRole("button", { name: "11月23日(月)" }));
+    await userEvent.click((await screen.findByText("plate-v1")).closest("button")!);
+    await userEvent.click(screen.getByRole("button", { name: "返却場所を選択" }));
     await userEvent.click(await screen.findByRole("button", { name: "地図にピンを置く" }));
     expect(locationMock.locate).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "ここに返却" })).toBeDisabled();

@@ -229,10 +229,34 @@ export default function AdminDailyPage() {
     reportTab === "daily" && attachmentDates.length ? `/api/admin/daily/attachments?dates=${attachmentDates.join(",")}` : null,
     { keepPreviousData: true },
   );
+  // 運営が開けた過去の日。開いている間はドライバーが日付を選ばずにその日を送れる
+  const unlockDates = attachmentDates.filter(date => date < businessToday);
+  const unlocksApi = useApi<{ unlocks: { driverId: string; date: string }[] }>(
+    reportTab === "daily" && unlockDates.length ? `/api/admin/daily/report-unlocks?dates=${unlockDates.join(",")}` : null,
+    { keepPreviousData: true },
+  );
+  const unlockedKeys = new Set((unlocksApi.data?.unlocks ?? []).map(u => dailyAttachmentKey(u.date, u.driverId)));
+  const [unlockBusy, setUnlockBusy] = useState<string | null>(null);
+  const toggleUnlock = async (driverId: string, date: string, open: boolean) => {
+    const key = dailyAttachmentKey(date, driverId);
+    if (unlockBusy) return;
+    setUnlockBusy(key);
+    try {
+      await apiFetch("/api/admin/daily/report-unlocks", { method: open ? "POST" : "DELETE", body: JSON.stringify({ driverId, date }) });
+      await unlocksApi.mutate();
+    } catch (err: unknown) {
+      setFetchError(err instanceof Error ? err.message : "入力を開けられませんでした");
+    } finally {
+      setUnlockBusy(null);
+    }
+  };
   const attachmentsByKey = new Map((attachmentsApi.data?.items ?? []).map(item => [dailyAttachmentKey(item.date, item.driverId), item]));
   const attachmentProps = (driver: { id: string; name: string; display_name?: string | null }, date: string) => ({
     attachments: attachmentsByKey.get(dailyAttachmentKey(date, driver.id)),
     onOpenAttachments: (first: "place" | "photo") => setAttachmentTarget({ driverId: driver.id, driverName: getDisplayName(driver), date, first }),
+    unlocked: date < businessToday ? unlockedKeys.has(dailyAttachmentKey(date, driver.id)) : undefined,
+    unlockBusy: unlockBusy === dailyAttachmentKey(date, driver.id),
+    onToggleUnlock: date < businessToday ? (open: boolean) => void toggleUnlock(driver.id, date, open) : undefined,
   });
 
   // 初回（キャッシュ未取得）のみスケルトン。再訪・キャッシュ済みタブ切替では点滅しない。

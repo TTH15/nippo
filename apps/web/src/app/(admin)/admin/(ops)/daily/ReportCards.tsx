@@ -10,7 +10,7 @@ import { useId, useState } from "react";
 import { SmoothCollapse } from "@/lib/components/SmoothCollapse";
 import { dailyCourseGroups, dailyVehicleReadings, dailyReportStatus, type DailyReportDisplay } from "@/lib/dailyReportGrouping";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCircleCheck, faPenToSquare } from "@fortawesome/free-solid-svg-icons";
+import { faCircleCheck, faPenToSquare, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { ReportVehicleNumber } from "@/lib/components/ReportVehicleNumber";
 import type { ReportVehicleNumber as NumberEvidence } from "@/lib/reportVehicleNumber";
 import { getDisplayName } from "@/lib/displayName";
@@ -179,6 +179,8 @@ type DailyGroupProps = {
   driver: DriverLike; reps: ReportLike[]; assignments?: ShiftReportAssignment[]; status: DailyStatus; needsProxy?: boolean; canWrite: boolean;
   onApprove: () => void; onReject: () => void; onEdit: (report: ReportLike) => void; onProxyEntry?: () => void; history?: boolean;
   attachments?: DailyAttachmentSummary; onOpenAttachments?: (first: "place" | "photo") => void;
+  /** 過去の日だけ。開けるとドライバーがその日を送れる */
+  unlocked?: boolean; unlockBusy?: boolean; onToggleUnlock?: (open: boolean) => void;
 };
 
 function DailyDecision({ status, needsProxy, canWrite, onApprove, onReject, assignments, reps }: Pick<DailyGroupProps, "status" | "needsProxy" | "canWrite" | "onApprove" | "onReject" | "assignments" | "reps">) {
@@ -193,8 +195,19 @@ function DailyDecision({ status, needsProxy, canWrite, onApprove, onReject, assi
   return <span className={`text-xs ${status === "rejected" ? "text-rose-600" : "text-slate-400"}`}>{status === "pending" ? "未承認" : status === "rejected" ? "却下" : status === "excluded" ? "対象外" : "—"}</span>;
 }
 
-function ProxyEntry({ canWrite, needsProxy, onProxyEntry }: Pick<DailyGroupProps, "canWrite" | "needsProxy" | "onProxyEntry">) {
-  return canWrite && needsProxy && onProxyEntry ? <button type="button" onClick={onProxyEntry} className="min-h-11 whitespace-nowrap rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200">代理入力</button> : null;
+function ProxyEntry({ canWrite, needsProxy, onProxyEntry, unlocked, unlockBusy, onToggleUnlock }: Pick<DailyGroupProps, "canWrite" | "needsProxy" | "onProxyEntry" | "unlocked" | "unlockBusy" | "onToggleUnlock">) {
+  if (!canWrite || !needsProxy) return null;
+  return <div className="flex flex-wrap items-center gap-2">
+    {onToggleUnlock && (unlocked
+      ? <span className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 pl-3 text-xs font-semibold text-amber-900">
+          入力を開けています
+          <button type="button" disabled={unlockBusy} onClick={() => onToggleUnlock(false)} aria-label="入力を閉じる"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-amber-700 hover:text-amber-950 disabled:opacity-50"><FontAwesomeIcon icon={faXmark} /></button>
+        </span>
+      : <button type="button" disabled={unlockBusy} onClick={() => onToggleUnlock(true)}
+          className="min-h-11 whitespace-nowrap rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50">入力を開ける</button>)}
+    {onProxyEntry && <button type="button" onClick={onProxyEntry} className="min-h-11 whitespace-nowrap rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200">代理入力</button>}
+  </div>;
 }
 
 /** 未承認・全件とも1人1日のカード。コースと便はカード内の実績として並べる。 */
