@@ -58,3 +58,14 @@ it("返却場所と写真は記録がある日だけ出し、押した方から�
   rerender(<PendingDriverCard {...props} attachments={{ ...summary, places: [], photoCount: 0 }} onOpenAttachments={open} />);
   expect(screen.queryByRole("button")).toBeNull();
 });
+it("追加申請は日報と同じ行に並べ、メーターを繰り返さない。日報が承認済みでも承認・却下を出す", () => {
+  const approve = vi.fn();
+  const addRequests = [{ id: "req", courseName: "追加サンプル", courseColor: "#f59e0b", cycleNo: 0, content: [{ unitId: "parcel", unitName: "宅急便", fields: [{ fieldKey: "completed", label: "完了", inputType: "INT" as const, groupLabel: null, valueNum: 55, valueText: null }] }] }];
+  render(<AllReportCard driver={driver} reps={[{ ...first, approved_at: "approved" }]} addRequests={addRequests} canWrite onEdit={vi.fn()} onApprove={approve} onReject={vi.fn()} />);
+  expect(screen.getByText("追加サンプル")).toBeTruthy(); expect(screen.getByText("追加申請")).toBeTruthy(); expect(screen.getByText("55")).toBeTruthy();
+  expect(screen.getAllByText("149,063")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: /^承認$/ })); expect(approve).toHaveBeenCalledOnce();
+  cleanup();
+  render(<DailyReportTable><DailyDriverRow driver={driver} reps={[first]} addRequests={addRequests} status="pending" canWrite onEdit={vi.fn()} onApprove={vi.fn()} onReject={vi.fn()} /></DailyReportTable>);
+  expect(screen.getByText("追加サンプル")).toBeTruthy(); expect(screen.getAllByText("149,063")).toHaveLength(1);
+});

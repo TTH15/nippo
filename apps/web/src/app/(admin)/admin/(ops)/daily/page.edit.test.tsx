@@ -8,7 +8,7 @@ vi.mock("@/lib/api", () => ({ apiFetch: m.fetch, getStoredDriver: () => ({ id: "
 vi.mock("@/lib/useApi", () => ({ useApi: (key: string | null) => ({ data: key ? m.resolve(key) : undefined, isInitialLoading: false, mutate: m.refresh }) }));
 vi.mock("@/lib/capabilities", () => ({ hasCapability: () => true }));
 vi.mock("@/lib/components/AdminLayout", () => ({ AdminLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
-vi.mock("./CourseRequests", () => ({ CourseRequests: () => null }));
+vi.mock("./CourseRequests", () => ({ CourseRequestCards: () => null }));
 vi.mock("../misc-reports/others/OtherReportsContent", () => ({ OtherReportsContent: () => null }));
 // 遅延読み込みだけを除き、本番モーダル・共通の入力/確認・一覧をそのまま使う。
 vi.mock("next/dynamic", () => ({ default: () => EditReportModal }));
@@ -162,4 +162,17 @@ it("日付だけの変更も確認対象になり、保存・承認は変更後�
   const savedDate = JSON.parse(writes()[0][1].body).report_date;
   expect(savedDate).toMatch(/-01$/);
   expect(JSON.parse(m.fetch.mock.calls.at(-1)![1].body).date).toBe(savedDate);
+});
+
+it("追加申請は日報の行に並べ、承認は確認してから申請ごと送る。上の別欄には出さない", async () => {
+  setup("course-request");
+  expect((await screen.findAllByText("架空の追加コース")).length).toBeGreaterThan(0);
+  expect(screen.queryByText("コース・便の追加申請")).toBeNull();
+  fireEvent.click(screen.getAllByRole("button", { name: /^承認$/ })[0]);
+  expect(m.fetch).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "承認する" }));
+  await waitFor(() => expect(m.fetch).toHaveBeenCalledTimes(1));
+  const [path, init] = m.fetch.mock.calls[0];
+  expect(path).toBe("/api/admin/daily/approve");
+  expect(JSON.parse(init.body)).toMatchObject({ driverId: "driver-0", expectedRevision: "rev-1", requestIds: ["req-1", "req-2"] });
 });
