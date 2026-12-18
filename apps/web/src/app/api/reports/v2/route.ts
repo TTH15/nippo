@@ -6,6 +6,7 @@ import { isDateOnly, isUuid } from "@/server/db/adminResourceScope";
 import { parseParkingReport, prepareParkingReport, saveParkingReport, writeParkingReport } from "@/server/reports/parking";
 import { chooseParkingStage, PARKING_STAGE_FIELD, POST_SUBMIT_PARKING_POLICY } from "@/server/reports/postSubmitParking";
 import { reportLifecycleError } from "@/server/reports/lifecycleError";
+import { closeUnlock, currentReportDates, hasOpenUnlock } from "@/server/reports/entryUnlocks";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "車を停めた場所を地図で確認してください" }, { status: 400 });
   }
   const orgId = await resolveOrgId(user.driverId);
+  // 送れるのは業務日の当日と、運営が開けた過去の日だけ。
+  let unlocked = false;
+  if (!currentReportDates().includes(reportDate)) {
+    try { unlocked = await hasOpenUnlock(orgId, user.driverId, reportDate); }
+    catch { return NextResponse.json({ error: "日報を送信できませんでした。もう一度お試しください" }, { status: 503 }); }
+    if (!unlocked) return NextResponse.json({ error: "この日の日報は送れません。運営に連絡してください" }, { status: 403 });
+  }
   const context = { orgId, driverId: user.driverId, reportDate };
   let prepared: Awaited<ReturnType<typeof prepareParkingReport>> = null;
   if (requireMapParking && parking?.ok) {
@@ -66,7 +74,8 @@ export async function POST(req: NextRequest) {
   });
   if (postSubmitParking) {
     try {
-      parkingStage = await chooseParkingStage(supabase, context, body.clientKey, (vehicles[0] as string | undefined) ?? null);
+      // 運営が開けた過去の日は、返却場所を聞かない。
+      parkingStage = unlocked ? "not_required" : await chooseParkingStage(supabase, context, body.clientKey, (vehicles[0] as string | undefined) ?? null);
       submittedItems[0][PARKING_STAGE_FIELD] = parkingStage;
     } catch {
       return NextResponse.json({ error: "日報を送信できませんでした。もう一度お試しください" }, { status: 503 });
@@ -79,6 +88,8 @@ export async function POST(req: NextRequest) {
   if (error) return reportLifecycleError(error, "日報を保存できませんでした。入力を残して再送してください");
   const savedReportIds: string[] = data.reportIds ?? [];
   const savedRequestIds: string[] = data.requestIds ?? [];
+  // 開けてもらった日は、送った時点で閉じる。閉じ損ねても日報は保存済みなので失敗にしない。
+  if (unlocked) await closeUnlock(orgId, user.driverId, reportDate, "submitted", user.driverId).catch(() => undefined);
 
   if (postSubmitParking) return NextResponse.json({
     ok: true, reportSaved: true, reportIds: savedReportIds, requestIds: savedRequestIds,

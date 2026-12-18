@@ -13,7 +13,6 @@ import {
 import { reportCycleTone, reportCycleTitle, orderCourseCycles } from "@/lib/reportCycles";
 import { ReportFieldInputs } from "@/lib/components/ReportFieldInputs";
 import { Skeleton } from "@/lib/components/Skeleton";
-import { DatePicker } from "@/lib/components/DatePicker";
 import { CustomSelect } from "@/lib/components/CustomSelect";
 import { VehiclePlate } from "@/lib/components/VehiclePlate";
 import { PostSubmitView, ReportSubmitWaitView, type SubmitScreen } from "@/lib/components/PostSubmitView";
@@ -26,7 +25,7 @@ import { applyImageEntries } from "@repo/core/logic/reportImageEntries";
 import { EMPTY_PARKING_CHOICE, ParkingLocationForm, type ParkingChoice } from "./ParkingReportField";
 import ReportSourceImageField from "./ReportSourceImageField";
 import type { DriverIdentity, SubmitVehicle as Vehicle, UnitDef, ShiftForm, ValueMap, ParkingPlaceOption, ParkingReport } from "@repo/core/types";
-import { formatMonthDayJP } from "@repo/core/logic/calendar";
+import { formatMonthDayJP, formatMonthDayWeekdayJP } from "@repo/core/logic/calendar";
 import { computeOilStatus, type OilLevel } from "@repo/core/logic/oilChange";
 import {
   buildInitialValues,
@@ -194,6 +193,15 @@ export default function SubmitPageClientV2() {
 
   // 日付ごとの動的フォーム。SWR でキャッシュしつつ、入力中(values)を裏更新で壊さない。
   const reportFormDateStr = dateToReportDateStr(reportDate);
+  // 日付は選ばない。送れるのは当日と、運営が開けた過去の日だけ。
+  const currentReportDate = reportDateDefaultJST();
+  const isPastReport = reportFormDateStr < currentReportDate;
+  const { data: unlockData, mutate: mutateUnlocks } = useApi<{ dates: string[] }>("/api/me/report-unlocks");
+  const unlockDates = unlockData?.dates ?? [];
+  useEffect(() => {
+    // 開けてもらった日を送り終えたら、今日に戻す。
+    if (isPastReport && unlockData && !unlockData.dates.includes(reportFormDateStr)) setReportDate(reportDateStrToDate(currentReportDate));
+  }, [isPastReport, unlockData, reportFormDateStr, currentReportDate]);
   const {
     data: formData,
     error: formError,
@@ -218,7 +226,10 @@ export default function SubmitPageClientV2() {
     setValues(buildInitialValues(list));
     // 既定車両: その日のシフト割当車両を最優先 > 既存report の車両。メーターは既存report のみ。
     setShiftVehicleId(formData.shiftVehicleId ?? null);
-    setVehicleId(resolveDefaultVehicleId(list, formData.shiftVehicleId ?? null));
+    // 過去の日は、同じ日に承認済みの日報があればその車両を使う。
+    const approvedVehicleId = reportFormDateStr < reportDateDefaultJST()
+      ? list.find(s => s.existing?.approvedAt && s.existing.vehicleId)?.existing?.vehicleId ?? null : null;
+    setVehicleId(approvedVehicleId ?? resolveDefaultVehicleId(list, formData.shiftVehicleId ?? null));
     setMeter(resolveExistingMeter(list));
   }, [formData, reportFormDateStr]);
 
@@ -305,7 +316,7 @@ export default function SubmitPageClientV2() {
     }
     // 走行距離の妥当性（未入力・登録値以下）を判定。表示と同一ロジックで送信もブロックする。
     const meterState = evaluateMeter(meter, meterVehicle);
-    if (!meterState.canSubmit) {
+    if (!isPastReport && !meterState.canSubmit) {
       setMeterRequiredError(true);
       setMessage({
         kind: "err",
@@ -333,6 +344,7 @@ export default function SubmitPageClientV2() {
       if (result.reportSaved !== true || !result.parkingStage) throw new Error("日報の保存を確認できませんでした。もう一度送信してください");
       reportKeyRef.current = newReportKey();
       setMessage({ kind: "ok", text: "日報を送信しました。" });
+      if (isPastReport) void mutateUnlocks();
       if (result.parkingStage === "required") {
         if (!result.parkingVehicleId) throw new Error("駐車する車両を確認できませんでした");
         setParkingStep({ receiptKey, reportDate: reportFormDateStr, vehicleId: result.parkingVehicleId });
@@ -393,6 +405,7 @@ export default function SubmitPageClientV2() {
     return (
       <PostSubmitView
         confirmed
+        reportDate={postSubmit.date}
         data={postSubmit.state.status === "ready" ? postSubmit.state.data : null}
         onRetry={() => loadPostSubmit(postSubmit.date)}
         onClose={() => {
@@ -460,10 +473,20 @@ export default function SubmitPageClientV2() {
       )}
 
       <div className="space-y-3">
-        <div>
-          <label className="block text-xs font-medium text-slate-500 mb-1">日付</label>
-          <DatePicker value={reportDate} onChange={(d) => d && setReportDate(d)} />
-        </div>
+        {unlockDates.length > 0 && (
+          <div role="group" aria-label="日報の日" className="flex flex-wrap gap-2">
+            {[currentReportDate, ...unlockDates.filter(d => d !== currentReportDate)].map(date => {
+              const selected = date === reportFormDateStr;
+              return (
+                <button key={date} type="button" aria-pressed={selected}
+                  onClick={() => setReportDate(reportDateStrToDate(date))}
+                  className={`min-h-11 whitespace-nowrap rounded-full px-4 text-sm font-semibold transition-colors ${selected ? "bg-slate-800 text-white" : date === currentReportDate ? "bg-slate-100 text-slate-700 hover:bg-slate-200" : "bg-amber-100 text-amber-900 hover:bg-amber-200"}`}>
+                  {date === currentReportDate ? "今日" : formatMonthDayWeekdayJP(date)}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {identities.length > 1 && (
           <div>
@@ -542,7 +565,7 @@ export default function SubmitPageClientV2() {
         {/* メーター（車両選択あり & EV でない時のみ） */}
         {(() => {
           const sel = meterVehicle;
-          if (!sel || sel.is_ev) return null;
+          if (!sel || sel.is_ev || isPastReport) return null;
           const meterState = evaluateMeter(meter, sel);
           const prevKm = meterState.prevKm;
           const placeholder = prevKm > 0 ? `現在: ${prevKm.toLocaleString("ja-JP")} km` : "例: 14567";

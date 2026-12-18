@@ -69,3 +69,8 @@ it("取得済み実額を読み上げ可能にし、アニメーション中の�
   expect(screen.getByText("¥12,000").closest("[aria-hidden=true]")).not.toBeNull();
   expect(screen.getByText("¥12,000").closest(".psv-reveal")).not.toBeNull();
 });
+
+it("報酬の見出しには送った日報の日を出す", () => {
+  render(<PostSubmitView onClose={vi.fn()} reportDate="2026-12-14" data={{ blocks: [{ id: "reward", type: "today_reward", todayReward: 12_000 }] }} />);
+  expect(screen.getByText("12月14日(月)の報酬（見込み・目安）")).toBeInTheDocument();
+});

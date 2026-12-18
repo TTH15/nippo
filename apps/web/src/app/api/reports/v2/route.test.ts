@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-const m=vi.hoisted(() => ({ rpc:vi.fn(), parking:vi.fn(), parseParking:vi.fn(), stage:vi.fn(), prepareParking:vi.fn(), writeParking:vi.fn(), denied:false }));
+const m=vi.hoisted(() => ({ today:["2026-11-16"], unlocked:vi.fn(async()=>true), closeUnlock:vi.fn(async()=>undefined), rpc:vi.fn(), parking:vi.fn(), parseParking:vi.fn(), stage:vi.fn(), prepareParking:vi.fn(), writeParking:vi.fn(), denied:false }));
 vi.mock("@/server/auth", () => ({ requireAuth:async () => m.denied ? NextResponse.json({}, {status:401}) : ({driverId:"self"}), isAuthError:(x:unknown)=>x instanceof NextResponse }));
 vi.mock("@/server/db/tenant", () => ({resolveOrgId:async()=>"own-org"}));
+vi.mock("@/server/reports/entryUnlocks", () => ({currentReportDates:()=>m.today,hasOpenUnlock:m.unlocked,closeUnlock:m.closeUnlock}));
 vi.mock("@/server/db/client", () => ({supabase:{rpc:m.rpc}}));
 vi.mock("@/server/reports/parking", () => ({parseParkingReport:m.parseParking,saveParkingReport:m.parking,prepareParkingReport:m.prepareParking,writeParkingReport:m.writeParking}));
 vi.mock("@/server/reports/postSubmitParking", async importOriginal => ({
@@ -109,4 +110,23 @@ it("PWA以外が送信控えの駐車要否を偽装しても、印を保存し�
   expect(response.status).toBe(200);
   expect(m.rpc).toHaveBeenCalledWith("submit_report_day", expect.objectContaining({ p_items: [b.items[0]] }));
   expect(m.stage).not.toHaveBeenCalled();
+});
+
+it("当日以外は、運営が開けた日でなければ送れない", async () => {
+  m.today = ["2026-12-18"];
+  m.unlocked.mockResolvedValueOnce(false);
+  const res = await POST(new NextRequest("http://localhost/api/reports/v2", { method: "POST", body: JSON.stringify(body()) }));
+  m.today = ["2026-11-16"];
+  expect(res.status).toBe(403);
+  expect(m.rpc).not.toHaveBeenCalled();
+});
+
+it("運営が開けた過去の日は返却場所を聞かない", async () => {
+  m.today = ["2026-12-18"];
+  const res = await POST(new NextRequest("http://localhost/api/reports/v2", { method: "POST", body: JSON.stringify({ ...body(), parkingPolicy: "post_submit_map", items: [{ courseId: course, cycleNo: 1, vehicleId: course, entries: [] }] }) }));
+  m.today = ["2026-11-16"];
+  expect(res.status).toBe(200);
+  expect((await res.json()).parkingStage).toBe("not_required");
+  expect(m.stage).not.toHaveBeenCalled();
+  expect(m.closeUnlock).toHaveBeenCalledWith("own-org", "self", "2026-11-16", "submitted", "self");
 });

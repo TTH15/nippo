@@ -4,6 +4,7 @@ import { flowCandidates, readReportFlow, writeReportFlow, resetReportFlow } from
 import type { PreviewFixture } from "@/lib/preview/fixtureStore";
 import { previewImageTemplate } from "./reportImageTemplates";
 
+const pastDate = (days: number) => new Date(Date.now() + 9 * 3600_000 - days * 86_400_000).toISOString().slice(0, 10);
 const VEHICLES = [
   { id: "veh-1", number_prefix: "大阪", number_class: "480", number_hiragana: "り", number_numeric: "1201", plate_color: "black", manufacturer: "ホンダ", brand: "アクティ", current_mileage: 50000, is_ev: false, last_oil_change_mileage: 48000, oil_change_interval: 15000 },
   { id: "veh-2", number_prefix: "京都", number_class: "480", number_hiragana: "れ", number_numeric: "2752", plate_color: "black", manufacturer: "スズキ", brand: "エブリイ", current_mileage: 0, is_ev: false, last_oil_change_mileage: 0, oil_change_interval: 15000 },
@@ -39,7 +40,7 @@ const PLACES = [
 
 type SourceImage = { id: string; course_id: string | null; report_date: string; status: string; received_at: string; original_filename: string | null; byte_size: number };
 
-type State = { places: typeof PLACES; submissions: unknown[]; phoneVerified: boolean; hasPasskey: boolean;
+type State = { unlocks: string[]; places: typeof PLACES; submissions: unknown[]; phoneVerified: boolean; hasPasskey: boolean;
   recent: boolean; smsSent: boolean; challenge: string | null; attempts: number; statusFailures: number;
   sourceImages: SourceImage[]; readings: unknown[]; imageTemplates: boolean; rewardFetchFailures: number };
 
@@ -85,6 +86,7 @@ export const submitFixture: PreviewFixture<State> = {
     cycles: { label: "C1午前・C2午後", description: "実際の入力欄と便の色を確認し、別々の値を送信する" },
     "course-add": { label: "担当コースを追加", description: "担当しているC2と別コースだけ選択できる" },
     "no-course-options": { label: "追加候補なし", description: "当日シフトは残り、追加ボタンは出ない" },
+    "past-unlocked": { label: "運営が開けた過去の日", description: "日付は選ばない。開けた日は車両だけ選んでメーターなしで送る" },
     normal: { label: "通常", description: "車庫3件（豊中は区画あり・veh-1 は A-1 がいつもの）" },
     "parking-monthly": { label: "月額リース・駐車画面なし", description: "日報保存後は待機バーから完了へ" },
     "parking-device": { label: "駐車・端末の現在地", description: "端末の位置情報を許可すると、その周辺の地図をMapboxから取得。日報と返却はプレビュー内に保存" },
@@ -105,8 +107,8 @@ export const submitFixture: PreviewFixture<State> = {
     "no-shifts": { label: "勤務予定なし", description: "当日の勤務予定がなくても未設定なら案内する" },
     "no-image-template": { label: "様式なし", description: "画像の様式が未登録。画像は残せるが件数は手入力" },
   },
-  createState: ({ scenario }) => ({ places: scenario === "no-places" ? [] : PLACES, submissions: [],
-    phoneVerified: scenario.startsWith("parking-") || ["sms-only", "complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario), hasPasskey: scenario.startsWith("parking-") || ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario),
+  createState: ({ scenario }) => ({ unlocks: scenario === "past-unlocked" ? [pastDate(4), pastDate(2)] : [], places: scenario === "no-places" ? [] : PLACES, submissions: [],
+    phoneVerified: scenario.startsWith("parking-") || ["sms-only", "complete", "past-unlocked", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario), hasPasskey: scenario.startsWith("parking-") || ["complete", "cycles", "course-add", "no-course-options", "image-multi", "image-reupload", "reward-breakdown", "post-loading", "post-slow", "post-error", "post-zero"].includes(scenario),
     recent: false, smsSent: false, challenge: null, attempts: 0, statusFailures: scenario === "setup-error" ? 1 : 0,
     sourceImages: scenario === "image-reupload" ? ["confirmed", "received"].map((status, index) => ({
       id: `preview-image-${index + 1}`, course_id: SHIFT.courseId, status, original_filename: `sample-${index + 1}.png`,
@@ -140,6 +142,15 @@ export const submitFixture: PreviewFixture<State> = {
     if (path === "/api/reports/vehicles-unlinked") return { vehicles: [] };
     if (path === "/api/reports/vehicles") return { vehicles: VEHICLES };
     if (path === "/api/reports/parking-places") return { places: state.places };
+    if (path === "/api/me/report-unlocks") return { dates: state.unlocks };
+    if (path === "/api/me/report-form" && state.unlocks.includes(request.params.get("date") ?? "")) {
+      // 同じ日にC1は承認済み（別の車両）。開けた日はその車両を最初から選ぶ
+      return { vehicleReturnRequired: false, shiftVehicleId: "veh-1", candidates: [], shifts: [
+        { ...SHIFT, existing: { reportId: "past-approved", vehicleId: "veh-2", meterValue: null, approvedAt: "2026-01-01T10:00:00Z", rejectedAt: null, requiresReview: false,
+          values: { "unit-1": Object.fromEntries(SHIFT.units[0].fields.map((field, i) => [field.fieldKey, [64, 3][i] ?? 0])) } } },
+        { ...SHIFT, courseId: "course-2", courseName: "南ルート" },
+      ] };
+    }
     if (path === "/api/me/report-form" && (scenario.startsWith("parking-") || scenario === "normal" || scenario === "no-places" || scenario === "image-multi" || scenario === "reward-breakdown")) {
       const shifts = scenario === "image-multi" ? [SHIFT, { ...SHIFT, courseId: "course-2", courseName: "南ルート" }] : [SHIFT];
       return { shifts, vehicleReturnRequired: vehicleReturnRequired(scenario), candidates: additionalCourses, shiftVehicleId: "veh-1" };
@@ -238,6 +249,10 @@ export const submitFixture: PreviewFixture<State> = {
     }
     if (path === "/api/reports/v2" && method === "POST") {
       state.submissions.push(body);
+      if (state.unlocks.includes(body.reportDate as string)) {
+        state.unlocks = state.unlocks.filter(date => date !== body.reportDate);
+        return { ok: true, reportSaved: true, reportIds: ["report-1"], parkingStage: "not_required", parkingVehicleId: null };
+      }
       if (body.parkingPolicy === "post_submit_map") return { ok: true, ...fixtureParkingStage(scenario, body) };
       console.info("preview submit", JSON.stringify(body));
       return { ok: true, reportIds: ["report-1"], parkingSaved: (body.parking as { status?: string } | null)?.status === "parked" };

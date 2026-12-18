@@ -5,7 +5,7 @@ import { createDailyShiftChange, readDailyShiftChange, writeDailyShiftChange } f
 import { readDailyAttachments } from "./dailyAttachments";
 const names = ["紐付け車両", "報告した車両", "原本の確認済み", "OCR未確認", "番号なし", "他社からの貸与"];
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
-type State = { edit: ReturnType<typeof createDailyEdit> | null; empty: boolean; shiftChange: ReturnType<typeof createDailyShiftChange> | null };
+type State = { unlocks: Set<string>; edit: ReturnType<typeof createDailyEdit> | null; empty: boolean; shiftChange: ReturnType<typeof createDailyShiftChange> | null };
 export const dailyFixture: PreviewFixture<State> = {
   id: "daily", title: "日報", pathname: "/admin/daily",
   scenarios: {
@@ -35,16 +35,23 @@ export const dailyFixture: PreviewFixture<State> = {
     large: { label: "多数のコース", description: "1人の日報に多数のコース" },
     empty: { label: "提出なし", description: "日報が無い場合" },
   },
-  createState: ({ scenario }) => ({ edit: isDailyEdit(scenario) ? createDailyEdit(scenario) : null, empty: scenario === "empty", shiftChange: scenario === "proxy-loading" ? createDailyShiftChange("unsubmitted") : ["unsubmitted", "mismatch", "legacy-whole", "duplicate-report", "cycle-added", "shift-changed", "attachments", "attachments-error", "multi-course", "different-readings", "different-vehicles", "long-name", "large"].includes(scenario) ? createDailyShiftChange(scenario) : null }),
+  createState: ({ scenario }) => ({ unlocks: new Set<string>(), edit: isDailyEdit(scenario) ? createDailyEdit(scenario) : null, empty: scenario === "empty", shiftChange: scenario === "proxy-loading" ? createDailyShiftChange("unsubmitted") : ["unsubmitted", "mismatch", "legacy-whole", "duplicate-report", "cycle-added", "shift-changed", "attachments", "attachments-error", "multi-course", "different-readings", "different-vehicles", "long-name", "large"].includes(scenario) ? createDailyShiftChange(scenario) : null }),
   onReset: () => resetReportFlow(),
   isPending: (_state, { path }, { scenario }) => scenario === "proxy-loading" && path === "/api/admin/daily/report-form",
   write(state, request, { scenario, role }) {
+    if (request.path === "/api/admin/daily/report-unlocks") {
+      if (role === "viewer") throw new Error("権限がありません");
+      const { driverId, date } = request.body as { driverId: string; date: string };
+      if (request.method === "POST") state.unlocks.add(`${date}:${driverId}`); else state.unlocks.delete(`${date}:${driverId}`);
+      return { ok: true, notified: request.method === "POST" };
+    }
     if (state.edit) return writeDailyEdit(state.edit, request, scenario, role);
     const flow = writeReportFlow(request, scenario, role); if (flow !== undefined) return flow;
     if (state.shiftChange) return writeDailyShiftChange(state.shiftChange, request);
     return undefined;
   },
   read(state, request, { scenario }) {
+    if (request.path === "/api/admin/daily/report-unlocks") return { unlocks: [...state.unlocks].map(key => ({ date: key.slice(0, 10), driverId: key.slice(11) })) };
     const day = state.shiftChange ?? state.edit?.data;
     const attachments = readDailyAttachments(request, scenario, day?.date ?? today(), day?.driver.id ?? "");
     if (attachments !== undefined) return attachments;

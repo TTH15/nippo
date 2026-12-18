@@ -1,3 +1,4 @@
+import { reportDateDefaultJST } from "@/lib/date";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth, isAuthError } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
   if (isAuthError(user)) return user;
   const orgId = await resolveOrgId(user.driverId);
   const driverId = user.driverId as string;
-  const date = req.nextUrl.searchParams.get("date") || new Date().toISOString().slice(0, 10);
+  const date = req.nextUrl.searchParams.get("date") || reportDateDefaultJST();
 
   // 先に申請を読む。途中で承認されても、後から読む正式な日報を優先できる。
   const pendingCourses = await fetchAllRows<PendingCourse>((from, to) =>

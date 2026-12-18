@@ -1,6 +1,6 @@
 # API・権限一覧
 
-この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 358 操作（247 ルート）。
+この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 362 操作（249 ルート）。
 
 - 「入口の権限・条件」はルート先頭のガードを示す。会社・所有者・対象状態・追加権限などの処理内条件も適用されるため、この列だけで実行可否は確定しない。
 - `requireAuth(req, "DRIVER")` はDRIVERロール限定ではない。認証済み本人の操作を表し、所属状態も検証する。
@@ -44,7 +44,7 @@
 
 「ドライバーとして扱う」が有効なメンバーには、ロールを問わず本人の日報提出、希望休管理、シフト・報酬閲覧、プロフィール管理の本人権限が付く。本人権限は全社の `can_*` と別に判定される。
 
-## 管理（247件）
+## 管理（250件）
 
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
@@ -94,6 +94,9 @@
 | GET | `/api/admin/daily/pending` | 日報・pendingの取得 | can_view_reports |
 | POST | `/api/admin/daily/reject` | 日報を差戻し | can_edit_reports |
 | GET | `/api/admin/daily/report-form` | 日報・日報フォームの取得 | can_view_reports |
+| DELETE | `/api/admin/daily/report-unlocks` | 日報・report unlocksの削除 | can_edit_reports |
+| GET | `/api/admin/daily/report-unlocks` | 日報・report unlocksの取得 | can_view_reports |
+| POST | `/api/admin/daily/report-unlocks` | 日報・report unlocksの作成・送信 | can_edit_reports |
 | PUT | `/api/admin/daily/reports/[id]` | 日報・日報の更新 | can_edit_reports |
 | POST | `/api/admin/daily/reports/proxy` | 日報・日報・代理入力の作成・送信 | can_edit_reports |
 | GET | `/api/admin/daily/unread-count` | 日報・未読件数の取得 | can_view_reports |
@@ -350,7 +353,7 @@
 | GET | `/api/mcp` | 外部連携の取得 | 外部連携専用トークン＋接続・会社・所属・現在権限 |
 | POST | `/api/mcp` | 外部連携の作成・送信 | 外部連携専用トークン＋接続・会社・所属・現在権限 |
 
-## 本人（36件）
+## 本人（37件）
 
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
@@ -382,6 +385,7 @@
 | GET | `/api/me/report-form` | 本人・日報フォームの取得 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/me/report-image-templates` | 本人・report image templatesの取得 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/me/report-kinds` | 本人・報告種別の取得 | 認証（本人・対象範囲は処理内で確認） |
+| GET | `/api/me/report-unlocks` | 本人・report unlocksの取得 | 認証（本人・対象範囲は処理内で確認） |
 | GET | `/api/me/rewards` | 本人・報酬の取得 | 認証（本人・対象範囲は処理内で確認） |
 | POST | `/api/me/sessions/revoke-all` | 本人・sessions・revoke allの作成・送信 | 個別条件を要確認 |
 | GET | `/api/me/shift-confirmations` | 本人・shift confirmationsの取得 | 範囲 { own: own_view_shifts, any: can_view_shifts } |

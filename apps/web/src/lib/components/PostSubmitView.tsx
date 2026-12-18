@@ -1,4 +1,5 @@
 "use client";
+import { formatMonthDayWeekdayJP } from "@repo/core/logic/calendar";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faTrophy, faChartColumn } from "@fortawesome/free-solid-svg-icons";
@@ -50,7 +51,7 @@ function GreetingBlockView({ title, message, confirmed = false }: { title: strin
   );
 }
 
-function RewardBlockView({ block }: { block: Extract<ResolvedBlock, { type: "today_reward" }> }) {
+function RewardBlockView({ block, reportDate }: { block: Extract<ResolvedBlock, { type: "today_reward" }>; reportDate?: string }) {
   const { todayReward, breakdown } = block;
   const pending = breakdown?.includedPendingCourseCount;
   const reduceMotion = useReducedMotion();
@@ -58,7 +59,7 @@ function RewardBlockView({ block }: { block: Extract<ResolvedBlock, { type: "tod
   const amountClass = "mt-1 block text-[2.5rem] leading-none font-bold tabular-nums text-slate-900";
   return (
     <Card className="px-5 py-5 text-center">
-      <div className="text-xs font-medium text-slate-500">今日の報酬（見込み・目安）</div>
+      <div className="text-xs font-medium text-slate-500">{reportDate ? `${formatMonthDayWeekdayJP(reportDate)}の報酬` : "今日の報酬"}（見込み・目安）</div>
       <span className="sr-only">{amount}円</span>
       <div aria-hidden="true">
         {reduceMotion ? <span className={amountClass}>¥{amount}</span> : (
@@ -213,12 +214,12 @@ function PersonalRankingBlockView({ block }: { block: Extract<ResolvedBlock, { t
   );
 }
 
-function BlockView({ block }: { block: ResolvedBlock }) {
+function BlockView({ block, reportDate }: { block: ResolvedBlock; reportDate?: string }) {
   switch (block.type) {
     case "greeting":
       return <GreetingBlockView title={block.title} message={block.message} />;
     case "today_reward":
-      return <RewardBlockView block={block} />;
+      return <RewardBlockView block={block} reportDate={reportDate} />;
     case "event_points":
       return <EventPointsBlockView block={block} />;
     case "personal_count":
@@ -254,8 +255,10 @@ export function ReportSubmitWaitView({ phase }: { phase: "submit" | "reward" }) 
   );
 }
 
-export function PostSubmitView({ data, confirmed = false, onRetry, onClose }: {
+export function PostSubmitView({ data, reportDate, confirmed = false, onRetry, onClose }: {
   data: SubmitScreen | null;
+  /** 送った日報の日。報酬の見出しに出す */
+  reportDate?: string;
   confirmed?: boolean;
   onRetry?: () => void;
   onClose: () => void;
@@ -268,7 +271,7 @@ export function PostSubmitView({ data, confirmed = false, onRetry, onClose }: {
         if (b.type === "greeting" && i === firstGreeting) return <GreetingBlockView key={b.id} title={b.title} message={b.message} confirmed />;
         return (
           <div key={b.id} className="psv-reveal" style={{ animationDelay: `${i * 80}ms` }}>
-            <BlockView block={b} />
+            <BlockView block={b} reportDate={reportDate} />
           </div>
         );
       }) : (
