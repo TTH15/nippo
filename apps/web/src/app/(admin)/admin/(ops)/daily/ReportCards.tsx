@@ -200,12 +200,12 @@ function ProxyEntry({ canWrite, needsProxy, onProxyEntry, unlocked, unlockBusy, 
   return <div className="flex flex-wrap items-center gap-2">
     {onToggleUnlock && (unlocked
       ? <span className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 pl-3 text-xs font-semibold text-amber-900">
-          入力を開けています
-          <button type="button" disabled={unlockBusy} onClick={() => onToggleUnlock(false)} aria-label="入力を閉じる"
+          送れる状態です
+          <button type="button" disabled={unlockBusy} onClick={() => onToggleUnlock(false)} aria-label="送れる状態を取り消す"
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-amber-700 hover:text-amber-950 disabled:opacity-50"><FontAwesomeIcon icon={faXmark} /></button>
         </span>
       : <button type="button" disabled={unlockBusy} onClick={() => onToggleUnlock(true)}
-          className="min-h-11 whitespace-nowrap rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50">入力を開ける</button>)}
+          className="min-h-11 whitespace-nowrap rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50">送れるようにする</button>)}
     {onProxyEntry && <button type="button" onClick={onProxyEntry} className="min-h-11 whitespace-nowrap rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200">代理入力</button>}
   </div>;
 }
