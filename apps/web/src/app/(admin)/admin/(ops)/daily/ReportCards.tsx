@@ -19,6 +19,7 @@ import { ReportContentView } from "@/lib/components/ReportContentView";
 import type { ReportContentUnit } from "@/lib/reportContent";
 import type { DailyAttachmentSummary } from "@/lib/dailyAttachments";
 import { DailyAttachmentLinks } from "./DailyAttachments";
+import type { CourseRequestItem } from "./CourseRequests";
 
 type DriverLike = { id: string; name: string; display_name?: string | null };
 
@@ -36,6 +37,18 @@ export type ReportLike = DailyReportDisplay;
 
 const fmtTime = (s?: string) =>
   s ? new Date(s).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "—";
+
+/** ドライバーが送った、シフトに無いコース・便。承認するとシフトに入る */
+export function AddRequestItem({ item, label = "追加申請" }: { item: CourseRequestItem; label?: string }) {
+  return <div className="min-w-0 space-y-1">
+    <div className="flex flex-wrap items-center gap-1.5">
+      <CourseChip name={item.courseName} color={item.courseColor} />
+      <CycleBadge label={item.cycleNo > 0 ? `C${item.cycleNo}` : null} cycleNo={item.cycleNo} />
+      <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${label === "追加申請" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{label}</span>
+    </div>
+    <ReportContentView units={item.content} />
+  </div>;
+}
 
 /** 便（C1/C2）バッジ。同じコースの日報が複数行並ぶとき、どの便かを見分けるために出す。 */
 export function CycleBadge({ label, cycleNo = 0 }: { label?: string | null; cycleNo?: number }) {
@@ -181,14 +194,21 @@ type DailyGroupProps = {
   attachments?: DailyAttachmentSummary; onOpenAttachments?: (first: "place" | "photo") => void;
   /** 過去の日だけ。開けるとドライバーがその日を送れる */
   unlocked?: boolean; unlockBusy?: boolean; onToggleUnlock?: (open: boolean) => void;
+  /** シフトに無いコース・便の追加申請。承認・却下は日報と一緒に決める */
+  addRequests?: CourseRequestItem[];
 };
+
+/** 日報の行の操作ボタン。高さはPC36px・スマホ44px、角は管理画面の他のボタンと同じ、幅は短い名前でも揃える */
+const rowAction = "inline-flex h-11 lg:h-9 min-w-[4.5rem] items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors disabled:opacity-50";
+export const rowActionPrimary = `${rowAction} bg-slate-800 text-white hover:bg-slate-700`;
+export const rowActionSecondary = `${rowAction} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
 
 function DailyDecision({ status, needsProxy, canWrite, onApprove, onReject, assignments, reps }: Pick<DailyGroupProps, "status" | "needsProxy" | "canWrite" | "onApprove" | "onReject" | "assignments" | "reps">) {
   const blocked = assignments && compareShiftReports(assignments, reps).some(row => ["unexpected", "duplicate", "fields", "unknown"].includes(row.status));
   if (status === "pending" && canWrite && blocked) return <span className="text-xs font-medium text-amber-800">シフト・入力欄を確認</span>;
   if (status === "pending" && canWrite) return <div className="flex items-center gap-2">
-    <button type="button" onClick={onApprove} className="min-h-11 rounded-full bg-slate-800 px-4 text-xs font-semibold text-white hover:bg-slate-700">承認</button>
-    <button type="button" onClick={onReject} className="min-h-11 rounded-full bg-slate-100 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-200">却下</button>
+    <button type="button" onClick={onApprove} className={rowActionPrimary}>承認</button>
+    <button type="button" onClick={onReject} className={rowActionSecondary}>却下</button>
   </div>;
   if (status === "approved") return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold ${needsProxy ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"}`}>{!needsProxy && <FontAwesomeIcon icon={faCircleCheck} className="mr-1" />}{needsProxy ? "一部未提出" : "承認済み"}</span>;
   if (status === "unsubmitted" || status === "off") return null;
@@ -197,21 +217,27 @@ function DailyDecision({ status, needsProxy, canWrite, onApprove, onReject, assi
 
 function ProxyEntry({ canWrite, needsProxy, onProxyEntry, unlocked, unlockBusy, onToggleUnlock }: Pick<DailyGroupProps, "canWrite" | "needsProxy" | "onProxyEntry" | "unlocked" | "unlockBusy" | "onToggleUnlock">) {
   if (!canWrite || !needsProxy) return null;
-  return <div className="flex flex-wrap items-center gap-2">
+  // 縦に積んでも横に並べても、同じ幅・高さの組として揃える
+  return <div className="grid w-max grid-flow-col auto-cols-fr gap-2 lg:grid-flow-row">
     {onToggleUnlock && (unlocked
-      ? <span className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 pl-3 text-xs font-semibold text-amber-900">
+      ? <span className="inline-flex h-11 lg:h-9 items-center justify-between gap-1 whitespace-nowrap rounded-lg border border-amber-200 bg-amber-50 pl-3 text-sm font-semibold text-amber-900">
           依頼中
           <button type="button" disabled={unlockBusy} onClick={() => onToggleUnlock(false)} aria-label="依頼を取り消す"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-amber-700 hover:text-amber-950 disabled:opacity-50"><FontAwesomeIcon icon={faXmark} /></button>
+            className="inline-flex h-full w-11 lg:w-9 items-center justify-center rounded-r-lg text-amber-700 hover:bg-amber-100 hover:text-amber-950 disabled:opacity-50"><FontAwesomeIcon icon={faXmark} /></button>
         </span>
-      : <button type="button" disabled={unlockBusy} onClick={() => onToggleUnlock(true)}
-          className="min-h-11 whitespace-nowrap rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50">提出を依頼</button>)}
-    {onProxyEntry && <button type="button" onClick={onProxyEntry} className="min-h-11 whitespace-nowrap rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200">代理入力</button>}
+      : <button type="button" disabled={unlockBusy} onClick={() => onToggleUnlock(true)} className={rowActionSecondary}>提出を依頼</button>)}
+    {onProxyEntry && <button type="button" onClick={onProxyEntry} className={rowActionSecondary}>代理入力</button>}
   </div>;
 }
 
+/** 追加申請が残っている日は、日報が承認済みでも承認・却下を出す */
+function withRequestStatus(props: DailyGroupProps): DailyGroupProps {
+  return props.addRequests?.length ? { ...props, status: "pending" } : props;
+}
+
 /** 未承認・全件とも1人1日のカード。コースと便はカード内の実績として並べる。 */
-export function PendingDriverCard(props: DailyGroupProps) {
+export function PendingDriverCard(input: DailyGroupProps) {
+  const props = withRequestStatus(input);
   const { driver, reps, status, needsProxy, canWrite, onEdit, history, assignments } = props;
   const muted = status === "off" || (status === "approved" && !needsProxy);
   return <CardShell muted={muted}>
@@ -224,6 +250,7 @@ export function PendingDriverCard(props: DailyGroupProps) {
     {status === "unsubmitted" && !assignments && <span className="text-xs font-semibold text-red-600">日報が未提出です</span>}
     {status === "off" && reps.length === 0 && <span className="text-xs text-slate-500">休み</span>}
     <DailyReportContents assignments={assignments} reports={reps} muted={muted} canWrite={canWrite && (history === true || status === "pending" || status === "approved")} onEdit={onEdit} history={history} />
+    {(props.addRequests?.length ?? 0) > 0 && <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">{props.addRequests!.map(item => <AddRequestItem key={item.id} item={item} />)}</div>}
     {needsProxy && !assignments && reps.length > 0 && <p className="mt-2 text-[11px] font-semibold text-red-600">未提出のコース・便があります</p>}
     <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><DailyDecision {...props} /><ProxyEntry {...props} /></div>
   </CardShell>;
@@ -237,21 +264,24 @@ export function AllReportCard(props: Omit<DailyGroupProps, "status">) {
 export function DailyReportTable({ children }: { children: React.ReactNode }) {
   return <div className="hidden overflow-hidden rounded-lg border border-slate-200 bg-white lg:block"><div className="overflow-x-auto table-scroll">
     <table className="w-full min-w-[820px] text-sm"><thead className="bg-slate-50"><tr className="border-b border-slate-200 text-left text-xs text-slate-600">
-      <th className="w-28 px-3 py-3 font-semibold">名前</th><th className="w-44 px-3 py-3 font-semibold">車両・メーター</th><th className="w-1/4 px-3 py-3 font-semibold">シフト</th><th className="px-3 py-3 font-semibold">提出された日報</th><th className="w-36 px-3 py-3 font-semibold">承認</th><th className="w-24 px-3 py-3 text-right font-semibold">送信時刻</th>
+      <th className="w-28 px-3 py-3 font-semibold">名前</th><th className="w-44 px-3 py-3 font-semibold">車両・メーター</th><th className="w-1/4 px-3 py-3 font-semibold">シフト</th><th className="px-3 py-3 font-semibold">提出された日報</th><th className="w-44 px-3 py-3 font-semibold">承認</th><th className="w-24 px-3 py-3 text-right font-semibold">送信時刻</th>
     </tr></thead><tbody>{children}</tbody></table>
   </div></div>;
 }
 
-export function DailyDriverRow(props: DailyGroupProps) {
+export function DailyDriverRow(input: DailyGroupProps) {
+  const props = withRequestStatus(input);
   const { driver, reps, status, needsProxy, canWrite, onEdit, history, assignments } = props;
   const muted = status === "off" || (status === "approved" && !needsProxy);
   const editable = canWrite && (history === true || status === "pending" || status === "approved");
   const rows = assignments ? compareShiftReports(assignments,reps) : [];
   const rejected = history ? reps.filter(r => !!r.rejected_at) : [];
   const hasHistory = rows.length > 0 && rejected.length > 0;
+  const requests = props.addRequests ?? [];
   const displayRows = rows.length ? rows : [null];
-  const span = displayRows.length + (hasHistory ? 1 : 0);
-  return <>{displayRows.map((row,index) => <tr key={index} className={`${index === displayRows.length - 1 && !hasHistory ? "border-b border-slate-200" : "border-b border-slate-100"} ${muted ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50"}`}>
+  const span = displayRows.length + requests.length + (hasHistory ? 1 : 0);
+  const lastBorder = (index: number) => index === displayRows.length - 1 && !requests.length && !hasHistory;
+  return <>{displayRows.map((row,index) => <tr key={index} className={`${lastBorder(index) ? "border-b border-slate-200" : "border-b border-slate-100"} ${muted ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50"}`}>
     {index === 0 && <>
       <td rowSpan={span} className="px-3 py-3 align-middle font-medium">{getDisplayName(driver)}</td>
       <td rowSpan={span} className="px-3 py-3 align-middle"><DailyVehicleReadings reports={reps} /><DailyAttachmentLinks summary={props.attachments} onOpen={props.onOpenAttachments} /></td>
@@ -266,6 +296,10 @@ export function DailyDriverRow(props: DailyGroupProps) {
       <td rowSpan={span} className="px-3 py-3 align-middle"><div className="flex flex-col items-start gap-2"><DailyDecision {...props} /><ProxyEntry {...props} /></div></td>
       <td rowSpan={span} className="px-3 py-3 text-right align-middle"><ReportSubmissionTimes reports={reps} /></td>
     </>}
+  </tr>)}
+  {requests.map((item, index) => <tr key={item.id} className={`${index === requests.length - 1 && !hasHistory ? "border-b border-slate-200" : "border-b border-slate-100"} hover:bg-slate-50`}>
+    <td className="px-3 py-3 align-middle"><span className="text-xs text-slate-500">—</span></td>
+    <td className="px-3 py-3 align-middle"><AddRequestItem item={item} /></td>
   </tr>)}
   {hasHistory && <tr className="border-b border-slate-200"><td colSpan={2} className="px-3 py-1"><ReportHistory reports={rejected} canWrite={editable} onEdit={onEdit} /></td></tr>}
   </>;

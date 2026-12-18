@@ -1,6 +1,7 @@
 "use client";
 
-import { CourseRequests } from "./CourseRequests";
+import { CourseRequestCards, type CourseRequestDay } from "./CourseRequests";
+import { ConfirmDialog } from "@/lib/components/ConfirmDialog";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -259,6 +260,33 @@ export default function AdminDailyPage() {
     onToggleUnlock: date < businessToday ? (open: boolean) => void toggleUnlock(driver.id, date, open) : undefined,
   });
 
+  // シフトに無いコース・便の追加申請。その人・その日の日報の行に並べ、承認・却下も日報と一緒に行う
+  const requestsApi = useApi<{ days: CourseRequestDay[] }>(reportTab === "daily" ? "/api/admin/daily/course-requests" : null);
+  const requestDays = requestsApi.data?.days ?? [];
+  const requestsByKey = new Map(requestDays.map(day => [dailyAttachmentKey(day.date, day.driverId), day]));
+  const addRequestsFor = (driverId: string, date: string) => requestsByKey.get(dailyAttachmentKey(date, driverId))?.requests;
+  const [requestDecision, setRequestDecision] = useState<{ day: CourseRequestDay; approve: boolean } | null>(null);
+  const [requestBusy, setRequestBusy] = useState(false);
+  const decideRequestDay = async () => {
+    if (!requestDecision || requestBusy) return;
+    const { day, approve } = requestDecision;
+    setRequestBusy(true);
+    try {
+      const res = await apiFetch<{ warnings?: string[] }>(`/api/admin/daily/${approve ? "approve" : "reject"}`, { method: "POST", body: JSON.stringify({
+        driverId: day.driverId, date: day.date, expectedRevision: day.revision, requestIds: day.requests.map(q => q.id),
+      }) });
+      if (approve) setApproveWarnings(res?.warnings ?? []);
+      setRequestDecision(null);
+      await Promise.all([requestsApi.mutate(), load(tab)]);
+    } catch (err: unknown) {
+      setRequestDecision(null);
+      setFetchError(err instanceof Error ? err.message : "保存できませんでした。もう一度お試しください");
+      void requestsApi.mutate();
+    } finally {
+      setRequestBusy(false);
+    }
+  };
+
   // 初回（キャッシュ未取得）のみスケルトン。再訪・キャッシュ済みタブ切替では点滅しない。
   const loading = tab === "pending" ? pendingApi.isInitialLoading : allApi.isInitialLoading;
 
@@ -331,6 +359,8 @@ export default function AdminDailyPage() {
   );
 
   const handleApprove = async (e: Entry, groupDate: string) => {
+    const requestDay = requestsByKey.get(dailyAttachmentKey(groupDate, e.driver.id));
+    if (requestDay) { setRequestDecision({ day: requestDay, approve: true }); return; }
     try {
       const res = await apiFetch<{ ok?: boolean; warnings?: string[] }>("/api/admin/daily/approve", {
         method: "POST",
@@ -435,6 +465,8 @@ export default function AdminDailyPage() {
 
 
   const handleReject = async (e: Entry, groupDate: string) => {
+    const requestDay = requestsByKey.get(dailyAttachmentKey(groupDate, e.driver.id));
+    if (requestDay) { setRequestDecision({ day: requestDay, approve: false }); return; }
     try {
       await apiFetch("/api/admin/daily/reject", {
         method: "POST",
@@ -564,7 +596,15 @@ export default function AdminDailyPage() {
           </>
         ) : (
           <>
-            <CourseRequests onDecision={() => { void pendingApi.mutate(); void allApi.mutate(); void badgesApi.mutate(); }} />
+            {requestsApi.error && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+              追加申請を読み込めませんでした
+              <button type="button" className="min-h-11 underline" onClick={() => void requestsApi.mutate()}>再読み込み</button>
+            </div>}
+            <CourseRequestCards days={requestDays.filter(day => {
+              // 一覧の行に並べられない日（表示範囲の外など）だけ、ここに出す
+              if (tab === "pending") return !(day.date <= businessToday && daySummaries.some(s => s.date === day.date) && summaryDrivers.some(d => d.id === day.driverId));
+              return !groups.some(g => g.date === day.date && g.entries.some(ent => ent.driver.id === day.driverId));
+            })} canWrite={canWrite} busy={requestBusy} onDecide={(day, approve) => setRequestDecision({ day, approve })} />
             {fetchError && (
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm text-amber-800 mb-4">
                 日報の取得に失敗しました: {fetchError}
@@ -610,15 +650,17 @@ export default function AdminDailyPage() {
                   const assignments = s.shiftAssignmentsByDriver?.[driver.id] ?? shiftCourses.map(courseId => ({ courseId, cycleNo: 0 }));
                   const missingCount = hasShift ? missingReportAssignments(assignments, reps).length : 0;
                   const hasUnapproved = reps.some((r) => !r.approved_at);
+                  const addRequests = addRequestsFor(driver.id, s.date);
                   let status: Status;
-                  if (!hasShift) status = "off";
+                  if (addRequests?.length) status = "pending";
+                  else if (!hasShift) status = "off";
                   else if (reps.length === 0) status = "unsubmitted";
                   else if (hasUnapproved) status = "pending";
                   else status = "approved";
                   // 全コース未提出(unsubmitted) または 一部コースだけ未提出 → 代理入力が必要
                   const needsProxy = hasShift && (status === "unsubmitted" || missingCount > 0);
-                  const actionable = needsProxy || hasUnapproved;
-                  return { driver, reps, status, needsProxy, actionable, assignments };
+                  const actionable = needsProxy || hasUnapproved || !!addRequests?.length;
+                  return { driver, reps, status, needsProxy, actionable, assignments, addRequests };
                 };
 
                 const withActionable = filteredSummaries.map((s) => {
@@ -638,7 +680,8 @@ export default function AdminDailyPage() {
                       (driver) =>
                         driver.status === "active" ||
                         summary.shiftDriverIds.includes(driver.id) ||
-                        (summary.reportsByDriver[driver.id] ?? []).length > 0,
+                        (summary.reportsByDriver[driver.id] ?? []).length > 0 ||
+                        !!addRequestsFor(driver.id, summary.date)?.length,
                     )
                     .map((driver) => computeDriverRow(summary, driver));
                   const isToday = summary.date === businessToday;
@@ -665,7 +708,7 @@ export default function AdminDailyPage() {
                         <>
                         {/* スマホ: カード表示 */}
                         <div className="lg:hidden space-y-2">
-                          {rows.map(({ driver, reps, status, needsProxy, assignments }) => {
+                          {rows.map(({ driver, reps, status, needsProxy, assignments, addRequests }) => {
                             const driverEntry: Entry = {
                               driver: { id: driver.id, name: driver.name, display_name: driver.display_name },
                               report: { report_date: summary.date, takuhaibin_completed: 0, takuhaibin_returned: 0, nekopos_completed: 0, nekopos_returned: 0, submitted_at: "", carrier: "YAMATO" } as ReportData,
@@ -676,6 +719,7 @@ export default function AdminDailyPage() {
                                 driver={driver}
                                 {...attachmentProps(driver, summary.date)}
                                 reps={reps}
+                                addRequests={addRequests}
                                 assignments={assignments}
                                 status={status}
                                 needsProxy={needsProxy}
@@ -692,9 +736,9 @@ export default function AdminDailyPage() {
                           })}
                         </div>
                         <DailyReportTable>
-                          {rows.map(({ driver, reps, status, needsProxy, assignments }) => {
+                          {rows.map(({ driver, reps, status, needsProxy, assignments, addRequests }) => {
                             const driverEntry: Entry = { driver, report: { report_date: summary.date } as ReportData };
-                            return <DailyDriverRow key={`${driver.id}-${summary.date}`} driver={driver} reps={reps} {...attachmentProps(driver, summary.date)}
+                            return <DailyDriverRow key={`${driver.id}-${summary.date}`} driver={driver} reps={reps} addRequests={addRequests} {...attachmentProps(driver, summary.date)}
                               status={status} needsProxy={needsProxy} assignments={assignments} canWrite={canWrite}
                               onApprove={() => handleApprove(driverEntry, summary.date)}
                               onReject={() => handleReject(driverEntry, summary.date)}
@@ -799,14 +843,14 @@ export default function AdminDailyPage() {
                     </h2>
                     <div className="lg:hidden space-y-2">
                       {groupDailyEntries(group.entries).map(({ driver, reports }) => <AllReportCard
-                        key={`card-${driver.id}-${group.date}`} driver={driver} reps={reports} {...attachmentProps(driver, group.date)} assignments={group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined} canWrite={canWrite}
+                        key={`card-${driver.id}-${group.date}`} driver={driver} reps={reports} addRequests={addRequestsFor(driver.id, group.date)} {...attachmentProps(driver, group.date)} assignments={group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined} canWrite={canWrite}
                         onApprove={() => handleApprove({ driver, report: reports[0] }, group.date)}
                         onReject={() => handleReject({ driver, report: reports[0] }, group.date)}
                         onEdit={report => openEdit({ driver, report: { ...report, report_date: group.date } as ReportData })} />)}
                     </div>
                     <DailyReportTable>
                       {groupDailyEntries(group.entries).map(({ driver, reports }) => <DailyDriverRow
-                        key={`${driver.id}-${group.date}`} driver={driver} reps={reports} {...attachmentProps(driver, group.date)} assignments={group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined} status={dailyReportStatus(reports)} canWrite={canWrite} history
+                        key={`${driver.id}-${group.date}`} driver={driver} reps={reports} addRequests={addRequestsFor(driver.id, group.date)} {...attachmentProps(driver, group.date)} assignments={group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined} status={dailyReportStatus(reports)} canWrite={canWrite} history
                         onApprove={() => handleApprove({ driver, report: reports[0] }, group.date)}
                         onReject={() => handleReject({ driver, report: reports[0] }, group.date)}
                         onEdit={report => openEdit({ driver, report: { ...report, report_date: group.date } as ReportData })} />)}
@@ -840,6 +884,11 @@ export default function AdminDailyPage() {
 
       {attachmentTarget && <DailyAttachmentModal key={`${attachmentTarget.driverId}:${attachmentTarget.date}`} {...attachmentTarget}
         dateLabel={format(parseISO(attachmentTarget.date), "yyyy/MM/dd（E）", { locale: ja })} onClose={() => setAttachmentTarget(null)} />}
+
+      <ConfirmDialog open={!!requestDecision} title={requestDecision?.approve ? "日報と追加を承認しますか？" : "日報と追加を却下しますか？"}
+        message={requestDecision?.approve ? "追加のコース・便をこの日のシフトに入れます。" : "この日の日報と追加申請を却下します。"}
+        confirmLabel={requestBusy ? "保存中…" : requestDecision?.approve ? "承認する" : "却下する"} tone="neutral"
+        onConfirm={() => void decideRequestDay()} onClose={() => { if (!requestBusy) setRequestDecision(null); }} />
 
       {/* 代理入力モーダル（遅延読み込み） */}
       {proxyTarget && (

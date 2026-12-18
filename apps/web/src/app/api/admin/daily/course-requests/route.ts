@@ -37,8 +37,8 @@ export async function GET(req: NextRequest) {
       const fields = fieldsResult.data ?? [];
       const result = {
         driverId: day.driver_id, driverName: driverResult.data.display_name || driverResult.data.name, date: day.report_date, revision,
-        reports: (reportResult.data ?? []).map(r => ({ id: r.id, courseName: courses.get(r.course_id)?.summary_title || courses.get(r.course_id)?.name || "コース", cycleNo: r.cycle_no ?? 0, content: contents.get(r.id) ?? [], approved: !!r.approved_at })),
-        requests: own.map(q => ({ id: q.id, courseName: courses.get(q.course_id)?.summary_title || courses.get(q.course_id)?.name || "コース", cycleNo: q.cycle_no,
+        reports: (reportResult.data ?? []).map(r => ({ id: r.id, courseName: courses.get(r.course_id)?.summary_title || courses.get(r.course_id)?.name || "コース", courseColor: courses.get(r.course_id)?.color ?? null, cycleNo: r.cycle_no ?? 0, content: contents.get(r.id) ?? [], approved: !!r.approved_at })),
+        requests: own.map(q => ({ id: q.id, courseName: courses.get(q.course_id)?.summary_title || courses.get(q.course_id)?.name || "コース", courseColor: courses.get(q.course_id)?.color ?? null, cycleNo: q.cycle_no,
           meterValue: q.payload.meterValue ?? null,
           content: units.map(u => ({ unitId: u.id, unitName: u.name, fields: (q.payload.entries ?? []).filter((e: any) => e.unitId === u.id).map((e: any) => {
             const f = fields.find(f => f.unit_id === u.id && f.field_key === e.fieldKey);
