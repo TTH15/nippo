@@ -38,3 +38,27 @@ it("便の追加はその便だけ未提出。旧全体日報だけの過去日�
   expect(missingReportAssignments(assignments, [{ course_id: "course", cycle_no: 0 }, { course_id: "course", cycle_no: 1 }])).toEqual([assignments[1]]);
   expect(missingReportAssignments(assignments, [{ course_id: "course", cycle_no: 1 }, { course_id: "course", cycle_no: 2, rejected_at: "removed" }])).toEqual([assignments[1]]);
 });
+
+it("承認済みだけを承認日時の新しい順に並べ、日本時間の承認日でまとめる", async () => {
+  const { approvedOrderGroups } = await import("./dailyReportGrouping");
+  const driver = (id: string) => ({ id });
+  type R = { approved_at: string | null; rejected_at?: string | null };
+  const groups: { date: string; entries: { driver: { id: string }; report: R }[] }[] = [
+    { date: "2026-12-18", entries: [
+      { driver: driver("a"), report: { approved_at: "2026-12-18T01:00:00Z" } },
+      { driver: driver("b"), report: { approved_at: null } },
+    ] },
+    { date: "2026-12-15", entries: [
+      { driver: driver("c"), report: { approved_at: "2026-12-18T05:00:00Z" } },
+      { driver: driver("c"), report: { approved_at: "2026-12-17T20:00:00Z" } },
+      { driver: driver("d"), report: { approved_at: "2026-12-17T14:30:00Z" } },
+      { driver: driver("e"), report: { approved_at: null, rejected_at: "2026-12-18T00:00:00Z" } },
+    ] },
+  ];
+  const result = approvedOrderGroups(groups);
+  expect(result.map(day => [day.approvedDate, day.items.map(item => `${item.driver.id}:${item.date}`)])).toEqual([
+    ["2026-12-18", ["c:2026-12-15", "a:2026-12-18"]],
+    ["2026-12-17", ["d:2026-12-15"]],
+  ]);
+  expect(result[0].items[0].approvedAt).toBe("2026-12-18T05:00:00Z");
+});

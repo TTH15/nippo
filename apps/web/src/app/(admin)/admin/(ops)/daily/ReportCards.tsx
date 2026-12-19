@@ -20,6 +20,8 @@ import type { ReportContentUnit } from "@/lib/reportContent";
 import type { DailyAttachmentSummary } from "@/lib/dailyAttachments";
 import { DailyAttachmentLinks } from "./DailyAttachments";
 import type { CourseRequestItem } from "./CourseRequests";
+import { format, parseISO } from "date-fns";
+import { ja } from "date-fns/locale";
 
 type DriverLike = { id: string; name: string; display_name?: string | null };
 
@@ -196,20 +198,32 @@ type DailyGroupProps = {
   unlocked?: boolean; unlockBusy?: boolean; onToggleUnlock?: (open: boolean) => void;
   /** シフトに無いコース・便の追加申請。承認・却下は日報と一緒に決める */
   addRequests?: CourseRequestItem[];
+  /** 承認順の一覧で、どの日の日報をいつ承認したかを出す */
+  approval?: { reportDate: string; approvedAt: string };
 };
+
+/** 承認順の一覧で名前の下に出す、日報の日付 */
+function ApprovalReportDate({ approval }: Pick<DailyGroupProps, "approval">) {
+  if (!approval) return null;
+  return <div className="mt-0.5 text-xs font-normal text-slate-500">{format(parseISO(approval.reportDate), "M月d日（E）", { locale: ja })}</div>;
+}
 
 /** 日報の行の操作ボタン。高さはPC36px・スマホ44px、角は管理画面の他のボタンと同じ、幅は短い名前でも揃える */
 const rowAction = "inline-flex h-11 lg:h-9 min-w-[4.5rem] items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors disabled:opacity-50";
 export const rowActionPrimary = `${rowAction} bg-slate-800 text-white hover:bg-slate-700`;
 export const rowActionSecondary = `${rowAction} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
 
-function DailyDecision({ status, needsProxy, canWrite, onApprove, onReject, assignments, reps }: Pick<DailyGroupProps, "status" | "needsProxy" | "canWrite" | "onApprove" | "onReject" | "assignments" | "reps">) {
+function DailyDecision({ status, needsProxy, canWrite, onApprove, onReject, assignments, reps, approval }: Pick<DailyGroupProps, "status" | "needsProxy" | "canWrite" | "onApprove" | "onReject" | "assignments" | "reps" | "approval">) {
   const blocked = assignments && compareShiftReports(assignments, reps).some(row => ["unexpected", "duplicate", "fields", "unknown"].includes(row.status));
   if (status === "pending" && canWrite && blocked) return <span className="text-xs font-medium text-amber-800">シフト・入力欄を確認</span>;
   if (status === "pending" && canWrite) return <div className="flex items-center gap-2">
     <button type="button" onClick={onApprove} className={rowActionPrimary}>承認</button>
     <button type="button" onClick={onReject} className={rowActionSecondary}>却下</button>
   </div>;
+  if (status === "approved" && approval && !needsProxy) return <span className="inline-flex flex-col items-start gap-0.5">
+    <span className="inline-flex items-center whitespace-nowrap rounded-full bg-emerald-100 px-2 py-1 text-[11px] font-semibold text-emerald-700"><FontAwesomeIcon icon={faCircleCheck} className="mr-1" />承認済み</span>
+    <span className="text-[11px] tabular-nums text-slate-500">{fmtTime(approval.approvedAt)}</span>
+  </span>;
   if (status === "approved") return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold ${needsProxy ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"}`}>{!needsProxy && <FontAwesomeIcon icon={faCircleCheck} className="mr-1" />}{needsProxy ? "一部未提出" : "承認済み"}</span>;
   if (status === "unsubmitted" || status === "off") return null;
   return <span className={`text-xs ${status === "rejected" ? "text-rose-600" : "text-slate-400"}`}>{status === "pending" ? "未承認" : status === "rejected" ? "却下" : status === "excluded" ? "対象外" : "—"}</span>;
@@ -242,7 +256,7 @@ export function PendingDriverCard(input: DailyGroupProps) {
   const muted = status === "off" || (status === "approved" && !needsProxy);
   return <CardShell muted={muted}>
     <div className="mb-2 flex items-center justify-between gap-2">
-      <span className="font-semibold text-slate-900">{getDisplayName(driver)}</span>
+      <div className="font-semibold text-slate-900">{getDisplayName(driver)}<ApprovalReportDate approval={props.approval} /></div>
       <ReportSubmissionTimes reports={reps} />
     </div>
     {reps.length > 0 && <div className="mb-3"><DailyVehicleReadings reports={reps} /></div>}
@@ -283,7 +297,7 @@ export function DailyDriverRow(input: DailyGroupProps) {
   const lastBorder = (index: number) => index === displayRows.length - 1 && !requests.length && !hasHistory;
   return <>{displayRows.map((row,index) => <tr key={index} className={`${lastBorder(index) ? "border-b border-slate-200" : "border-b border-slate-100"} ${muted ? "bg-slate-50 text-slate-500" : "hover:bg-slate-50"}`}>
     {index === 0 && <>
-      <td rowSpan={span} className="px-3 py-3 align-middle font-medium">{getDisplayName(driver)}</td>
+      <td rowSpan={span} className="px-3 py-3 align-middle font-medium">{getDisplayName(driver)}<ApprovalReportDate approval={props.approval} /></td>
       <td rowSpan={span} className="px-3 py-3 align-middle"><DailyVehicleReadings reports={reps} /><DailyAttachmentLinks summary={props.attachments} onOpen={props.onOpenAttachments} /></td>
     </>}
     <td className="px-3 py-3 align-middle">{row ? <ComparisonAssignment row={row} /> : <span className="text-xs text-slate-500">{status === "off" && !reps.length ? "休み" : "—"}</span>}</td>
