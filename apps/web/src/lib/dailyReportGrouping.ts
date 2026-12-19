@@ -87,3 +87,20 @@ export function missingReportAssignments(assignments: { courseId: string; cycleN
     ((Number(r.cycle_no) || 0) === a.cycleNo || (!(Number(r.cycle_no) || 0) &&
       !active.some(other => other.course_id === a.courseId && (Number(other.cycle_no) || 0) > 0)))));
 }
+
+/** 承認済みの1人1日を、承認した日（日本時間）ごとにまとめ、新しい承認から並べる。 */
+export function approvedOrderGroups<D extends { id: string }, R extends DailyReportDisplay, A>(
+  groups: { date: string; entries: { driver: D; report: R }[]; assignmentsByDriver?: Record<string, A[]> }[],
+) {
+  const items = groups.flatMap(group => groupDailyEntries(group.entries).flatMap(({ driver, reports }) => {
+    if (dailyReportStatus(reports) !== "approved") return [];
+    const approvedAt = reports.filter(r => !r.rejected_at).map(r => r.approved_at!).sort().at(-1)!;
+    return [{ date: group.date, driver, reports, approvedAt, assignments: group.assignmentsByDriver ? group.assignmentsByDriver[driver.id] ?? [] : undefined }];
+  })).sort((a, b) => b.approvedAt.localeCompare(a.approvedAt) || b.date.localeCompare(a.date));
+  const days = new Map<string, typeof items>();
+  for (const item of items) {
+    const day = new Date(item.approvedAt).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+    days.set(day, [...(days.get(day) ?? []), item]);
+  }
+  return [...days].map(([approvedDate, rows]) => ({ approvedDate, items: rows }));
+}

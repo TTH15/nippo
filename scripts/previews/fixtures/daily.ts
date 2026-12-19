@@ -35,6 +35,7 @@ export const dailyFixture: PreviewFixture<State> = {
     "long-name": { label: "長い名前", description: "長いドライバー名とコース名" },
     large: { label: "多数のコース", description: "1人の日報に多数のコース" },
     empty: { label: "提出なし", description: "日報が無い場合" },
+    "approved-order": { label: "承認順", description: "すべてタブで日付順と承認順を切り替える" },
   },
   createState: ({ scenario }) => ({ courseRequest: scenario === "course-request" ? "pending" : null, unlocks: new Set<string>(), edit: isDailyEdit(scenario) ? createDailyEdit(scenario) : null, empty: scenario === "empty", shiftChange: scenario === "proxy-loading" ? createDailyShiftChange("unsubmitted") : ["unsubmitted", "mismatch", "legacy-whole", "duplicate-report", "cycle-added", "shift-changed", "attachments", "attachments-error", "multi-course", "different-readings", "different-vehicles", "long-name", "large"].includes(scenario) ? createDailyShiftChange(scenario) : null }),
   onReset: () => resetReportFlow(),
@@ -72,7 +73,7 @@ export const dailyFixture: PreviewFixture<State> = {
     if (state.shiftChange) return readDailyShiftChange(state.shiftChange, request);
     const { path } = request;
     if (path === "/api/admin/badges") return { dailyUnread: 0, otherUnread: 0 };
-    if (path === "/api/admin/daily/all") return { groups: [] };
+    if (path === "/api/admin/daily/all") return { groups: scenario === "approved-order" ? approvedOrderGroups() : [] };
     if (path.startsWith("/api/admin/daily/day-summary-range")) {
       if (state.empty) return { drivers: [], days: [] };
       const date = today();
@@ -101,4 +102,26 @@ function courseRequestDay(driverName: string) {
       { id: "req-1", courseName: "架空の追加コース", courseColor: "#f59e0b", cycleNo: 0, content: [parcel(55, 13)] },
       { id: "req-2", courseName: "架空の夜間コース", courseColor: "#6366f1", cycleNo: 0, content: [parcel(40, 1)] },
     ] };
+}
+
+/** 架空の承認履歴。古い日の日報を後から承認した行と、未承認の行を混ぜる */
+function approvedOrderGroups() {
+  const shift = (days: number) => new Date(Date.now() + 9 * 3600_000 - days * 86400_000).toISOString().slice(0, 10);
+  const at = (days: number, time: string) => `${shift(days)}T${time}:00+09:00`;
+  const rows: [number, number, string | null][] = [
+    [1, 0, at(0, "09:12")], [1, 1, at(1, "18:40")], [1, 2, null],
+    [2, 3, at(2, "17:05")], [2, 4, at(0, "10:31")],
+    [5, 5, at(0, "08:47")], [5, 0, at(4, "19:20")],
+  ];
+  const byDate = new Map<string, { driver: { id: string; name: string; display_name: string }; report: Record<string, unknown> }[]>();
+  rows.forEach(([days, driverIndex, approvedAt], i) => {
+    const date = shift(days);
+    const driver = { id: `driver-${driverIndex}`, name: names[driverIndex], display_name: names[driverIndex] };
+    byDate.set(date, [...(byDate.get(date) ?? []), { driver, report: {
+      id: `approved-${i}`, driver_id: driver.id, report_date: date, course_id: "fictional-normal", course_name: "架空コース", course_color: "#10b981",
+      carrier: "YAMATO", submitted_at: `${date}T16:30:00+09:00`, approved_at: approvedAt, rejected_at: null, vehicle_id: null, meter_value: 145000 + i * 80,
+      content: [parcel(60 + i, i)],
+    } }]);
+  });
+  return [...byDate].map(([date, entries]) => ({ date, entries, assignmentsByDriver: Object.fromEntries(entries.map(entry => [entry.driver.id, [{ courseId: "fictional-normal", courseName: "架空コース", courseColor: "#10b981", cycleNo: 0 }]])) }));
 }

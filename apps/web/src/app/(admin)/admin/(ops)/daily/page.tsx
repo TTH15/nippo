@@ -20,7 +20,7 @@ import { reportDateDefaultJST } from "@/lib/date";
 import type { SelectOption } from "@/lib/components/CustomSelect";
 import { OtherReportsContent } from "../misc-reports/others/OtherReportsContent";
 import { PendingDriverCard, AllReportCard, DailyReportTable, DailyDriverRow } from "./ReportCards";
-import { groupDailyEntries, dailyReportStatus, missingReportAssignments } from "@/lib/dailyReportGrouping";
+import { groupDailyEntries, dailyReportStatus, missingReportAssignments, approvedOrderGroups } from "@/lib/dailyReportGrouping";
 import type { ShiftReportAssignment } from "@/lib/shiftReportComparison";
 import type { EditEntryValue } from "./EditReportModal";
 import { dailyAttachmentKey, type DailyAttachmentSummary } from "@/lib/dailyAttachments";
@@ -152,6 +152,7 @@ export default function AdminDailyPage() {
   const [editContentSaved, setEditContentSaved] = useState(false);
   const [editSaveError, setEditSaveError] = useState<string | null>(null);
   const [allDateRange, setAllDateRange] = useState<DateRangeValue | undefined>(undefined);
+  const [allSort, setAllSort] = useState<"date" | "approved">("date");
   const [daySummaries, setDaySummaries] = useState<DaySummary[]>([]);
   const [summaryDrivers, setSummaryDrivers] = useState<SummaryDriver[]>([]);
   const [attachmentTarget, setAttachmentTarget] = useState<{ driverId: string; driverName: string; date: string; first: "place" | "photo" } | null>(null);
@@ -534,13 +535,21 @@ export default function AdminDailyPage() {
         </div>
 
         {tab === "all" && (
-          <div className="mb-6">
+          <div className="mb-6 flex flex-wrap items-center gap-3">
             {/* 過去の閲覧は1ヶ月単位で十分（半年・1年プリセットは撤去。2026-08-02 決定） */}
             <DateRangePicker
               value={allDateRange}
               onChange={setAllDateRange}
               presets={["last_month", "current_month", "custom"]}
             />
+            <div className="flex rounded-lg bg-slate-100 p-0.5" role="group" aria-label="並び順">
+              {([["date", "日付順"], ["approved", "承認順"]] as const).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={allSort === value} onClick={() => setAllSort(value)}
+                  className={`min-h-11 lg:min-h-9 px-4 text-sm font-medium rounded-md transition-colors ${allSort === value ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-800"}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -820,7 +829,34 @@ export default function AdminDailyPage() {
                   </div>
                 )}
 
-                {groups.map((group) => (
+                {allSort === "approved" && !fetchError && groups.length > 0 && (() => {
+                  const days = approvedOrderGroups(groups);
+                  if (!days.length) return <div className="bg-white rounded-lg border border-slate-200 p-6 text-sm text-slate-500">承認済みの日報はありません。</div>;
+                  return days.map(({ approvedDate, items }) => (
+                    <div key={approvedDate} className="mb-8">
+                      <h2 className="text-sm font-semibold text-slate-800 mb-2">
+                        <span className="text-slate-900 text-base">{format(parseISO(approvedDate), "M月d日（E）", { locale: ja })}</span>
+                        <span className="text-slate-500 text-xs"> に承認 ({items.length} 件)</span>
+                      </h2>
+                      <div className="lg:hidden space-y-2">
+                        {items.map(({ date, driver, reports, approvedAt, assignments }) => <AllReportCard
+                          key={`card-${driver.id}-${date}`} driver={driver} reps={reports} approval={{ reportDate: date, approvedAt }} addRequests={addRequestsFor(driver.id, date)} {...attachmentProps(driver, date)} assignments={assignments} canWrite={canWrite}
+                          onApprove={() => handleApprove({ driver, report: reports[0] }, date)}
+                          onReject={() => handleReject({ driver, report: reports[0] }, date)}
+                          onEdit={report => openEdit({ driver, report: { ...report, report_date: date } as ReportData })} />)}
+                      </div>
+                      <DailyReportTable>
+                        {items.map(({ date, driver, reports, approvedAt, assignments }) => <DailyDriverRow
+                          key={`${driver.id}-${date}`} driver={driver} reps={reports} approval={{ reportDate: date, approvedAt }} addRequests={addRequestsFor(driver.id, date)} {...attachmentProps(driver, date)} assignments={assignments} status={dailyReportStatus(reports)} canWrite={canWrite} history
+                          onApprove={() => handleApprove({ driver, report: reports[0] }, date)}
+                          onReject={() => handleReject({ driver, report: reports[0] }, date)}
+                          onEdit={report => openEdit({ driver, report: { ...report, report_date: date } as ReportData })} />)}
+                      </DailyReportTable>
+                    </div>
+                  ));
+                })()}
+
+                {allSort === "date" && groups.map((group) => (
                   <div key={group.date} className="mb-8">
                     <h2 className="text-sm font-semibold text-slate-800 mb-2">
                       {group.date === "/" ? "---" : (() => {
