@@ -406,6 +406,7 @@ export default function PersonalShiftMemoBoard({
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [customName, setCustomName] = useState("");
+  const rackRef = useRef<HTMLDivElement>(null);
   const [selectedToken, setSelectedToken] = useState<PersonToken | null>(null);
   const [liveMessage, setLiveMessage] = useState("");
   const [activePanel, setActivePanel] = useState<ActivePanel>(null);
@@ -625,6 +626,7 @@ export default function PersonalShiftMemoBoard({
   const dayOffOn = (date: string | null) => (date ? dayOffByDate.get(date) : undefined);
 
   useEffect(() => {
+    if (!getStoredDriver()?.capabilities?.includes("can_view_billing")) return;
     let cancelled = false;
     void apiFetch<{ addresses: { id: string; name: string }[] }>("/api/admin/invoice-addresses")
       .then((result) => {
@@ -715,15 +717,32 @@ export default function PersonalShiftMemoBoard({
     setHydrated(true);
   }, [storageKey, backupKey, mode, applyBoard]);
 
+  // 個人から共有へ切り替えると盤がアンマウントされる。保存待ちの最後の変更も残す。
+  const pendingPersonalSave = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (mode !== "personal") return;
+    const flush = () => pendingPersonalSave.current?.();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [storageKey, mode]);
+
   useEffect(() => {
     if (!hydrated || mode !== "personal") return;
     const serialized = JSON.stringify(currentBoard());
-    const timer = window.setTimeout(() => {
+    setSavedAt(null);
+    const save = () => {
+      if (pendingPersonalSave.current !== save) return;
+      pendingPersonalSave.current = null;
       try {
         localStorage.setItem(storageKey, serialized);
         setSaveError(null); setSavedAt(Date.now());
       } catch (cause) { setSaveError(personalMemoSaveError(cause) + "入力はこのタブに残っています。"); }
-    }, 250);
+    };
+    pendingPersonalSave.current = save;
+    const timer = window.setTimeout(save, 250);
     return () => window.clearTimeout(timer);
   }, [saveRevision, backgroundColors, assignments, requiredCountOverrides, dayOverrides, dayWidth, detailWidth, extraPeople, hiddenPeople, hiddenLaneIds, hiddenRouteIds, hydrated, laneOrder, laneWidth, lanes, notes, routeOrder, storageKey, mode]);
 
@@ -834,7 +853,8 @@ export default function PersonalShiftMemoBoard({
   useSelectedColumnAnchor(boardScrollerRef,
     !exportMode && selection?.kind === "column" ? dates.indexOf(selection.date) : -1,
     dayWidth, laneWidth, boardHydrated, detailWidth);
-  const selectedCandidate = selectedToken && !selectedToken.sourceKey && candidates.find(token => token.personKey === selectedToken.personKey);
+  const selectedCandidate = selectedToken && !selectedToken.sourceKey
+    ? candidates.find(token => token.personKey === selectedToken.personKey) : undefined;
   const editable = mode !== "shared" || canEdit;
   const boardWidth = laneWidth + dayWidth * dates.length;
   const activeLane = activePanel?.kind === "edit" ? lanes.find((lane) => lane.id === activePanel.laneId) : undefined;
@@ -1314,7 +1334,8 @@ export default function PersonalShiftMemoBoard({
   };
 
   const applyPersonDrop = (token: PersonToken, targetKey: string) => {
-    if (token.sourceKey === targetKey) return;
+    if (!editable || exportMode || token.sourceKey === targetKey) return;
+    if (token.sourceKey && !assignments[token.sourceKey]?.some(person => person.placementId === token.placementId)) return;
     setAssignments((current) => {
       const next = { ...current };
       let moving: AssignedPerson | undefined;
@@ -1336,7 +1357,7 @@ export default function PersonalShiftMemoBoard({
   };
 
   const requestPlacement = (token: PersonToken, targetKey: string) => {
-    if (token.sourceKey === targetKey) return;
+    if (!editable || exportMode || token.sourceKey === targetKey) return;
     const existingNames = duplicateLaneNames(token, targetKey);
     if (existingNames.length > 0) {
       setPendingDuplicate({ token, targetKey, existingNames });
@@ -1346,7 +1367,13 @@ export default function PersonalShiftMemoBoard({
     applyPersonDrop(token, targetKey);
   };
 
+  const activateCell = (lane: AssignmentLane, date: string) => {
+    selectCell(lane.id, date);
+    if (selectedToken && activeOn(lane, date)) requestPlacement(selectedToken, cellKey(lane.id, date));
+  };
+
   const dropPerson = (event: DragEvent, targetKey: string) => {
+    if (!editable || exportMode) return;
     const raw = event.dataTransfer.getData(PERSON_DRAG_TYPE);
     if (!raw) return;
     event.preventDefault();
@@ -1354,6 +1381,7 @@ export default function PersonalShiftMemoBoard({
   };
 
   const removePerson = (sourceKey: string, placementId: string, name: string) => {
+    if (!editable || exportMode) return;
     setAssignments((current) => ({
       ...current,
       [sourceKey]: (current[sourceKey] ?? []).filter((person) => person.placementId !== placementId),
@@ -1406,10 +1434,26 @@ export default function PersonalShiftMemoBoard({
 
   const addCustomPerson = () => {
     const name = customName.trim().slice(0, 20);
-    if (!name) return;
+    if (!editable || !name) return;
+    const token = { personKey: `custom:${name}`, name };
     setExtraPeople((current) => current.includes(name) ? current : [...current, name]);
+    if (hiddenPeople[token.personKey]) restoreCandidate(token);
+    setSelectedToken(token);
+    setSearch("");
     setCustomName("");
+    setLiveMessage(`${name}を選択しました`);
   };
+
+  useEffect(() => {
+    if (!selectedCandidate) return;
+    const rack = rackRef.current;
+    const slip = rack?.querySelector<HTMLElement>('button[aria-pressed="true"]');
+    if (!rack || !slip) return;
+    const area = rack.getBoundingClientRect();
+    const rect = slip.getBoundingClientRect();
+    if (rect.bottom > area.bottom) rack.scrollTop += rect.bottom - area.bottom;
+    else if (rect.top < area.top) rack.scrollTop -= area.top - rect.top;
+  }, [selectedCandidate?.personKey, extraPeople, hiddenPeople]);
 
   const addLane = (route: RouteGroup) => {
     const name = newLaneName.trim().slice(0, 30);
@@ -1624,7 +1668,7 @@ export default function PersonalShiftMemoBoard({
             </PopoverContent>
           </Popover>
           </div>
-          <button type="button" aria-label="選択を解除" onClick={() => setSelection(null)} className="col-start-4 row-start-1 inline-flex min-h-11 w-11 items-center justify-center rounded-md text-slate-500 hover:bg-slate-200/50 hover:text-slate-700"><FontAwesomeIcon icon={faXmark}/></button>
+          <button type="button" aria-label="選択を解除" onClick={() => { setSelection(null); setSelectedToken(null); }} className="col-start-4 row-start-1 inline-flex min-h-11 w-11 items-center justify-center rounded-md text-slate-500 hover:bg-slate-200/50 hover:text-slate-700"><FontAwesomeIcon icon={faXmark}/></button>
         </section>
       </SmoothCollapse>
       <SmoothCollapse id="memo-work-days" open={workDaysOpen}>
@@ -1676,7 +1720,7 @@ export default function PersonalShiftMemoBoard({
         className="grid min-h-[680px] overflow-hidden rounded-xl border border-slate-200/60 bg-white lg:h-[calc(100dvh-250px)] lg:grid-cols-[minmax(0,1fr)_7px_var(--memo-detail-width)]"
         style={{ "--memo-detail-width": `${detailWidth}px` } as React.CSSProperties}
       >
-        <section ref={boardScrollerRef} data-shift-export-scroller="true" className="min-h-[480px] min-w-0 overflow-auto bg-white lg:min-h-0">
+        <section ref={boardScrollerRef} data-shift-export-scroller="true" className="h-[60dvh] min-h-[320px] min-w-0 overflow-auto bg-white lg:h-auto lg:min-h-0">
           <div ref={boardRef} className="relative grid min-h-full content-start" style={{ gridTemplateColumns: `${laneWidth}px repeat(${dates.length}, ${dayWidth}px)`, width: boardWidth }}>
             <div data-shift-export-sticky="true" data-memo-grid="true" style={memoGridStyle(false)} className="sticky left-0 top-0 z-50 flex h-16 items-center bg-slate-50 px-3">
               <span className="text-xs font-bold text-slate-600">町名・担当枠</span>
@@ -1771,17 +1815,19 @@ export default function PersonalShiftMemoBoard({
                                   target?.focus();
                                 }
                               }
-                              if (event.target === event.currentTarget && event.key === "Escape") setSelection(null);
-                              if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) selectCell(lane.id,date);
-                              if (event.target === event.currentTarget && active && selectedToken && (event.key === "Enter" || event.key === " ")) {
+                              if (event.target === event.currentTarget && event.key === "Escape") {
+                                setSelection(null);
+                                setSelectedToken(null);
+                              }
+                              if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                                 event.preventDefault();
-                                requestPlacement(selectedToken, key);
+                                activateCell(lane, date);
                               }
                             }}
                             onDragOver={(event) => { if (active) event.preventDefault(); }}
                             onDrop={(event) => { if (active) dropPerson(event, key); }}
                             data-shared-cell={key}
-                            onClick={() => { selectCell(lane.id,date); if (mode === "shared") cursors.reportCell(key); }}
+                            onClick={() => { activateCell(lane, date); if (mode === "shared") cursors.reportCell(key); }}
                             onFocus={() => { if (mode === "shared") cursors.reportCell(key); }}
                             className={cn("group relative flex min-h-28 flex-col content-start items-start gap-1.5 p-1.5 outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-amber-500 focus-visible:-outline-offset-2", dayWidth < 72 ? "pt-12" : "pt-7", active ? "hover:bg-slate-50" : "bg-slate-100/80")}
                             // その日だけの指定で動かしている枠は破線で囲む（曜日どおりの枠と見分ける）
@@ -2059,7 +2105,7 @@ export default function PersonalShiftMemoBoard({
             <section aria-label="候補の名前札" onDragOver={(event) => event.preventDefault()} onDrop={returnPersonToRack} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
               <h3 className="mb-2 text-xs font-bold text-slate-700">名前札 <span className="font-normal text-slate-400">{candidates.length - hiddenCandidates.length}人</span></h3>
               <div className="mb-2 flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5"><FontAwesomeIcon icon={faMagnifyingGlass} className="h-3 w-3 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="名前・コードで検索" className="min-w-0 flex-1 bg-transparent text-xs outline-none" /></div>
-              <div className="flex min-h-11 max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-1.5">
+              <div ref={rackRef} className="flex min-h-11 max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-dashed border-slate-200 bg-slate-50/60 p-1.5">
                 {filteredDrivers.map((driver) => {
                   const token: PersonToken = { personKey: `driver:${driver.id}`, driverId: driver.id, name: getDisplayName(driver) };
                   return <PersonSlip key={driver.id} token={token} workDays={workDays.get(token.personKey)?.days ?? 0} code={driver.driver_code} dayOff={dayOffOn(selectedDate)?.has(driver.id)} selected={selectedToken?.personKey === token.personKey && !selectedToken.sourceKey} onSelect={() => selectToken(token)} />;
@@ -2069,12 +2115,21 @@ export default function PersonalShiftMemoBoard({
                   return (
                     <span key={token.personKey} className="inline-flex items-center">
                       <PersonSlip token={token} workDays={workDays.get(token.personKey)?.days ?? 0} selected={selectedToken?.personKey === token.personKey && !selectedToken.sourceKey} onSelect={() => selectToken(token)} />
-                      <button type="button" onClick={() => removeCustomPerson(name)} aria-label={`${name}の札を消す`} title={`${name}の札を消す`} className="-ml-px inline-flex h-7 w-5 items-center justify-center rounded-r-md border border-l-0 border-slate-200 bg-white text-slate-400 hover:bg-rose-50 hover:text-rose-600"><FontAwesomeIcon icon={faXmark} className="h-2.5 w-2.5" /></button>
+                      {editable && <button type="button" onClick={() => removeCustomPerson(name)} aria-label={`${name}の札を消す`} title={`${name}の札を消す`} className="-ml-px inline-flex h-7 w-5 items-center justify-center rounded-r-md border border-l-0 border-slate-200 bg-white text-slate-400 hover:bg-rose-50 hover:text-rose-600"><FontAwesomeIcon icon={faXmark} className="h-2.5 w-2.5" /></button>}
                     </span>
                   );
                 })}
               </div>
               {filteredDrivers.length + visibleCustomPeople.length === 0 && <p className="mt-2 text-[11px] text-slate-500">{search.trim() ? "一致する名前札がありません" : "表示中の名前札はありません"}</p>}
+              {editable && selectedToken?.sourceKey && selectedToken.placementId && (
+                <button type="button" onClick={() => {
+                  if (selectedToken.sourceKey && selectedToken.placementId) removePerson(selectedToken.sourceKey, selectedToken.placementId, selectedToken.name);
+                }} className="mt-2 min-h-11 w-full rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">配置を外す</button>
+              )}
+              {editable && selectedCandidate && selection?.kind === "cell" && selectedLane && activeOn(selectedLane, selection.date) && (
+                <button type="button" onClick={() => requestPlacement(selectedCandidate, cellKey(selectedLane.id, selection.date))}
+                  className="mt-2 min-h-11 w-full rounded-md bg-slate-900 text-xs font-semibold text-white hover:bg-slate-700">選択した枠に配置</button>
+              )}
               <div className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-2" onDragOver={event => { if (editable) event.preventDefault(); }} onDrop={dropHiddenCandidate}>
                 <button id="shift-memo-hidden-people-toggle" type="button" data-shared-refresh style={{ pointerEvents: "auto" }} aria-expanded={hiddenPeopleOpen} aria-controls="shift-memo-hidden-people" onClick={() => setHiddenPeopleOpen(open => !open)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-xs font-semibold text-slate-600 hover:bg-slate-100">
                   <span className="inline-flex items-center gap-2"><FontAwesomeIcon icon={faEyeSlash} className="h-3 w-3" />非表示の札（{hiddenCandidates.length}人）</span>
@@ -2084,11 +2139,22 @@ export default function PersonalShiftMemoBoard({
                 <SmoothCollapse open={hiddenPeopleOpen} id="shift-memo-hidden-people" labelledBy="shift-memo-hidden-people-toggle">
                   <div className="mt-2 space-y-1 border-t border-slate-200 pt-2">
                     {hiddenCandidates.length ? hiddenCandidates.map(token => <button key={token.personKey} type="button" disabled={!editable} onClick={() => restoreCandidate(token)} aria-label={`${token.name}を名前札に戻す`} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-700 hover:bg-indigo-50 disabled:opacity-60"><span className="truncate">{token.name}</span><span className="shrink-0 text-[10px] text-indigo-600">戻す</span></button>) : <p className="px-2 py-2 text-[11px] text-slate-500">非表示の名前札はありません</p>}
-                    {!editable && hiddenCandidates.length > 0 && <p className="px-2 text-[10px] text-slate-500">名前札の復元にはシフト編集権限が必要です</p>}
+                    {!editable && hiddenCandidates.length > 0 && <p className="px-2 text-[10px] text-slate-500">名前札を戻すには共有メモの編集権限が必要です</p>}
                   </div>
                 </SmoothCollapse>
               </div>
-              <div className="mt-2 flex h-8 items-center rounded-lg border border-dashed border-slate-300 pl-2.5"><input value={customName} onChange={(event) => setCustomName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) addCustomPerson(); }} placeholder="応援1名・未定など" className="min-w-0 flex-1 text-xs outline-none" /><button type="button" onClick={addCustomPerson} className="inline-flex h-full items-center gap-1 px-2 text-[10px] font-medium text-slate-600 hover:bg-slate-50"><FontAwesomeIcon icon={faPlus} className="h-2.5 w-2.5" />文字札</button></div>
+              {editable && (
+                <div className="mt-2 flex h-11 items-center rounded-lg border border-dashed border-slate-300 pl-2.5">
+                  <input aria-label="文字札の名前" maxLength={20} value={customName}
+                    onChange={(event) => setCustomName(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) addCustomPerson(); }}
+                    placeholder="応援1名・未定など" className="h-full min-w-0 flex-1 text-xs outline-none" />
+                  <button type="button" disabled={!customName.trim()} onClick={addCustomPerson}
+                    className="inline-flex h-full items-center gap-1 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                    <FontAwesomeIcon icon={faPlus} className="h-2.5 w-2.5" />文字札
+                  </button>
+                </div>
+              )}
             </section>
 
             {selectedDate && (

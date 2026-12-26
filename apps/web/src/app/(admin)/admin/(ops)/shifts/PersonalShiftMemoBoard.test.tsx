@@ -92,6 +92,50 @@ it("旧メモへ日別人数を追加して再読込でき、通常へ戻して�
   expect(stored().lanes[0].requiredCount).toBe(2);
 });
 
+const rack = () => screen.getByRole("region", { name: "候補の名前札" });
+const cell = (id: string) => document.querySelector<HTMLElement>(`[data-shared-cell="${id}"]`)!;
+const chooseSlip = (name: string) => fireEvent.click(within(rack()).getByRole("button", { name }));
+
+it("個人では共有編集権限がなくても、札を押して配置・移動し、すぐ切り替えても残る", async () => {
+  const view = render(<PersonalShiftMemoBoard {...props} canEdit={false} />);
+  chooseSlip("追加候補");
+  fireEvent.click(cell(key));
+  expect(cell(key)).toHaveTextContent("追加候補");
+  fireEvent.click(within(cell(key)).getByRole("button", { name: "追加候補" }));
+  fireEvent.click(cell(nextKey));
+  expect(cell(key)).not.toHaveTextContent("追加候補");
+  view.unmount();
+  expect(stored().assignments[nextKey].at(-1).personKey).toBe("driver:d3");
+  render(<PersonalShiftMemoBoard {...props} />);
+  expect(cell(nextKey)).toHaveTextContent("追加候補");
+});
+
+it("枠を先に選び、新しい文字札を追加して選択した枠へ配置できる", async () => {
+  render(<PersonalShiftMemoBoard {...props} />);
+  fireEvent.click(cell(key));
+  const input = screen.getByRole("textbox", { name: "文字札の名前" });
+  fireEvent.change(input, { target: { value: "応援2" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  click("選択した枠に配置");
+  expect(cell(key)).toHaveTextContent("応援2");
+  await waitFor(() => expect(stored().extraPeople).toEqual(["応援2"]));
+  expect(stored().assignments[key].at(-1).personKey).toBe("custom:応援2");
+});
+
+it("非表示の文字札を同名で追加し直しても重複せず、休みには配置しない", async () => {
+  localStorage.setItem(storageKey, JSON.stringify({ ...stored(), extraPeople: ["応援"], hiddenPeople: { "custom:応援": true }, dayOverrides: { [key]: "off" } }));
+  render(<PersonalShiftMemoBoard {...props} />);
+  fireEvent.change(screen.getByPlaceholderText("応援1名・未定など"), { target: { value: " 応援 " } });
+  click("文字札");
+  expect(within(rack()).getByRole("button", { name: "応援" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(cell(key));
+  expect(cell(key)).not.toHaveTextContent("応援");
+  fireEvent.click(cell(nextKey));
+  await waitFor(() => expect(stored().assignments[nextKey].at(-1).personKey).toBe("custom:応援"));
+  expect(stored().extraPeople).toEqual(["応援"]);
+  expect(stored().hiddenPeople).toEqual({});
+});
+
 it("名前を選択中でも人数ボタンのキー操作では配置せず、0人への変更も名前札を保持する", async () => {
   render(<PersonalShiftMemoBoard {...props} />);
   const button = await screen.findAllByRole("button", { name: /9月1日の豊中1の必要人数を変更/ }).then(buttons => buttons[0]);
@@ -186,10 +230,37 @@ describe("共有メモの保存と同期", () => {
     expect(screen.queryByRole("button", { name: "シフトへ反映" })).not.toBeInTheDocument();
   });
 
+  it("配車担当の共有メモで＋を押すと配置され、再取得・重複の取消・配置解除もできる", async () => {
+    canonical.canEdit = true;
+    render(<PersonalShiftMemoBoard {...props} mode="shared" canEdit={false} canReflect={false} />);
+    await flush();
+    chooseSlip("追加候補");
+    fireEvent.click(within(cell(key)).getByText("＋"));
+    await flush(100);
+    expect(canonical.board.assignments[key][0].personKey).toBe("driver:d3");
+    click("更新");
+    await flush();
+    chooseSlip("追加候補");
+    fireEvent.click(cell(key));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    click("キャンセル");
+    expect(patches()).toHaveLength(1);
+    fireEvent.click(within(cell(key)).getByRole("button", { name: "追加候補" }));
+    click("配置を外す");
+    await flush(100);
+    expect(canonical.board.assignments[key]).toEqual([]);
+    expect(screen.queryByText("シフトへ反映")).not.toBeInTheDocument();
+  });
+
   it("古いログイン情報が編集可でも、最新権限が閲覧のみなら保存しない", async () => {
     canonical.canEdit = false;
     await mount();
     expect(screen.getByText("閲覧のみ")).toBeInTheDocument();
+    chooseSlip("追加候補");
+    fireEvent.click(cell(key));
+    fireEvent.drop(cell(key), { dataTransfer: { getData: () => JSON.stringify({ personKey: "driver:d3", name: "追加候補" }) } });
+    expect(cell(key)).not.toHaveTextContent("追加候補");
+    expect(within(rack()).queryByRole("button", { name: "文字札" })).not.toBeInTheDocument();
     edit("保存されない入力");
     await flush(500);
     expect(patches()).toHaveLength(0);
