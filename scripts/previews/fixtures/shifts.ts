@@ -185,6 +185,10 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
       const key = `hakotora_personal_shift_memo_v1:${driver.id}`;
       localStorage.removeItem(key);
       localStorage.removeItem(`${key}:before-import`);
+      if (scenario === "memo-dispatch" && role === "admin") {
+        const sample = { version: 1, lanes: [], assignments: {}, extraPeople: ["応援"], hiddenPeople: { "custom:応援": true } };
+        localStorage.setItem(key, JSON.stringify(sample));
+      }
       if (scenario === "transfer") localStorage.setItem(key, JSON.stringify({
         version: 1,
         lanes: [{ id: "preview-custom-lane", routeId: id(101), name: "吹田サンプル", color: "#fbbf24", activeWeekdays: [0, 1, 2, 3, 4, 5, 6], requiredCount: 2, custom: true, reflectCourseId: id(102) }],
@@ -295,7 +299,7 @@ export const shiftsFixture: PreviewFixture<ShiftsFixtureState> = {
         }
       }
       if (scenario === "unmapped") assignments[`${lanes[0].id}|${start}`] = [{ placementId: "extra", personKey: "custom:応援", name: "応援" }];
-      if (typeof localStorage !== "undefined" && scenario !== "transfer" && !["memo-colors","memo-read"].includes(scenario)) {
+      if (typeof localStorage !== "undefined" && !["transfer", "memo-colors", "memo-read", "memo-dispatch"].includes(scenario)) {
         const key = `hakotora_personal_shift_memo_v1:${driver.id}`;
         const old = JSON.parse(localStorage.getItem(key) ?? "{}");
         localStorage.setItem(key, JSON.stringify({ version: 1, lanes, laneOrder: lanes.map(lane => lane.id), hiddenLaneIds: [], assignments: { ...old.assignments, ...assignments }, extraPeople: [], notes: {} }));
