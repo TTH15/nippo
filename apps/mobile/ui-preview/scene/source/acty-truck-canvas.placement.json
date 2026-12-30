@@ -1,0 +1,29 @@
+{
+  "id": "acty-truck-canvas",
+  "label": "アクティトラック 幌",
+  "model": "Honda Acty Truck HA8 Blockout 02",
+  "source": "acty-truck-canvas-02-r2",
+  "plates": {
+    "front": [-372, -1696, 412],
+    "rear": [182, 1692, 415]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145
+  },
+  "wheels": {
+    "wheel-left-front": [647.5, -935, 0],
+    "wheel-right-front": [-647.5, -935, 180],
+    "wheel-left-rear": [655, 965, 0],
+    "wheel-right-rear": [-655, 965, 180]
+  },
+  "limits": {
+    "trim": [2400, 300],
+    "badges": [2400, 0]
+  },
+  "drop_gaps": [[-600, -420, 0], [600, -300, 1700]],
+  "emblems": [
+    {"brand": "honda", "side": "front", "x": 0.0, "z": 789.0, "width": 112.4, "clear": [112.4, 98.0]},
+    {"brand": "honda", "side": "rear", "x": -470.0, "z": 791.4, "width": 69.7, "clear": [69.7, 60.8]}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "pixis-truck-canvas",
+  "label": "ピクシストラック 幌",
+  "model": "Toyota Pixis Truck S500U Blockout 04",
+  "source": "pixis-truck-canvas-04-r2",
+  "plates": {
+    "front": [-318, -1692, 408],
+    "rear": [24, 1690.5, 417]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145
+  },
+  "wheels": {
+    "wheel-left-front": [652.5, -892.5, 0],
+    "wheel-right-front": [-652.5, -892.5, 180],
+    "wheel-left-rear": [650, 1007.5, 0],
+    "wheel-right-rear": [-650, 1007.5, 180]
+  },
+  "limits": {
+    "trim": [2400, 300],
+    "badges": [2400, 0]
+  },
+  "emblems": [
+    {"brand": "toyota", "side": "front", "x": 0.0, "z": 918.0, "width": 127.6, "clear": [127.6, 86.8]}
+  ]
+}

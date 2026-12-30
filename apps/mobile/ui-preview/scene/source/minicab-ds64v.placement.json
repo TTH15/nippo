@@ -1,0 +1,25 @@
+{
+  "id": "minicab-ds64v",
+  "label": "ミニキャブ DS64V",
+  "model": "Mitsubishi Minicab Van DS64V Blockout 05",
+  "source": "minicab-ds64v-05-r2",
+  "plates": {
+    "front": [-188, -1698, 360],
+    "rear": [0, 1697, 436]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [650, -1287.5, 0],
+    "wheel-right-front": [-650, -1287.5, 180],
+    "wheel-left-rear": [645, 1112.5, 0],
+    "wheel-right-rear": [-645, 1112.5, 180]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "mitsubishi", "side": "front", "x": 0.0, "z": 927.8, "width": 100.5, "clear": [100.5, 87.0]},
+    {"brand": "mitsubishi", "side": "rear", "x": 590.0, "z": 673.9, "width": 29.5, "clear": [29.5, 25.6]}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "id": "minicab-ds17v",
+  "label": "ミニキャブ DS17V",
+  "model": "Mitsubishi Minicab Van DS17V Blockout 03",
+  "source": "minicab-ds17v-03-r2",
+  "plates": {
+    "front": [-245, -1700, 355.5],
+    "rear": [0, 1699, 354]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [653.5, -1237.5, 0],
+    "wheel-right-front": [-653.5, -1237.5, 180],
+    "wheel-left-rear": [643.5, 1192.5, 0],
+    "wheel-right-rear": [-643.5, 1192.5, 180]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "mitsubishi", "side": "front", "x": 0.0, "z": 972.8, "width": 88.6, "clear": [88.6, 76.8]},
+    {"brand": "mitsubishi", "side": "rear", "x": 615.0, "z": 744.9, "width": 24.6, "clear": [24.6, 21.3]}
+  ]
+}

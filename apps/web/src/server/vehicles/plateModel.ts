@@ -10,6 +10,7 @@
 // 元の車種モデルは 474〜754KB あって関数へ同梱するには重いが、型なら 21〜37KB で済む。
 // ============================================================
 
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
@@ -42,6 +43,10 @@ function glyphPath(category: string, character: string): string {
   return path.join(root, "serial_numbers", `serial_numbers_${character}.svg`);
 }
 
+/** 同じ漢字でも地名で形が違うことがある。その地名専用の字（「和歌山_和」）を優先する */
+const regionCharacter = (region: string, character: string) =>
+  existsSync(glyphPath("kanji", `${region}_${character}`)) ? `${region}_${character}` : character;
+
 type Glyph = { input: Buffer; width: number; height: number };
 
 async function readTrimmedGlyph(category: string, character: string): Promise<Glyph> {
@@ -66,7 +71,7 @@ type Placement = { input: Buffer; left: number; top: number };
 
 async function placeTopRow(plate: PlateText): Promise<Placement[]> {
   const layout = plateLayout.top;
-  const regionGlyphs = await Promise.all([...plate.region].map((c) => renderGlyph("kanji", c, layout.glyphHeight)));
+  const regionGlyphs = await Promise.all([...plate.region].map((c) => renderGlyph("kanji", regionCharacter(plate.region, c), layout.glyphHeight)));
   const classGlyphs = await Promise.all([...plate.classification].map((c) => renderGlyph("classification", c, layout.glyphHeight)));
   const classDigits = await Promise.all(
     "0123456789".split("").map(async (c) => {

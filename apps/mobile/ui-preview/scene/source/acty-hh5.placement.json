@@ -1,0 +1,25 @@
+{
+  "id": "acty-hh5",
+  "label": "アクティ HH5",
+  "model": "Honda Acty Van HH5 Blockout 79",
+  "source": "acty-hh5-79-r2",
+  "plates": {
+    "front": [0, -1698, 376],
+    "rear": [0, 1697, 460]
+  },
+  "tire": {
+    "radius": 271.5,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [647.5, -1311, 0],
+    "wheel-right-front": [-647.5, -1311, 180],
+    "wheel-left-rear": [655, 1109, 0],
+    "wheel-right-rear": [-655, 1109, 180]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "honda", "side": "front", "x": 0.0, "z": 737.0, "width": 112.4, "clear": [112.4, 98.0]},
+    {"brand": "honda", "side": "rear", "x": 0.0, "z": 1000.0, "width": 93.3, "clear": [93.3, 80.0]}
+  ]
+}

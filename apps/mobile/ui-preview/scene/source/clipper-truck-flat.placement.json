@@ -1,0 +1,27 @@
+{
+  "id": "clipper-truck-flat",
+  "label": "クリッパートラック 平ボディ",
+  "model": "Nissan NT100 Clipper DR16T Blockout 01",
+  "source": "clipper-truck-flat-01-r2",
+  "plates": {
+    "front": [-290, -1696, 424],
+    "rear": [-192, 1692, 428]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145
+  },
+  "wheels": {
+    "wheel-left-front": [652.5, -897.5, 0],
+    "wheel-right-front": [-652.5, -897.5, 180],
+    "wheel-left-rear": [645, 1007.5, 0],
+    "wheel-right-rear": [-645, 1007.5, 180]
+  },
+  "limits": {
+    "trim": [2400, 300],
+    "badges": [2400, 0]
+  },
+  "emblems": [
+    {"brand": "nissan", "side": "front", "x": 0.0, "z": 792.0, "width": 116.0, "clear": [116.0, 99.8]}
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "id": "clipper-u71",
+  "label": "クリッパー U71",
+  "model": "Nissan Clipper U71V/U72V Blockout 20",
+  "source": "clipper-u71-20-r2",
+  "plates": {
+    "front": [-236, -1697, 485],
+    "rear": [0, 1697, 418]
+  },
+  "tire": {
+    "radius": 270,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [652.5, -1312.5, 0],
+    "wheel-right-front": [-652.5, -1312.5, 180],
+    "wheel-left-rear": [652.5, 1077.5, 0],
+    "wheel-right-rear": [-652.5, 1077.5, 180]
+  },
+  "limits": {
+    "trim": [2400, 300],
+    "slide_rail": [260, 0]
+  },
+  "emblems": [
+    {"brand": "nissan", "side": "front", "x": 0.0, "z": 848.0, "width": 118.0, "clear": [118.0, 92.0]},
+    {"brand": "nissan", "side": "rear", "x": 0.0, "z": 918.0, "width": 101.5, "clear": [101.5, 79.1]}
+  ]
+}

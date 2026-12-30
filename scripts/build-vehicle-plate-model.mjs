@@ -6,7 +6,7 @@
 //   node scripts/build-vehicle-plate-model.mjs \
 //     <入力HH5.glb> <出力プレート.glb> <地名> <分類番号> <かな> <一連番号>
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { Accessor, NodeIO, PropertyType, VertexLayout } from "@gltf-transform/core";
@@ -55,7 +55,7 @@ async function renderGlyph(category, character, referenceHeight, visualScaleY = 
 
 async function placeTopRow() {
   const layout = plateLayout.top;
-  const regionGlyphs = await Promise.all([...region].map((character) => renderGlyph("kanji", character, layout.glyphHeight)));
+  const regionGlyphs = await Promise.all([...region].map((character) => renderGlyph("kanji", existsSync(glyphPath("kanji", `${region}_${character}`)) ? `${region}_${character}` : character, layout.glyphHeight)));
   const classGlyphs = await Promise.all([...classification].map((character) => renderGlyph("classification", character, layout.glyphHeight)));
   const classDigits = await Promise.all("0123456789".split("").map(async (character) => {
     try { return await renderGlyph("classification", character, layout.glyphHeight); }

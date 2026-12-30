@@ -1,0 +1,11 @@
+{
+  "id": "hijet-s300", "label": "ハイゼット S300系", "model": "Daihatsu Hijet Cargo S300 series Blockout 27", "source": "hijet-s300-27-r2",
+  "plates": { "front": [0, -1699, 312], "rear": [0, 1698, 397] },
+  "tire": { "radius": 270, "width": 155 },
+  "wheels": { "wheel-left-front": [652.5, -1310, 0], "wheel-right-front": [-652.5, -1310, 180], "wheel-left-rear": [650, 1140, 0], "wheel-right-rear": [-650, 1140, 180] },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "daihatsu", "side": "front", "x": 0.0, "z": 954.0, "width": 122.0, "clear": [122.0, 80.0]},
+    {"brand": "daihatsu", "side": "rear", "x": 0.0, "z": 866.0, "width": 118.0, "clear": [118.0, 78.0]}
+  ]
+}

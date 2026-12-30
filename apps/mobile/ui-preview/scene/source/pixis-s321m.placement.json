@@ -1,0 +1,25 @@
+{
+  "id": "pixis-s321m",
+  "label": "ピクシス S321M",
+  "model": "Toyota Pixis Van S321M Blockout 04",
+  "source": "pixis-s321m-04-r2",
+  "plates": {
+    "front": [0, -1699, 312],
+    "rear": [0, 1698, 397]
+  },
+  "tire": {
+    "radius": 270,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [652.5, -1310, 0],
+    "wheel-right-front": [-652.5, -1310, 180],
+    "wheel-left-rear": [650, 1140, 0],
+    "wheel-right-rear": [-650, 1140, 180]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "toyota", "side": "front", "x": 0.0, "z": 954.0, "width": 88.0, "clear": [88.0, 59.8]},
+    {"brand": "toyota", "side": "rear", "x": 0.0, "z": 866.0, "width": 80.0, "clear": [80.0, 54.4]}
+  ]
+}

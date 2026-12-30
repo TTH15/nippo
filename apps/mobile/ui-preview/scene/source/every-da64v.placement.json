@@ -1,0 +1,11 @@
+{
+  "id": "every-da64v", "label": "エブリイ DA64V", "model": "Suzuki Every DA64V Blockout 93", "source": "every-da64v-93-r2",
+  "plates": { "front": [-188, -1698, 360], "rear": [0, 1697, 436] },
+  "tire": { "radius": 268.5, "width": 145 },
+  "wheels": { "wheel-left-front": [650, -1287.5, 0], "wheel-right-front": [-650, -1287.5, 180], "wheel-left-rear": [645, 1112.5, 0], "wheel-right-rear": [-645, 1112.5, 180] },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "suzuki", "side": "front", "x": 0.0, "z": 928.0, "width": 93.7, "clear": [94.2, 93.2]},
+    {"brand": "suzuki", "side": "rear", "x": 0.0, "z": 1035.0, "width": 77.6, "clear": [78.2, 77.0]}
+  ]
+}

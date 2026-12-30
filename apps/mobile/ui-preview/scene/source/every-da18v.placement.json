@@ -1,0 +1,24 @@
+{
+  "id": "every-da18v",
+  "label": "エブリイ DA18V",
+  "model": "Suzuki Every DA18V Blockout 17",
+  "source": "every-da18v-17-r2",
+  "plates": {
+    "front": [-298, -1696, 381],
+    "rear": [0, 1695, 405]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [655, -1298, 0],
+    "wheel-right-front": [-655, -1298, 180],
+    "wheel-left-rear": [645, 1132, 0],
+    "wheel-right-rear": [-645, 1132, 180]
+  },
+  "emblems": [
+    {"brand": "suzuki", "side": "front", "x": 0.0, "z": 926.0, "width": 93.7, "clear": [94.2, 93.2]},
+    {"brand": "suzuki", "side": "rear", "x": 0.0, "z": 1025.5, "width": 73.9, "clear": [73.8, 74.0]}
+  ]
+}

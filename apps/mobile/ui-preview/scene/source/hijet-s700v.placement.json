@@ -1,0 +1,28 @@
+{
+  "id": "hijet-s700v",
+  "label": "ハイゼット S700V",
+  "model": "Daihatsu Hijet Cargo S700V Blockout 11",
+  "source": "hijet-s700v-11-r2",
+  "plates": {
+    "front": [0, -1699, 334],
+    "rear": [0, 1692, 375]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145
+  },
+  "wheels": {
+    "wheel-left-front": [652.5, -1315, 0],
+    "wheel-right-front": [-652.5, -1315, 180],
+    "wheel-left-rear": [650, 1135, 0],
+    "wheel-right-rear": [-650, 1135, 180]
+  },
+  "limits": {
+    "trim": [2400, 300]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "daihatsu", "side": "front", "x": 0.0, "z": 938.0, "width": 130.0, "clear": [130.0, 86.0]},
+    {"brand": "daihatsu", "side": "rear", "x": -380.0, "z": 898.0, "width": 62.0, "clear": [62.0, 50.0], "ink": true}
+  ]
+}

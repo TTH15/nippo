@@ -1,0 +1,28 @@
+{
+  "id": "sambar-tt-flat",
+  "label": "サンバートラック TT1 平ボディ",
+  "model": "Subaru Sambar Truck TT1 Blockout 01",
+  "source": "sambar-tt-flat-01-r2",
+  "plates": {
+    "front": [0, -1696, 390],
+    "rear": [30, 1692, 428]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145
+  },
+  "wheels": {
+    "wheel-left-front": [645, -910, 0],
+    "wheel-right-front": [-645, -910, 180],
+    "wheel-left-rear": [650, 975, 0],
+    "wheel-right-rear": [-650, 975, 180]
+  },
+  "limits": {
+    "trim": [2400, 300],
+    "badges": [2400, 0]
+  },
+  "badge_fill": "#1d3f8f",
+  "emblems": [
+    {"brand": "subaru", "side": "front", "x": 0.0, "z": 820.0, "width": 138.7, "clear": [138.7, 77.7]}
+  ]
+}

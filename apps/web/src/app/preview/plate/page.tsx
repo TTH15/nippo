@@ -3,7 +3,7 @@
 // ============================================================
 // ナンバープレート描画のプレビュー（開発用・認証不要）。
 // SVG グリフ版 VehiclePlate の大きさ・高さの自然さを目視確認する。
-// フォールバック（グリフ未収録: 分類の2/7・り/れ以外のかな・収録外の地名）の混在も並べる。
+// フォールバック（グリフ未収録: さ行以降など収録外のかな・収録外の地名）の混在も並べる。
 // ============================================================
 
 import { VehiclePlate } from "@/lib/components/VehiclePlate";
@@ -29,12 +29,20 @@ const SAMPLES: { label: string; v: Parameters<typeof VehiclePlate>[0]["vehicle"]
     label: "1桁（・・・8）",
     v: { id: "4", number_prefix: "練馬", number_class: "481", number_hiragana: "れ", number_numeric: "8" },
   },
+  ...["神戸", "なにわ", "和泉", "堺", "姫路", "和歌山", "飛鳥", "三重", "四日市", "鈴鹿", "伊勢志摩", "福井", "徳島", "鳥取"].map((region, i) => ({
+    label: `地名（${region}）`,
+    v: { id: `region-${i}`, number_prefix: region, number_class: "480", number_hiragana: "り", number_numeric: "1138" },
+  })),
+  ...[..."あいうえかきくけこわを"].map((kana) => ({
+    label: `かな（${kana}）`,
+    v: { id: `kana-${kana}`, number_prefix: "京都", number_class: "480", number_hiragana: kana, number_numeric: "1138" },
+  })),
   {
-    label: "かなフォールバック（わ）",
-    v: { id: "5", number_prefix: "京都", number_class: "481", number_hiragana: "わ", number_numeric: "5678" },
+    label: "かなフォールバック（さ: 未収録）",
+    v: { id: "5", number_prefix: "京都", number_class: "481", number_hiragana: "さ", number_numeric: "5678" },
   },
   {
-    label: "分類フォールバック（427: 2・7 未収録）",
+    label: "分類番号の2・7（427）",
     v: { id: "6", number_prefix: "滋賀", number_class: "427", number_hiragana: "り", number_numeric: "9012" },
   },
   {
