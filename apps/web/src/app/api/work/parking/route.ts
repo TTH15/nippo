@@ -2,14 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireTenant } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 import { parseParkingReport, saveParkingReport } from "@/server/reports/parking";
-import { hasParkingInspectionPhotos } from "@/server/vehicleQr/inspectionPolicy";
+import { findPostInspection } from "@/server/vehicleQr/postInspection";
 import { METER_BUCKET } from "@/server/vehicleQr/meterStorage";
 import { isStoredPathInScope } from "@/server/storage/scope";
-import { parseInspectionPhotos } from "@/server/vehicleQr/session";
+import { normGpsStatus, parseInspectionPhotos } from "@/server/vehicleQr/session";
 import { loadPhotoCaptureTasks, validateStagePhotos } from "@/server/vehicleQr/photoCaptureTasks";
 
 export const dynamic = "force-dynamic";
 
+// POST: 駐車を記録して業務を終える。駐車を保存できなければ業務は終わらない。
 export async function POST(req: NextRequest) {
   const ctx = await requireTenant(req, "DRIVER");
   if (ctx instanceof NextResponse) return ctx;
@@ -17,27 +18,27 @@ export async function POST(req: NextRequest) {
   const sessionId = typeof body.sessionId === "string" ? body.sessionId : "";
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return NextResponse.json({ error: "sessionId が不正です" }, { status: 400 });
   const { data: session, error } = await supabase.from("vehicle_sessions")
-    .select("id, vehicle_id, status, purpose, ended_at")
+    .select("id, vehicle_id, status, purpose, started_at, ended_at")
     .eq("id", sessionId).eq("org_id", ctx.orgId).eq("recorded_by", ctx.user.driverId)
     .maybeSingle();
   if (error) return NextResponse.json({ error: "稼働を確認できませんでした" }, { status: 500 });
-  if (!session || session.purpose !== "work" || session.status !== "closed" || !session.ended_at) {
-    return NextResponse.json({ error: "業務終了後に駐車を記録してください" }, { status: 409 });
+  if (!session || session.purpose !== "work") return NextResponse.json({ error: "対象の業務がありません" }, { status: 404 });
+  if (session.status !== "open") {
+    // 応答だけ届かなかったときの再送は、記録済みとして成功を返す
+    const { data: parked, error: parkedError } = await supabase.from("vehicle_positions")
+      .select("place_name").eq("org_id", ctx.orgId).eq("vehicle_id", session.vehicle_id)
+      .eq("client_key", `${sessionId}:parking`).eq("kind", "parked").maybeSingle();
+    if (parkedError) return NextResponse.json({ error: "駐車記録を確認できませんでした" }, { status: 500 });
+    if (parked) return NextResponse.json({ parkingSaved: true, parkingPlaceName: parked.place_name ?? null });
+    return NextResponse.json({ error: "この業務は終了しています" }, { status: 409 });
   }
-  const { data: inspections, error: inspectionError } = await supabase.from("vehicle_inspections")
-    .select("id, created_at")
-    .eq("session_id", sessionId).eq("org_id", ctx.orgId).eq("recorded_by", ctx.user.driverId).eq("phase", "post")
-    .order("created_at", { ascending: false });
-  if (inspectionError) return NextResponse.json({ error: "点検写真を確認できませんでした" }, { status: 500 });
-  const inspectionIds = (inspections ?? []).map(row => row.id);
-  if (inspectionIds.length === 0) return NextResponse.json({ error: "車両の点検写真を先に送信してください" }, { status: 409 });
-  const { data: photos, error: photoError } = await supabase.from("vehicle_inspection_photos")
-    .select("inspection_id, angle, photo_path").in("inspection_id", inspectionIds);
-  if (photoError) return NextResponse.json({ error: "点検写真を確認できませんでした" }, { status: 500 });
-  const completedInspection = (inspections ?? []).find(inspection =>
-    hasParkingInspectionPhotos((photos ?? []).filter(photo => photo.inspection_id === inspection.id)));
+  const completedInspection = await findPostInspection({ orgId: ctx.orgId, driverId: ctx.user.driverId, sessionId });
+  if (completedInspection === undefined) return NextResponse.json({ error: "点検写真を確認できませんでした" }, { status: 500 });
   if (!completedInspection) {
     return NextResponse.json({ error: "車両の前・右・後・左の点検写真を先に送信してください" }, { status: 409 });
+  }
+  if (body.detectedBy === "stop" && !(Date.parse(body.coords?.fixAt) >= Date.parse(session.started_at))) {
+    return NextResponse.json({ error: "停車した位置は、この稼働中のものを選んでください" }, { status: 400 });
   }
   const meterPhotoPath = typeof body.odometerPhotoPath === "string" ? body.odometerPhotoPath : "";
   if (!isStoredPathInScope(meterPhotoPath, `${ctx.orgId}/${ctx.user.driverId}`)) {
@@ -54,14 +55,18 @@ export async function POST(req: NextRequest) {
   if (!tasks) return NextResponse.json({ error: "撮影項目を確認できませんでした" }, { status: 500 });
   const additionalError = await validateStagePhotos({ orgId: ctx.orgId, driverId: ctx.user.driverId, stage: "parking", photos: additionalPhotos, tasks });
   if (additionalError) return NextResponse.json({ error: additionalError }, { status: 409 });
-  const reportDate = new Date(session.ended_at).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+  const endedAt = new Date().toISOString();
+  const reportDate = new Date(endedAt).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
   const parsed = parseParkingReport({
     vehicleId: session.vehicle_id,
     status: "parked",
     clientKey: `${sessionId}:parking`,
-    at: new Date().toISOString(),
+    at: endedAt,
     coords: body.coords,
-    detectedBy: "session_end",
+    placeId: body.placeId,
+    // stop=稼働中に登録車庫で止まった位置を本人が選んだ。at は記録した時刻のまま、停車した時刻は coords.fixAt で受ける
+    // 現在地を取れず登録車庫を選んだときは座標がない
+    detectedBy: !body.coords ? null : body.detectedBy === "stop" ? "stop" : "session_end",
   }, { reportDate, itemVehicleIds: [session.vehicle_id] });
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   try {
@@ -86,6 +91,17 @@ export async function POST(req: NextRequest) {
       orgId: ctx.orgId, driverId: ctx.user.driverId, reportDate,
     });
     if (!result.saved) return NextResponse.json({ error: "車の位置を記録できませんでした" }, { status: 503 });
+    const { error: closeError } = await supabase.from("vehicle_sessions")
+      .update({
+        status: "closed", ended_at: endedAt,
+        end_lat: parsed.value.coords?.lat ?? null, end_lng: parsed.value.coords?.lng ?? null,
+        end_gps_status: parsed.value.coords ? "captured" : normGpsStatus(body.gpsStatus),
+      })
+      .eq("id", sessionId).eq("org_id", ctx.orgId).eq("recorded_by", ctx.user.driverId).eq("status", "open");
+    if (closeError) {
+      console.error("[work/parking] close failed", closeError);
+      return NextResponse.json({ error: "業務を終了できませんでした。もう一度送信してください" }, { status: 500 });
+    }
     return NextResponse.json({ parkingSaved: true, parkingPlaceName: result.snap?.placeName ?? null });
   } catch (e) {
     console.error("[work/parking] save failed", e);

@@ -29,16 +29,18 @@ const vehiclePhotoRoutes = new Map(vehiclePhotoData.length ? [
   ["/__local_vehicle_photo/rear", vehiclePhotoData[1]],
   ["/__local_vehicle_photo/left", vehiclePhotoData[0]],
 ] : []);
-const aliases = { "react-native": "native.tsx", "@expo/vector-icons": "icons.tsx", "expo-symbols": "symbols.tsx", "@repo/core/api": "services.ts", "@repo/core/auth": "services.ts", "react-native-passkey": "passkey.ts", "expo-secure-store": "secureStore.ts" };
+const aliases = { "react-native": "native.tsx", "@expo/vector-icons": "icons.tsx", "expo-symbols": "symbols.tsx", "@repo/core/api": "services.ts", "@repo/core/auth": "services.ts", "react-native-passkey": "passkey.ts", "expo-secure-store": "secureStore.ts", "expo-camera": "CaptureNativeAdapters.tsx", "expo-haptics": "CaptureNativeAdapters.tsx", "react-native-safe-area-context": "CaptureNativeAdapters.tsx", "expo-sensors": "CaptureNativeAdapters.tsx" };
 const result = await require("esbuild").build({
   entryPoints: [path.join(preview, "entry.tsx")], bundle: true, outfile: path.join(out, "app.js"),
-  platform: "browser", format: "esm", jsx: "automatic", loader: { ".png": "dataurl" }, metafile: true,
+  platform: "browser", format: "esm", jsx: "automatic", loader: { ".png": "dataurl", ".jpg": "dataurl" }, metafile: true,
   define: { "process.env.NODE_ENV": '"development"', "process.env.EXPO_PUBLIC_PASSKEY_ENABLED": '"true"' },
   plugins: [{ name: "isolate-native", setup(build) {
     build.onResolve({ filter: /.*/ }, args => {
       if (args.path === "../bankChangeWeb" && args.importer.endsWith("/screens/MeScreen.tsx")) return { path: path.join(preview, "bank-change-web.ts") };
-      if (args.importer.endsWith("/screens/ShiftsScreen.tsx") && /components\/(MonthPager|BottomSheet)$/.test(args.path)) return { path: path.join(preview, "ShiftNativeAdapters.tsx") };
+      if (/\/screens\/(ShiftsScreen|RewardsScreen)\.tsx$/.test(args.importer) && /components\/(MonthPager|BottomSheet)$/.test(args.path)) return { path: path.join(preview, "ShiftNativeAdapters.tsx") };
       if (args.path === "./ReportSourceImagePicker" && args.importer.endsWith("/DailyReportForm.tsx")) return { path: path.join(preview, "ReportSourceImagePreview.tsx") };
+      if (args.importer.endsWith("/components/CaptureFlow.tsx") && /^\.\/(LicenseGuideOutline)$/.test(args.path)) return { path: path.join(preview, "CaptureNativeAdapters.tsx") };
+      if (args.importer.endsWith("/screens/RewardsScreen.tsx") && args.path === "../components/Skeleton") return { path: path.join(preview, "CaptureNativeAdapters.tsx") };
       if (aliases[args.path]) return { path: path.join(preview, aliases[args.path]) };
       if (/^(@\/server|@supabase|expo-|@platform)/.test(args.path)) return { errors: [{ text: `Live service forbidden: ${args.path}` }] };
     });
@@ -50,7 +52,7 @@ delete config.presets;
 const css = await require("postcss")([require("tailwindcss")({ ...config, content: [path.join(root, "apps/mobile/src/**/*.{ts,tsx}"), path.join(root, "apps/mobile/ui-preview/**/*.{ts,tsx}"), path.join(preview, "**/*.tsx")] })])
   .process('@tailwind base; @tailwind components; @tailwind utilities;', { from: undefined });
 const mapboxCss = await readFile(require.resolve("mapbox-gl/dist/mapbox-gl.css"), "utf8");
-await writeFile(path.join(out, "style.css"), `.rn-view,.rn-button{display:flex;flex-direction:column;min-width:0}.rn-text{overflow-wrap:anywhere}html,body,#root{min-height:100%;margin:0}button:disabled{opacity:.5}\n${css.css}\n${mapboxCss}`);
+await writeFile(path.join(out, "style.css"), `.rn-view,.rn-button{display:flex;flex-direction:column;min-width:0}.rn-view{position:relative}.rn-text{overflow-wrap:anywhere}html,body,#root{min-height:100%;margin:0}button:disabled{opacity:.5}\n${css.css}\n${mapboxCss}`);
 await writeFile(path.join(out, "index.html"), '<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ハコ虎｜ネイティブ管理プレビュー</title><link rel="stylesheet" href="/style.css"><div id="root"></div><script type="module" src="/app.js"></script></html>');
 const files = new Map([["/style.css", "style.css"], ["/app.js", "app.js"], ["/", "index.html"], ["/preview/admin/mobile", "index.html"]]);
 createServer(async (req, res) => {

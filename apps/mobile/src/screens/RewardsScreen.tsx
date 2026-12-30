@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { View, Text, ScrollView, Pressable, TextInput, Modal, Image } from "react-native";
+import { View, Text, ScrollView, Pressable, TextInput, Modal, Image, Alert } from "react-native";
 import { AppIcon } from "../components/AppIcon";
 import { apiFetch } from "@repo/core/api";
 import type { RewardsSummary, MyInvoice, InvoiceRow } from "@repo/core/types";
-import { nowYearMonth1, formatYearMonth, formatMonthDayJP } from "@repo/core/logic/calendar";
+import { nowYearMonth1, formatYearMonth, formatMonthDayJP, formatDateSlashWeekdayJP } from "@repo/core/logic/calendar";
 import {
   mergedDetails,
   logLabel,
@@ -111,8 +111,9 @@ export function RewardsScreen() {
 
       <MonthPickerSheet visible={pickerOpen} ym={ym} onSelect={setYm} onClose={() => setPickerOpen(false)} />
 
-      {/* 請求書一覧 */}
-      <Modal visible={invoicePanelOpen} transparent animationType="fade" onRequestClose={() => setInvoicePanelOpen(false)}>
+      {/* 請求書一覧と中身。iOSは Modal の上に別の Modal を出せないため、1枚の中で切り替える */}
+      <Modal visible={invoicePanelOpen} transparent animationType="fade" onRequestClose={() => (previewInvoice ? setPreviewInvoiceId(null) : setInvoicePanelOpen(false))}>
+        {!previewInvoice && (
         <Pressable className="flex-1 bg-black/40 justify-center p-4" onPress={() => setInvoicePanelOpen(false)}>
           <Pressable className="bg-white rounded-xl max-h-[80%] overflow-hidden" onPress={(e) => e.stopPropagation()}>
             <View className="p-3 border-b border-brand-100 flex-row items-center justify-between">
@@ -155,10 +156,9 @@ export function RewardsScreen() {
             </ScrollView>
           </Pressable>
         </Pressable>
-      </Modal>
-
-      {/* 請求書プレビュー */}
-      <Modal visible={!!previewInvoice} transparent animationType="fade" onRequestClose={() => setPreviewInvoiceId(null)}>
+        )}
+        {/* 請求書プレビュー */}
+        {previewInvoice && (
         <Pressable className="flex-1 bg-black/40 justify-center p-4" onPress={() => setPreviewInvoiceId(null)}>
           <Pressable className="bg-white rounded-xl max-h-[85%] overflow-hidden" onPress={(e) => e.stopPropagation()}>
             <View className="p-3 border-b border-brand-100 flex-row items-center justify-between">
@@ -210,7 +210,7 @@ export function RewardsScreen() {
                     <View className="flex-row items-start justify-between gap-2">
                       <View>
                         <Text className="text-sm font-semibold text-brand-900">{inv.invoiceNo || inv.id}</Text>
-                        <Text className="text-xs text-brand-600 mt-0.5">請求日: {inv.payload?.issueDate || inv.issueDate || "-"}</Text>
+                        <Text className="text-xs text-brand-600 mt-0.5">請求日 {/^\d{4}-\d{2}-\d{2}$/.test(inv.payload?.issueDate || inv.issueDate) ? formatDateSlashWeekdayJP(inv.payload?.issueDate || inv.issueDate) : inv.payload?.issueDate || inv.issueDate || "-"}</Text>
                       </View>
                       <View className="items-end">
                         <Text className="text-xs text-brand-500">{isDoc ? "文書種別" : "請求額"}</Text>
@@ -307,6 +307,7 @@ export function RewardsScreen() {
             })()}
           </Pressable>
         </Pressable>
+        )}
       </Modal>
     </ScrollView>
   );
@@ -323,6 +324,7 @@ function RewardsMonthContent({ ym }: { ym: YM }) {
   const [optionalAmount, setOptionalAmount] = useState("");
   const [optionalSubmitting, setOptionalSubmitting] = useState(false);
   const [optionalError, setOptionalError] = useState<string | null>(null);
+  const [deletingExpenseId, setDeletingExpenseId] = useState<string | null>(null);
 
   const monthStr = formatYearMonth(ym.year, ym.month);
 
@@ -365,13 +367,24 @@ function RewardsMonthContent({ ym }: { ym: YM }) {
   };
 
   const deleteOptionalExpense = async (id: string) => {
+    if (deletingExpenseId) return;
+    setOptionalError(null);
+    setDeletingExpenseId(id);
     try {
       await apiFetch(`/api/me/optional-expenses/${id}`, { method: "DELETE" });
       await loadRewards();
-    } catch {
-      // web版と同じくエラーは静かに諦める（一覧は再読込されないため次回操作時に整合する）
+    } catch (e) {
+      setOptionalError(e instanceof Error ? e.message : "削除に失敗しました");
+    } finally {
+      setDeletingExpenseId(null);
     }
   };
+
+  const confirmDeleteExpense = (expense: { id: string; name: string; amount: number }) =>
+    Alert.alert("経費を削除しますか？", `${expense.name}　${formatYen(expense.amount)}`, [
+      { text: "キャンセル", style: "cancel" },
+      { text: "削除", style: "destructive", onPress: () => void deleteOptionalExpense(expense.id) },
+    ]);
 
   const details = data ? mergedDetails(data) : [];
 
@@ -503,7 +516,7 @@ function RewardsMonthContent({ ym }: { ym: YM }) {
               <Text className="text-white font-medium text-[13px]">{optionalSubmitting ? "追加中..." : "追加"}</Text>
             </Pressable>
           </View>
-          {optionalError && <Text className="text-red-600 text-[13px]">{optionalError}</Text>}
+          {optionalError && <Text accessibilityRole="alert" className="text-red-600 text-[13px]">{optionalError}</Text>}
         </View>
 
         {data.optionalDetails && data.optionalDetails.length > 0 ? (
@@ -513,7 +526,7 @@ function RewardsMonthContent({ ym }: { ym: YM }) {
                 <Text className="text-brand-800 text-[13px] flex-1" numberOfLines={1}>{e.name}</Text>
                 <View className="flex-row items-center gap-3">
                   <Text className="text-accent-600 font-semibold text-[13px]">-{formatYen(e.amount)}</Text>
-                  <Pressable onPress={() => deleteOptionalExpense(e.id)} hitSlop={8}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${e.name}を削除`} disabled={deletingExpenseId !== null} onPress={() => confirmDeleteExpense(e)} hitSlop={15} className={deletingExpenseId === e.id ? "opacity-40" : ""}>
                     <AppIcon name="trash" size={14} color="#dc2626" iconStyle="solid" />
                   </Pressable>
                 </View>

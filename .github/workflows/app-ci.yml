@@ -48,6 +48,8 @@ jobs:
         run: node scripts/tests/auth-security-db.mjs
       - name: Run mobile auth tests
         run: npm -w @repo/mobile test -- --maxWorkers=2
+      - name: Run Base tests
+        run: npm -w @repo/base test -- --maxWorkers=2
       - name: Check tenant query scope
         run: npm run check:tenant
       - name: Build Web

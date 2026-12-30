@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, isAuthError } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
+import { parkingNoticeColumns, parkingNoticeFromRow } from "@/server/notifications/parkingNotice";
+import { loadAlertCandidates, loadAlertPeople, operatorAlertColumns, operatorAlertFromRow } from "@/server/notifications/operatorAlert";
+import { OPERATOR_ALERT_DEFAULTS, type AlertCandidate, type AlertPerson, type OperatorAlertSettings } from "@/lib/notifications/operatorAlert";
+import { PARKING_NOTICE_DEFAULTS, type ParkingNoticeSettings } from "@/lib/notifications/parkingNotice";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +13,8 @@ export const dynamic = "force-dynamic";
 // 自動配信の設定（roadmap-2026-07 E④ / notification-flow §5）。
 // GET: 現在の設定（未作成なら既定値を返す＝行が無くても画面が壊れない）
 // PUT: 更新（upsert）
-// 既定は全て OFF。有効化は運営が明示的に行う。
+// LINE 等へ送るものの既定は全て OFF。有効化は運営が明示的に行う。
+// 駐車の記録の通知だけは、記録忘れで位置の共有が続かないよう既定で ON（端末内で出すだけ）。
 // ============================================================
 
 type Settings = {
@@ -21,7 +26,11 @@ type Settings = {
   changeEnabled: boolean;
   /** org の月間 LINE 上限（通）。null=上限なし。複数org運用の土台。 */
   lineMonthlyLimit: number | null;
-};
+  /** 運営へのアラートを届ける人（drivers.id） */
+  alertRecipientIds: string[];
+  /** アラートの対象から外す人（drivers.id） */
+  alertMutedDriverIds: string[];
+} & ParkingNoticeSettings & OperatorAlertSettings;
 
 const DEFAULTS: Settings = {
   assignmentEnabled: false,
@@ -31,6 +40,10 @@ const DEFAULTS: Settings = {
   restDayEnabled: false,
   changeEnabled: false,
   lineMonthlyLimit: null,
+  alertRecipientIds: [],
+  alertMutedDriverIds: [],
+  ...PARKING_NOTICE_DEFAULTS,
+  ...OPERATOR_ALERT_DEFAULTS,
 };
 
 /** DB の time 型は "20:00:00" で返るため画面用に "20:00" へ丸める。 */
@@ -54,9 +67,23 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "取得に失敗しました" }, { status: 500 });
   }
 
-  if (!data) return NextResponse.json({ settings: DEFAULTS });
+  let alertCandidates: AlertCandidate[];
+  let alertPeople: AlertPerson[];
+  try {
+    const [candidates, people] = await Promise.all([loadAlertCandidates(orgId), loadAlertPeople(orgId)]);
+    alertPeople = people;
+    alertCandidates = candidates.map(({ id, name, lineLinked }) => ({ id, name, lineLinked }));
+  } catch (e) {
+    console.error("[notification-settings] アラートの対象者の取得に失敗", e);
+    return NextResponse.json({ error: "取得に失敗しました" }, { status: 500 });
+  }
+  if (!data) return NextResponse.json({ settings: DEFAULTS, alertCandidates, alertPeople });
 
+  const selectable = new Set(alertCandidates.map((c) => c.id));
+  const active = new Set(alertPeople.map((p) => p.id));
   return NextResponse.json({
+    alertCandidates,
+    alertPeople,
     settings: {
       assignmentEnabled: data.assignment_enabled,
       assignmentSendAt: toHHMM(data.assignment_send_at as string),
@@ -65,6 +92,11 @@ export async function GET(req: NextRequest) {
       restDayEnabled: data.rest_day_enabled,
       changeEnabled: data.change_enabled,
       lineMonthlyLimit: (data.line_monthly_limit as number | null) ?? null,
+      // 退職した人・権限がなくなった人は選択から外して見せる
+      alertRecipientIds: ((data.alert_recipient_ids as string[] | null) ?? []).filter((id) => selectable.has(id)),
+      alertMutedDriverIds: ((data.alert_muted_driver_ids as string[] | null) ?? []).filter((id) => active.has(id)),
+      ...parkingNoticeFromRow(data),
+      ...operatorAlertFromRow(data),
     } satisfies Settings,
   });
 }
@@ -92,6 +124,40 @@ export async function PUT(req: NextRequest) {
     lineMonthlyLimit = rawLimit;
   }
 
+  const parkingColumns = parkingNoticeColumns(input);
+  if (!parkingColumns) return NextResponse.json({ error: "駐車の記録の通知を選び直してください" }, { status: 400 });
+
+  const alertColumns = operatorAlertColumns(input);
+  if (!alertColumns) return NextResponse.json({ error: "運営へのアラートを選び直してください" }, { status: 400 });
+  if (input.alertRecipientIds !== undefined) {
+    const ids = input.alertRecipientIds;
+    if (!Array.isArray(ids)) return NextResponse.json({ error: "アラートを届ける人を選び直してください" }, { status: 400 });
+    let selectable: Set<string>;
+    try {
+      selectable = new Set((await loadAlertCandidates(orgId)).map((c) => c.id));
+    } catch (e) {
+      console.error("[notification-settings] アラートを届ける人の取得に失敗", e);
+      return NextResponse.json({ error: "保存に失敗しました" }, { status: 500 });
+    }
+    if (ids.some((id) => !selectable.has(id))) return NextResponse.json({ error: "アラートを届ける人を選び直してください" }, { status: 400 });
+    if (!ids.length && (input.alertCheckInEnabled || input.alertParkingEnabled)) {
+      return NextResponse.json({ error: "アラートを届ける人を選んでください" }, { status: 400 });
+    }
+    alertColumns.alert_recipient_ids = [...new Set(ids)];
+  }
+  if (input.alertMutedDriverIds !== undefined) {
+    const ids = input.alertMutedDriverIds;
+    if (!Array.isArray(ids)) return NextResponse.json({ error: "鳴らさない人を選び直してください" }, { status: 400 });
+    try {
+      // 編集中に退職した人で保存が止まらないよう、在籍していない人は落とす
+      const active = new Set(ids.length ? (await loadAlertPeople(orgId)).map((p) => p.id) : []);
+      alertColumns.alert_muted_driver_ids = [...new Set(ids)].filter((id) => active.has(id));
+    } catch (e) {
+      console.error("[notification-settings] 鳴らさない人の確認に失敗", e);
+      return NextResponse.json({ error: "保存に失敗しました" }, { status: 500 });
+    }
+  }
+
   const { error } = await supabase.from("org_notification_settings").upsert(
     {
       org_id: orgId,
@@ -104,6 +170,8 @@ export async function PUT(req: NextRequest) {
       rest_day_enabled: input.restDayEnabled ?? DEFAULTS.restDayEnabled,
       change_enabled: input.changeEnabled ?? DEFAULTS.changeEnabled,
       line_monthly_limit: lineMonthlyLimit,
+      ...parkingColumns,
+      ...alertColumns,
       updated_at: new Date().toISOString(),
       updated_by: user.driverId,
     },

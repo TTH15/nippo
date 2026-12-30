@@ -367,7 +367,7 @@ RBAC（ロール＝capability の束）では「シフト希望は更新でき�
   own 権限は現状このフラグ保持者に一括付与（ロール別細分化・パスキー紐づけの個人グラントへ
   正本を移す場合も `resolveGrants` の返す形は変えない）。
 - **注意（クライアント互換）**: own 権限は `StoredDriver.capabilities` に**入れない**。
-  モバイルの運営モード判定（`capabilities.length > 0`）と管理ログインの
+  Web の運営画面の入口判定（`capabilities.length > 0`）と管理ログインの
   「capability 0個なら403」が「運営権限の有無」を capabilities で判定しているため。
 - 旧 `requireAuth(req, "DRIVER")`（約41ファイル）は own スコープへの段階置換対象。
   参照実装: `/api/shifts/requests`（GET=own_manage_shift_requests/any=can_view_shifts、

@@ -151,7 +151,7 @@ export function ReportImageReviewSheet({
             disabled={!canConfirm}
             className={`min-h-12 flex-1 items-center justify-center rounded-lg bg-accent-500 ${canConfirm ? "" : "opacity-40"}`}
           >
-            <Text className="text-base font-bold text-white">{saving ? "保存中…" : "日報に入れる"}</Text>
+            <Text className="text-base font-bold text-brand-900">{saving ? "保存中…" : "日報に入れる"}</Text>
           </Pressable>
         </View>
       </View>

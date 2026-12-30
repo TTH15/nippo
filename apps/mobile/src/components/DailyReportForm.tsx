@@ -284,7 +284,7 @@ export const DailyReportForm = forwardRef<
           onPress={() => void submit()}
           disabled={initLoading || formLoading || shifts.length === 0 || submitting}
         >
-          <Text className="text-white font-bold text-base">{submitting ? "送信中..." : "日報を送信"}</Text>
+          <Text className="text-brand-900 font-bold text-base">{submitting ? "送信中..." : "日報を送信"}</Text>
         </Pressable>
       )}
     </View>

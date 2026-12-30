@@ -33,7 +33,9 @@ export const setAuth = (token = "preview-only", value: StoredDriver = sampleDriv
   secureStoreStorage.setItem("nippo_driver", JSON.stringify(value));
 };
 export async function bootstrap() { console.info("[ハコ虎] 画面確認モード：架空データ・本番送信なし"); }
+let awaitingParking = false;
 export function setPreviewSession(state: "idle" | "working" | "moving" | "ended") {
+  awaitingParking = false;
   const value: WorkSession = { id: "preview-session", vehicle_id: vehicle.id, status: state === "ended" ? "closed" : "open", purpose: state === "moving" ? "move" : "work", started_at: new Date(Date.now() - 2 * 3600_000).toISOString(), start_odometer: 12345, ended_at: state === "ended" ? new Date().toISOString() : null, end_odometer: state === "ended" ? 12410 : null };
   session = state === "working" || state === "moving" ? value : null;
   closed = state === "ended" ? [value] : [];
@@ -51,10 +53,12 @@ export async function apiFetch<T = unknown>(path: string, options: { method?: st
   } else if (route === "/api/reports/profile") value = { ...sampleDriver, displayName: "サンプル", phone: "09000000000", phoneVerified: true, phoneVerifiedAt: new Date().toISOString(), driverCode: "SAMPLE", officeCode: "DEMO", identities: [{ id: "preview-identity", name: "業務委託", label: "業務委託" }], ...bank };
   else if (route === "/api/reports/vehicles") value = { vehicles: [vehicle] };
   else if (route === "/api/reports/vehicles-unlinked") value = { vehicles: [] };
-  else if (route === "/api/work/today") value = { open: session, today: session ? [session, ...closed] : closed };
-  else if (route === "/api/work/check-in" || route === "/api/work/check-out") {
-    setPreviewSession(route.endsWith("check-in") ? "working" : "ended"); value = { ok: true, code: "ok", session: session ?? closed[0] };
-  } else if (route === "/api/vehicle-qr/resolve") value = { ok: true, code: "ok", usage: "owner", vehicle: { id: vehicle.id, numberPrefix: vehicle.number_prefix, numberClass: vehicle.number_class, numberHiragana: vehicle.number_hiragana, numberNumeric: vehicle.number_numeric } };
+  else if (route === "/api/work/today") value = { open: session, awaitingParking, today: session ? [session, ...closed] : closed };
+  else if (route === "/api/work/check-in") { setPreviewSession("working"); value = { ok: true, code: "ok", session }; }
+  else if (route === "/api/work/check-out") {
+    if (body.handedOver) setPreviewSession("ended"); else awaitingParking = true;
+    value = { ok: true, code: "ok", session: session ?? closed[0], awaitingParking };
+  } else if (route === "/api/work/parking") { setPreviewSession("ended"); value = { parkingSaved: true, parkingPlaceName: "確認用車庫" }; } else if (route === "/api/vehicle-qr/resolve") value = { ok: true, code: "ok", usage: "owner", vehicle: { id: vehicle.id, numberPrefix: vehicle.number_prefix, numberClass: vehicle.number_class, numberHiragana: vehicle.number_hiragana, numberNumeric: vehicle.number_numeric } };
   else if (route === "/api/me/shifts") {
     const start = url.searchParams.get("start") ?? today(), end = url.searchParams.get("end") ?? today();
     const fixture = previewShifts(start.slice(0, 7));

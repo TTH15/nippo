@@ -1,0 +1,22 @@
+import { expect, it } from "vitest";
+import { PARKING_NOTICE_DEFAULTS, parkingReminderTimes } from "./parkingNotice";
+
+const jst = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZone: "Asia/Tokyo" }).slice(5, 16);
+const run = (works: [string | null, string | null][], patch = {}, start = "2026-12-28T08:00:00+09:00") =>
+  parkingReminderTimes({ ...PARKING_NOTICE_DEFAULTS, ...patch }, start, works.map(([startTime, endTime]) => ({ date: "2026-12-28", startTime, endTime }))).map(jst);
+
+it("終了予定から設定した時間のあとに知らせる", () => {
+  expect(run([["08:00:00", "18:00:00"]])).toEqual(["12-28 19:00"]);
+  expect(run([["08:00", "18:00"]], { parkingReminderMinutes: 0 })).toEqual(["12-28 18:00"]);
+});
+it("予定が複数ある日は、一番遅い終了予定を使う", () => expect(run([["08:00", "12:00"], ["13:00", "20:00"], ["09:00", null]])).toEqual(["12-28 21:00"]));
+it("終了予定がない日は、稼働開始から数える", () => {
+  expect(run([])).toEqual(["12-28 18:00"]);
+  expect(run([["08:00", null]], { parkingReminderWorkHours: 12 })).toEqual(["12-28 20:00"]);
+});
+it("日をまたぐ予定は翌日の終了として扱う", () => expect(run([["22:00", "05:00"]], {}, "2026-12-28T21:50:00+09:00")).toEqual(["12-29 06:00"]));
+it("終了予定のあとに始めた稼働は、稼働開始から数える", () => expect(run([["08:00", "18:00"]], {}, "2026-12-28T18:30:00+09:00")).toEqual(["12-29 04:30"]));
+it("くり返しは3回まで。オフなら鳴らさない", () => {
+  expect(run([["08:00", "18:00"]], { parkingReminderRepeatMinutes: 30 })).toEqual(["12-28 19:00", "12-28 19:30", "12-28 20:00", "12-28 20:30"]);
+  expect(run([["08:00", "18:00"]], { parkingReminderEnabled: false })).toEqual([]);
+});

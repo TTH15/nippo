@@ -1,6 +1,8 @@
 // 未確認だった本番ページの読み込み表示を、架空データだけで監査するfixture。
 // loadingは全取得、detail-loadingは一覧から開く詳細だけを待機させる。
 import type { PreviewFixture } from "@/lib/preview/fixtureStore";
+import { OPERATOR_ALERT_DEFAULTS } from "@/lib/notifications/operatorAlert";
+import { PARKING_NOTICE_DEFAULTS } from "@/lib/notifications/parkingNotice";
 
 const scenarios = {
   normal: { label: "通常", description: "架空データの通常表示" },
@@ -8,7 +10,9 @@ const scenarios = {
 };
 const carrier = { id: "carrier-preview", name: "見本配送", code: "SAMPLE", active: true, sort_order: 0, units: [{ id: "unit-preview", carrier_id: "carrier-preview", name: "宅配", code: "DELIVERY", billing_type: "PER_PIECE", active: true, sort_order: 0, fields: [{ id: "field-preview", unit_id: "unit-preview", field_key: "completed", label: "完了個数", input_type: "INT", group_label: null, is_billable: true, required: true, sort_order: 0 }] }] };
 const event = { id: "event-preview", name: "見本イベント", description: "", starts_on: "2026-11-01", ends_on: "2026-11-30", status: "active", created_at: "2026-11-01T00:00:00Z", scoring_rule: { version: 1, rules: [] } };
-const notificationSettings = { assignmentEnabled: false, assignmentSendAt: "18:00", assignmentIncludeMeeting: false, assignmentIncludeVehicle: false, restDayEnabled: false, changeEnabled: false, lineMonthlyLimit: null };
+const notificationSettings = { assignmentEnabled: false, assignmentSendAt: "18:00", assignmentIncludeMeeting: false, assignmentIncludeVehicle: false, restDayEnabled: false, changeEnabled: false, lineMonthlyLimit: null, alertRecipientIds: [] as string[], alertMutedDriverIds: [] as string[], ...PARKING_NOTICE_DEFAULTS, ...OPERATOR_ALERT_DEFAULTS };
+const alertCandidates = [{ id: "operator-a", name: "見本 花子", lineLinked: true }, { id: "operator-b", name: "見本 次郎", lineLinked: false }, { id: "operator-c", name: "見本 三郎", lineLinked: true }];
+const alertPeople = [...alertCandidates.map(({ id, name }) => ({ id, name })), { id: "driver-a", name: "見本 太郎" }, { id: "driver-b", name: "見本 四郎" }, { id: "driver-c", name: "見本 五郎" }];
 
 export const deliveryFixture: PreviewFixture<null> = {
   id: "delivery", title: "配達実績", pathname: "/admin/delivery", scenarios,
@@ -29,16 +33,22 @@ export const eventsFixture: PreviewFixture<null> = {
     return undefined;
   },
 };
-export const notificationsFixture: PreviewFixture<null> = {
+export const notificationsFixture: PreviewFixture<{ settings: typeof notificationSettings; fail: boolean }> = {
   id: "notifications", title: "通知", pathname: "/admin/notifications",
-  scenarios: { ...scenarios, "chat-loading": { label: "会話の読み込み中" } },
-  createState: () => null,
+  scenarios: { ...scenarios, "chat-loading": { label: "会話の読み込み中" }, "save-error": { label: "初回の保存に失敗" } },
+  createState: ({ scenario }) => ({ settings: { ...notificationSettings }, fail: scenario === "save-error" }),
+  write: (state, { path, body }) => {
+    if (path !== "/api/admin/notifications/settings") return undefined;
+    if (state.fail) { state.fail = false; throw new Error("保存できませんでした。もう一度お試しください。"); }
+    Object.assign(state.settings, body);
+    return { ok: true };
+  },
   isPending: (_state, { path }, { scenario }) => scenario === "chat-loading" && path === "/api/admin/notifications/chats/driver-preview",
-  read: (_state, { path }, { scenario }) => {
+  read: (state, { path }, { scenario }) => {
     if (path === "/api/admin/notifications") return { lineConfigured: false, members: [], linkedCount: 0, recentBroadcasts: [] };
     if (path === "/api/admin/notifications/chats") return { threads: scenario === "empty" ? [] : [{ driverId: "driver-preview", name: "見本 太郎", blocked: false, lastMessage: "見本の会話", lastDirection: "outbound", lastAt: "2026-11-17T01:00:00Z", unreadCount: 0 }], totalUnread: 0 };
     if (path === "/api/admin/notifications/chats/driver-preview") return { driver: { id: "driver-preview", name: "見本 太郎", blocked: false }, messages: [] };
-    if (path === "/api/admin/notifications/settings") return { settings: notificationSettings };
+    if (path === "/api/admin/notifications/settings") return { settings: { ...state.settings }, alertCandidates: scenario === "empty" ? [] : alertCandidates, alertPeople: scenario === "empty" ? [] : alertPeople };
     if (path === "/api/admin/notifications/quota") return { configured: false, scope: null, quota: null };
     if (path.startsWith("/api/admin/notifications/")) return { items: [] };
     return undefined;
@@ -48,7 +58,7 @@ export const driverNotificationsFixture: PreviewFixture<null> = {
   id: "driver-notifications", title: "お知らせ", pathname: "/notifications", scenarios,
   createState: () => null,
   read: (_state, { path }, { scenario }) => {
-    if (path === "/api/me/notifications") return { notifications: scenario === "empty" ? [] : [{ id: "notice-preview", kind: "broadcast", title: "見本のお知らせ", body: "架空の通知本文", read_at: null, created_at: "2026-11-17T01:00:00Z" }], unreadCount: scenario === "empty" ? 0 : 1 };
+    if (path === "/api/me/notifications") return { notifications: scenario === "empty" ? [] : [{ id: "notice-preview", kind: "broadcast", title: "見本のお知らせ", body: "架空の通知本文", read_at: null, created_at: "2026-11-17T01:00:00Z" }, { id: "alert-check-in", kind: "alert_check_in", title: "出勤していない人がいます", body: "見本 太郎（見本コースA・8:00集合）\n見本 四郎（見本コースB・8:00集合）", read_at: null, created_at: "2026-11-16T23:20:00Z" }, { id: "alert-parking", kind: "alert_parking", title: "駐車の記録がない人がいます", body: "見本 五郎（7:45に出勤）", read_at: null, created_at: "2026-11-16T10:00:00Z" }], unreadCount: scenario === "empty" ? 0 : 3 };
     if (path === "/api/me/line") return { configured: false, linked: false };
     return undefined;
   },

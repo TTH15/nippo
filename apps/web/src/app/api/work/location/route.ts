@@ -19,24 +19,8 @@ async function sessionState(req: NextRequest, sessionId: string): Promise<Sessio
     .maybeSingle();
   if (error) return { response: NextResponse.json({ error: "セッションを確認できませんでした" }, { status: 500 }) };
   if (!session || session.purpose !== "work") return { response: NextResponse.json({ error: "対象の稼働がありません" }, { status: 404 }) };
-  const { data: parked, error: parkingError } = await supabase.from("vehicle_positions")
-    .select("id")
-    .eq("org_id", ctx.orgId).eq("vehicle_id", session.vehicle_id)
-    .eq("client_key", `${sessionId}:parking`).eq("kind", "parked")
-    .maybeSingle();
-  if (parkingError) return { response: NextResponse.json({ error: "駐車記録を確認できませんでした" }, { status: 500 }) };
-  if (parked) return { ctx, session, tracking: false };
-  // 日報画面から後で駐車を登録した場合も停止する。退勤前の別の駐車申告は対象にしない。
-  if (session.status === "closed" && session.ended_at) {
-    const { data: laterParking, error: laterError } = await supabase.from("vehicle_positions")
-      .select("id")
-      .eq("org_id", ctx.orgId).eq("vehicle_id", session.vehicle_id)
-      .eq("kind", "parked").gte("at", session.ended_at)
-      .order("at", { ascending: false }).limit(1).maybeSingle();
-    if (laterError) return { response: NextResponse.json({ error: "駐車記録を確認できませんでした" }, { status: 500 }) };
-    if (laterParking) return { ctx, session, tracking: false };
-  }
-  return { ctx, session, tracking: true };
+  // 駐車を記録すると業務が終わる。終わったら位置は受けない。
+  return { ctx, session, tracking: session.status === "open" };
 }
 
 export async function GET(req: NextRequest) {
@@ -65,13 +49,16 @@ export async function POST(req: NextRequest) {
   }
   const state = await sessionState(req, sessionId);
   if ("response" in state) return state.response;
-  if (!state.tracking) return NextResponse.json({ tracking: false });
-  const { ctx, session } = state;
+  const { ctx, session, tracking } = state;
   if (points.some((point) => Date.parse(point.at) < Date.parse(session.started_at))) {
     return NextResponse.json({ error: "稼働開始前の位置です" }, { status: 400 });
   }
 
-  const rows = points.map((point) => ({
+  // 圏外でたまっていた業務中の位置は、終了後に届いても受ける。終了より後の位置は捨てる
+  const during = tracking ? points : points.filter(point => session.ended_at && Date.parse(point.at) <= Date.parse(session.ended_at));
+  if (!during.length) return NextResponse.json({ tracking });
+
+  const rows = during.map((point) => ({
     org_id: ctx.orgId,
     vehicle_id: session.vehicle_id,
     at: new Date(point.at).toISOString(),
@@ -89,5 +76,5 @@ export async function POST(req: NextRequest) {
     console.error("[work/location] failed to save location", error);
     return NextResponse.json({ error: "位置を保存できませんでした" }, { status: 500 });
   }
-  return NextResponse.json({ tracking: true });
+  return NextResponse.json({ tracking });
 }
