@@ -10,7 +10,7 @@ export const driverSettingsFixture: PreviewFixture<State> = {
     const drivers = Array.from({length: scenario === "empty" ? 0 : scenario === "large" ? 54 : names.length}, (_,i): DriverSettingsRow => ({
       id: "d"+i, name: scenario === "long-name" && !i ? "サンプル・アレクサンダー・太郎" : names[i%6] + (i >= 6 ? " " + i : ""),
       lease: i%3 === 0 ? "MONTHLY" : i%3 === 1 ? "DAILY" : null,
-      vehicleIds: i%4 === 2 ? [] : i%4 === 3 ? ["v1","v3"] : ["v"+(i%4)], parking: i%3 !== 0,
+      vehicleIds: i%4 === 2 ? [] : i%4 === 3 ? ["v1","v3"] : ["v"+(i%4)], parking: i%3 !== 0, handoffPhoto: i%4 !== 1,
     }));
     const admin = role === "admin";
     return { drivers, vehicles, amounts: {}, versions: {}, fail: scenario === "save-error", permissions: { viewLease: role !== "viewer", editLease: admin, viewVehicles: true, editVehicles: admin, editRequirements: admin } };
@@ -34,6 +34,7 @@ export const driverSettingsFixture: PreviewFixture<State> = {
       state.versions[row.id] = (state.versions[row.id] ?? 0) + 1;
     } else if (path === driverSettingsPath && body.field === "vehicles") row.vehicleIds = [...body.value as string[]];
     else if (path === driverSettingsPath && body.field === "parking") row.parking = body.value === true;
+    else if (path === driverSettingsPath && body.field === "handoffPhoto") row.handoffPhoto = body.value === true;
     else return undefined;
     return { ok: true };
   },

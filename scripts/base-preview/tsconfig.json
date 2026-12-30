@@ -1,0 +1,5 @@
+{
+  "extends": "../../apps/base/tsconfig.json",
+  "compilerOptions": { "noEmit": true, "types": ["react", "react-dom", "node"], "lib": ["DOM", "DOM.Iterable", "ESNext"], "module": "esnext", "target": "esnext" },
+  "include": ["./*.ts", "./*.tsx", "../../apps/base/types/*.d.ts", "../../apps/base/nativewind-env.d.ts"]
+}

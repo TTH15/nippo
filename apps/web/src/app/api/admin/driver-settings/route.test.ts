@@ -27,6 +27,8 @@ it("本人の組織でのみ提出要否を変更し、車両編集と権限を�
   mock.caps.add("can_manage_members");
   expect((await patch("parking",true,false)).status).toBe(200);
   expect(mock.rpc).toHaveBeenCalledWith("set_driver_parking_requirement", { p_org: "own", p_driver: id, p_value: true, p_expected: false });
+  expect((await patch("handoffPhoto",false,true)).status).toBe(200);
+  expect(mock.rpc).toHaveBeenLastCalledWith("set_driver_handoff_photo_requirement", { p_org: "own", p_driver: id, p_value: false, p_expected: true });
   expect((await patch("vehicles",[id],[])).status).toBe(403);
   mock.caps.add("can_manage_vehicles");
   expect((await patch("vehicles",["invalid"],[])).status).toBe(400);

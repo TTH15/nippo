@@ -6,6 +6,8 @@ export type DriverSettingsRow = {
   lease: "MONTHLY" | "DAILY" | null;
   vehicleIds: string[];
   parking: boolean;
+  /** Base の受渡しで車体写真を必須にするか。DB更新前は届かない。 */
+  handoffPhoto?: boolean;
 };
 export type DriverSettings = {
   drivers: DriverSettingsRow[];

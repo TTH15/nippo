@@ -9,7 +9,10 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "jp.hakotora.base",
-      "infoPlist": {}
+      "infoPlist": {},
+      "associatedDomains": [
+        "webcredentials:hakotora.jp"
+      ]
     },
     "android": {
       "package": "jp.hakotora.base"
@@ -24,6 +27,20 @@
           "ios": {
             "deploymentTarget": "16.4"
           }
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "車両のQRの読み取りと、車体の撮影に使います。",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "車体を正しい向きで撮るために、スマホの傾きと向きを使います。"
         }
       ]
     ]

@@ -35,6 +35,14 @@ describe("運営用セッションの発行", () => {
     expect(mock.signToken).not.toHaveBeenCalled();
   });
 
+  it("Base の利用だけでは発行せず、運営の権限も持てば発行する", async () => {
+    mock.capabilities.mockResolvedValue(new Set(["can_operate_base"]));
+    expect(await issueAdminSession(driver)).toBeNull();
+    expect(mock.signToken).not.toHaveBeenCalled();
+    mock.capabilities.mockResolvedValue(new Set(["can_operate_base", "can_view_shifts"]));
+    expect(await issueAdminSession(driver)).toBe("short-admin-token");
+  });
+
   it("本人と会社の結び付きがなければ発行しない", async () => {
     expect(await issueAdminSession({ ...driver, identity_id: null })).toBeNull();
     expect(await issueAdminSession({ ...driver, org_id: null })).toBeNull();

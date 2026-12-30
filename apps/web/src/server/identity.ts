@@ -3,6 +3,7 @@ import { supabase } from "@/server/db/client";
 import { signToken } from "@/server/auth/jwt";
 import { resolveCapabilities } from "@/server/auth/permissions";
 import { getCompany } from "@/config/companies";
+import { grantsAdminEntry } from "@/lib/adminEntry";
 import { randomUUID } from "node:crypto";
 
 // ログイン中ユーザーの identity_id を解決する。
@@ -117,7 +118,7 @@ export async function issueDriverSession(driver: ActiveDriverRow, strongAuth?: P
 export async function issueAdminSession(driver: ActiveDriverRow, parentSessionId?: string, strongAuth?: Pick<AuthUser, "strongAuthAt" | "strongAuthMethod">): Promise<string | null> {
   if (!driver.identity_id || !driver.org_id) return null;
   const capabilities = await resolveCapabilities(driver.id, driver.role);
-  if (capabilities.size === 0) {
+  if (!grantsAdminEntry(capabilities)) {
     const { data: platformAdmin, error } = await supabase.from("platform_admins")
       .select("identity_id").eq("identity_id", driver.identity_id).maybeSingle();
     if (error) throw new Error("Platform authorization unavailable");

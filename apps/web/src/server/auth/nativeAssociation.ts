@@ -17,9 +17,12 @@ export function nativeAndroidOrigins(): string[] {
 }
 
 export function appleAppIds(): string[] {
-  const value = process.env.PASSKEY_APPLE_APP_ID?.trim();
-  if (!value) return [];
-  // App ID prefix は必ずAppleの配布プロファイルで確認する。
-  if (!/^[A-Z0-9]{10}\.jp\.hakotora\.app$/.test(value)) throw new Error("Invalid PASSKEY_APPLE_APP_ID");
-  return [value];
+  // App ID prefix は必ずAppleの配布プロファイルで確認する。アプリごとに別の設定で受け取り、取り違えを拒否する。
+  return ([["PASSKEY_APPLE_APP_ID", /^[A-Z0-9]{10}\.jp\.hakotora\.app$/], ["PASSKEY_APPLE_BASE_APP_ID", /^[A-Z0-9]{10}\.jp\.hakotora\.base$/]] as const)
+    .flatMap(([name, pattern]) => {
+      const value = process.env[name]?.trim();
+      if (!value) return [];
+      if (!pattern.test(value)) throw new Error(`Invalid ${name}`);
+      return [value];
+    });
 }

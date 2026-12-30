@@ -9,6 +9,7 @@ describe("ネイティブのドメイン関連付け", () => {
   it("設定前は関連付けを公開せず、Android originを増やさない", () => {
     vi.stubEnv("PASSKEY_ANDROID_SHA256_CERT_FINGERPRINTS", "");
     vi.stubEnv("PASSKEY_APPLE_APP_ID", "");
+    vi.stubEnv("PASSKEY_APPLE_BASE_APP_ID", "");
     expect(nativeAndroidOrigins()).toEqual([]);
     expect(android().status).toBe(503);
     expect(apple().status).toBe(503);
@@ -33,7 +34,12 @@ describe("ネイティブのドメイン関連付け", () => {
   it("指定したアプリだけにwebcredentialsを関連付ける", async () => {
     vi.stubEnv("PASSKEY_APPLE_APP_ID", "TESTTEAM01.jp.hakotora.app");
     expect(await apple().json()).toEqual({ webcredentials: { apps: ["TESTTEAM01.jp.hakotora.app"] } });
+    vi.stubEnv("PASSKEY_APPLE_BASE_APP_ID", "TESTTEAM01.jp.hakotora.base");
+    expect(await apple().json()).toEqual({ webcredentials: { apps: ["TESTTEAM01.jp.hakotora.app", "TESTTEAM01.jp.hakotora.base"] } });
     vi.stubEnv("PASSKEY_APPLE_APP_ID", "TESTTEAM01.jp.hakotora.base");
+    expect(apple().status).toBe(503);
+    vi.stubEnv("PASSKEY_APPLE_APP_ID", "");
+    vi.stubEnv("PASSKEY_APPLE_BASE_APP_ID", "TESTTEAM01.jp.hakotora.app");
     expect(apple().status).toBe(503);
   });
 });

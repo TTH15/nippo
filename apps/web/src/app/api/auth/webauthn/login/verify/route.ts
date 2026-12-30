@@ -1,14 +1,7 @@
 import { freshStrongAuth } from "@/server/auth/recentAuth";
 import { clearAdminRenewCookie, setAdminRenewCookie, signAdminRenew } from "@/server/auth/adminRenew";
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/server/db/client";
-import {
-  verifyAuthenticationResponse,
-  verifyChallengeToken,
-  consumeChallengeToken,
-  byteaToPublicKey,
-  rpConfig,
-} from "@/server/auth/webauthn";
+import { verifyPasskeyAssertion } from "@/server/auth/passkeyAssertion";
 import {
   resolveActiveDriverByIdentity,
   describeIdentityLoginFailure,
@@ -26,93 +19,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "不正なリクエストです" }, { status: 400 });
     }
 
-    let challenge: string;
-    try {
-      const verifiedToken = await verifyChallengeToken(challengeToken, "login");
-      challenge = verifiedToken.challenge;
-    } catch {
-      return NextResponse.json(
-        { error: "セッションの有効期限が切れました。もう一度お試しください" },
-        { status: 401 },
-      );
-    }
+    const assertion = await verifyPasskeyAssertion(response, challengeToken, "login");
+    if ("error" in assertion) return NextResponse.json({ error: assertion.error }, { status: assertion.status });
 
-    const credentialId = typeof response.id === "string" ? response.id : undefined;
-    if (!credentialId) {
-      return NextResponse.json({ error: "不正なリクエストです" }, { status: 400 });
-    }
-
-    const { data: cred, error: credError } = await supabase
-      .from("passkey_credentials")
-      .select("id, identity_id, credential_id, public_key, counter")
-      .eq("credential_id", credentialId)
-      .maybeSingle();
-
-    if (credError || !cred) {
-      return NextResponse.json({ error: "登録されていないログイン端末です" }, { status: 401 });
-    }
-
-    const { rpID, origin } = rpConfig();
-
-    let verification;
-    try {
-      verification = await verifyAuthenticationResponse({
-        response,
-        expectedChallenge: challenge,
-        expectedOrigin: origin,
-        expectedRPID: rpID,
-        requireUserVerification: true,
-        credential: {
-          id: cred.credential_id as string,
-          publicKey: byteaToPublicKey(cred.public_key as string),
-          counter: Number(cred.counter),
-        },
-      });
-    } catch (err) {
-      console.error("[Passkey] login verify error:", err);
-      return NextResponse.json({ error: "かんたんログインを確認できませんでした" }, { status: 401 });
-    }
-
-    if (!verification.verified) {
-      return NextResponse.json({ error: "かんたんログインを確認できませんでした" }, { status: 401 });
-    }
-
-    try {
-      if (!await consumeChallengeToken(challengeToken, "login")) {
-        return NextResponse.json(
-          { error: "認証をやり直してください。もう一度かんたんログインを使えます" },
-          { status: 401 },
-        );
-      }
-    } catch {
-      return NextResponse.json(
-        { error: "認証を完了できませんでした。時間をおいてもう一度お試しください" },
-        { status: 503 },
-      );
-    }
-
-    const { data: updatedCredential, error: updateError } = await supabase
-      .from("passkey_credentials")
-      .update({
-        counter: verification.authenticationInfo.newCounter,
-        last_used_at: new Date().toISOString(),
-      })
-      .eq("id", cred.id)
-      .eq("counter", cred.counter)
-      .select("id")
-      .maybeSingle();
-    if (updateError || !updatedCredential) {
-      return NextResponse.json(
-        { error: "認証を完了できませんでした。もう一度お試しください" },
-        { status: 503 },
-      );
-    }
-
-    const resolved = await resolveActiveDriverByIdentity(cred.identity_id as string);
+    const resolved = await resolveActiveDriverByIdentity(assertion.identityId);
     if ("error" in resolved) {
       // Passkey 自体は検証できているのに membership 側で弾かれた状態。
       // 招待リンク経由の人は PIN を持たないので「PINでログインして」は案内にならない。
-      const failure = await describeIdentityLoginFailure(cred.identity_id as string, resolved.error);
+      const failure = await describeIdentityLoginFailure(assertion.identityId, resolved.error);
       return NextResponse.json({ error: failure.error }, { status: failure.status });
     }
 

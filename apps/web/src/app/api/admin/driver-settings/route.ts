@@ -23,7 +23,7 @@ export async function PATCH(req: NextRequest) {
   const user = await requirePermission(req, "can_view_members");
   if (isAuthError(user)) return user;
   const body = await req.json().catch(() => null);
-  if (!body || !isUuid(body.driverId) || !["vehicles","parking"].includes(body.field))
+  if (!body || !isUuid(body.driverId) || !["vehicles","parking","handoffPhoto"].includes(body.field))
     return NextResponse.json({ error: "設定内容を確認してください。" }, { status: 400 });
   const vehicles = body.field === "vehicles";
   if (!await hasCapabilityCached(user, vehicles ? "can_manage_vehicles" : "can_manage_members"))
@@ -35,6 +35,6 @@ export async function PATCH(req: NextRequest) {
   const scope = { p_org: user.orgId, p_driver: body.driverId, p_expected: body.expected };
   const { error } = vehicles
     ? await supabase.rpc("set_driver_vehicle_links", { ...scope, p_ids: body.value })
-    : await supabase.rpc("set_driver_parking_requirement", { ...scope, p_value: body.value });
+    : await supabase.rpc(body.field === "parking" ? "set_driver_parking_requirement" : "set_driver_handoff_photo_requirement", { ...scope, p_value: body.value });
   return error ? adminMutationError(error) : NextResponse.json({ ok: true });
 }

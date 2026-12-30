@@ -15,12 +15,14 @@ export async function uploadInspectionPhoto(
   supabase: SupabaseClient,
   ctx: { orgId: string; driverId: string },
   file: { bytes: ArrayBuffer | Uint8Array; mime: string },
-): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
+  /** Base の受渡しは "handoff-"。稼働の点検写真と名前で区別する。 */
+  prefix: "" | "handoff-" = "",
+): Promise<{ ok: true; path: string } | { ok: false; message: string; rejected?: true }> {
   // 申告 MIME は偽装できるため、中身（マジックバイト）で検証する
   const verified = verifyFileContent(new Uint8Array(file.bytes as ArrayBuffer), ["image/jpeg", "image/png"], file.mime);
-  if (!verified.ok) return { ok: false, message: verified.message };
+  if (!verified.ok) return { ok: false, message: verified.message, rejected: true };
   const ext = file.mime === "image/png" ? "png" : "jpg";
-  const path = `${ctx.orgId}/${ctx.driverId}/${Date.now()}-${randomBytes(4).toString("hex")}.${ext}`;
+  const path = `${ctx.orgId}/${ctx.driverId}/${prefix}${Date.now()}-${randomBytes(4).toString("hex")}.${ext}`;
   const { error } = await supabase.storage.from(INSPECTION_BUCKET).upload(path, file.bytes, {
     contentType: file.mime,
     upsert: false,
