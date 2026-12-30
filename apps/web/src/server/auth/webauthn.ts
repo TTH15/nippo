@@ -36,7 +36,7 @@ export function rpConfig() {
 // 検証成功後、consumeChallengeToken でDBへ使用済みを原子的に記録する。
 // -------------------------------------------------------
 
-type ChallengePurpose = "register" | "login" | "reauth" | "bank_change" | "bank_edit";
+type ChallengePurpose = "register" | "login" | "base_login" | "reauth" | "bank_change" | "bank_edit";
 
 export async function createChallengeToken(payload: {
   challenge: string;
@@ -77,12 +77,14 @@ export async function verifyChallengeToken(
     throw new Error("Invalid challenge token");
   }
   const identityId = payload.identity_id ?? null;
+  // ログイン前は誰か分からないため、本人を含まないチャレンジだけを受け付ける。
+  const discoverable = expectedPurpose === "login" || expectedPurpose === "base_login";
   if ((identityId !== null && typeof identityId !== "string") ||
-      (expectedPurpose !== "login" && !identityId) ||
+      (!discoverable && !identityId) ||
       (["reauth", "bank_change", "bank_edit"].includes(expectedPurpose) && (typeof payload.session_hash !== "string" || !/^[a-f0-9]{64}$/.test(payload.session_hash))) ||
       (expectedPurpose === "bank_edit" && (typeof payload.bank_before_hash !== "string" || !/^[a-f0-9]{64}$/.test(payload.bank_before_hash))) ||
       (expectedPurpose === "bank_change" && (![payload.bank_before_hash, payload.bank_after_hash].every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)))) ||
-      (expectedPurpose === "login" && identityId !== null)) {
+      (discoverable && identityId !== null)) {
     throw new Error("Invalid challenge token");
   }
   return {

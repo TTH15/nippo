@@ -5,8 +5,16 @@
       "schedule": "0 * * * *"
     },
     {
+      "path": "/api/cron/operator-alerts",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/cron/finalize-reports",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/handoff-photos",
+      "schedule": "40 18 * * *"
     }
   ]
 }

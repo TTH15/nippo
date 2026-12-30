@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireTenant } from "@/server/db/tenant";
+import { supabase } from "@/server/db/client";
 import { todayJST } from "@/lib/date";
 import { resolveVehicleByToken, qrCodeMessage } from "@/server/vehicleQr/resolve";
 import { parseQrPayload } from "@/server/vehicleQr/token";
@@ -27,12 +28,19 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await resolveVehicleByToken(token, orgId, todayJST());
-  const ok = result.code === "ok";
+  let { code } = result;
+  // 稼働中の自分の車なら、貸与日を過ぎても・途中で使用不可になっても終了の確認に使える
+  if ((code === "not_authorized" || code === "vehicle_inactive") && result.vehicle) {
+    const { data: own } = await supabase.from("vehicle_sessions").select("id")
+      .eq("org_id", orgId).eq("recorded_by", ctx.user.driverId).eq("vehicle_id", result.vehicle.id).eq("status", "open").limit(1).maybeSingle();
+    if (own) code = "ok";
+  }
+  const ok = code === "ok";
 
   return NextResponse.json({
-    code: result.code,
+    code,
     ok,
-    message: qrCodeMessage(result.code),
+    message: qrCodeMessage(code),
     usage: result.usage ?? null, // 'owner' | 'borrower' | null
     vehicle: result.vehicle
       ? {

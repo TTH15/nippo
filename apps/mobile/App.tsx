@@ -6,7 +6,6 @@ import { View, Text, Pressable, ActivityIndicator, StyleSheet, Alert } from "rea
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { NavigationContainer, useNavigation, useIsFocused, useNavigationContainerRef } from "@react-navigation/native";
-import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { getStoredDriver, getToken, clearAuth, type StoredDriver } from "@repo/core/auth";
 import { apiFetch, getApiBaseUrl } from "@repo/core/api";
@@ -22,18 +21,11 @@ import { RewardsScreen } from "./src/screens/RewardsScreen";
 import { ShiftsScreen } from "./src/screens/ShiftsScreen";
 import { WorkScreen } from "./src/screens/WorkScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
-import { AdminDailyScreen } from "./src/screens/admin/AdminDailyScreen";
-import { AdminSalesScreen } from "./src/screens/admin/AdminSalesScreen";
-import { AdminDriversScreen } from "./src/screens/admin/AdminDriversScreen";
-import { AdminVehiclesScreen } from "./src/screens/admin/AdminVehiclesScreen";
-import { BottomTabBar } from "./src/components/BottomTabBar";
-import { ModeSwitchFab } from "./src/components/ModeSwitchFab";
 import { WorkSessionProvider } from "./src/WorkSessionContext";
 import { stopVehicleTracking } from "./src/backgroundVehicleLocation";
 import { flushAuthStorage } from "./src/auth/secureStoreStorage";
 import { WorkingMiniBar } from "./src/components/WorkingMiniBar";
 
-const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
 function AccountHome() {
@@ -45,7 +37,6 @@ function AccountHome() {
 export default function App() {
   const [ready, setReady] = useState(false);
   const [driver, setDriver] = useState<StoredDriver | null>(null);
-  const [adminMode, setAdminMode] = useState(false);
   // ハードゲート判定: null=確認中 / {complete=本登録, kycVerified=本承認}
   const [regError, setRegError] = useState(false);
   const [regState, setRegState] = useState<{ complete: boolean; kycVerified: boolean } | null>(null);
@@ -155,11 +146,7 @@ export default function App() {
     );
   }
 
-  // ③本承認済 → アプリ本体（タブ）。
-  // 運営capabilityを1つでも持つアカウントは、フローティングボタンでドライバー画面⇄
-  // 運営モード（最低限機能）を切り替えられる。画面構成の刷新はM-D統合時に行う。
-  const canUseAdminMode = (driver.capabilities?.length ?? 0) > 0;
-
+  // ③本承認済 → アプリ本体。運営・現場の画面は別アプリ「ハコ虎 Base」（apps/base）と Web に置く。
   return (
     <SafeAreaProvider>
       <AuthContext.Provider value={{ driver, logout }}>
@@ -169,31 +156,21 @@ export default function App() {
             onReady={() => setRouteName(navRef.getCurrentRoute()?.name)}
             onStateChange={() => setRouteName(navRef.getCurrentRoute()?.name)}
           >
-            {adminMode && canUseAdminMode ? (
-              <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={(props) => <BottomTabBar {...props} />}>
-                <Tab.Screen name="日報承認" component={AdminDailyScreen} />
-                <Tab.Screen name="売上" component={AdminSalesScreen} />
-                <Tab.Screen name="ドライバー" component={AdminDriversScreen} />
-                <Tab.Screen name="車両" component={AdminVehiclesScreen} />
-              </Tab.Navigator>
-            ) : (
-              // ドライバーモードはタブレスの1画面構成: ホーム（業務）を軸に、
-              // シフト・報酬・通知・マイページはカード/アイコンからスタック遷移で開く。
-              <Stack.Navigator screenOptions={{ headerBackTitle: "戻る" }}>
-                <Stack.Screen name="ホーム" component={WorkScreen} options={{ headerShown: false }} />
-                <Stack.Screen name="シフト" component={ShiftsScreen} />
-                <Stack.Screen name="報酬" component={RewardsScreen} />
-                <Stack.Screen name="通知" component={NotificationsScreen} />
-                <Stack.Screen name="マイページ" component={AccountHome} />
-                <Stack.Screen name="登録情報" options={({ route }: any) => ({ title: accountSectionTitles[route.params.section as keyof typeof accountSectionTitles], headerBackTitle: "マイページ" })}>{(props: any) => <AccountDetailScreen {...props} />}</Stack.Screen>
-              </Stack.Navigator>
-            )}
+            {/* タブレスの1画面構成: ホーム（業務）を軸に、
+                シフト・報酬・通知・マイページはカード/アイコンからスタック遷移で開く。 */}
+            <Stack.Navigator screenOptions={{ headerBackTitle: "戻る" }}>
+              <Stack.Screen name="ホーム" component={WorkScreen} options={{ headerShown: false }} />
+              <Stack.Screen name="シフト" component={ShiftsScreen} />
+              <Stack.Screen name="報酬" component={RewardsScreen} />
+              <Stack.Screen name="通知" component={NotificationsScreen} />
+              <Stack.Screen name="マイページ" component={AccountHome} />
+              <Stack.Screen name="登録情報" options={({ route }: any) => ({ title: accountSectionTitles[route.params.section as keyof typeof accountSectionTitles], headerBackTitle: "マイページ" })}>{(props: any) => <AccountDetailScreen {...props} />}</Stack.Screen>
+            </Stack.Navigator>
           </NavigationContainer>
-          {/* 稼働中ミニバー（Spotify 型業務中モード）: ドライバーモードのホーム以外で表示 */}
-          {!adminMode && routeName !== undefined && routeName !== "ホーム" && (
+          {/* 稼働中ミニバー（Spotify 型業務中モード）: ホーム以外で表示 */}
+          {routeName !== undefined && routeName !== "ホーム" && (
             <WorkingMiniBar onPress={() => navRef.isReady() && navRef.navigate("ホーム")} />
           )}
-          {canUseAdminMode && <ModeSwitchFab adminMode={adminMode} onToggle={() => setAdminMode((v) => !v)} />}
         </WorkSessionProvider>
       </AuthContext.Provider>
       <StatusBar style="auto" />

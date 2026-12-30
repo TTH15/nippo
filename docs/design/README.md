@@ -22,7 +22,7 @@
 | モバイル体験 | [3Dホーム](mobile-home-3d-2026-09.md)、[3D素材ブリーフ](mobile-home-3d-asset-brief.md)、[撮影操作](mobile-capture-interaction-2026-09.md)、[マイページ](mobile-my-page-2026-09.md)、[オンボーディング](onboarding-passkey-2026-09.md) | 画面試作と採用方針。古い画面構成は履歴として読む |
 | 記録・文書 | [会社別の記録フォーム](org-record-forms.md)、[文書プラットフォーム](document-platform.md) | 前者は現行基盤、後者は承認済みの未実装方針 |
 | 収支・契約 | [リースとラベル](driver-leases-and-labels.md)、[本番反映調査](driver-leases-production-rollout.md)、[税務単価](money-tax-basis.md)、[単価ルールと月次確定](rate-rules-and-monthly-closing.md)、[単価適用日](rate-effective-date.md)、[プランと課金](plans-and-billing.md)、[元請け・下請け](prime-sub-reports.md) | 決定記録と提案。実装・公開状況は個別に確認する |
-| その他 | [ハコ虎 Base](hakotora-base-2026-09.md)、[テナントファイルと請求書住所](tenant-files-invoices-2026-09.md) | アプリ構想／セキュリティの作業記録 |
+| その他 | [ハコ虎 Base 設計書](hakotora-base-design-2026-12.md)（[9月の調査](hakotora-base-2026-09.md)）、[テナントファイルと請求書住所](tenant-files-invoices-2026-09.md) | アプリ構想／セキュリティの作業記録 |
 
 ## 過去の検討・画像記録
 
@@ -31,7 +31,7 @@
 | 文書 | 置き換わった点・用途 |
 | --- | --- |
 | [日報起点の駐車基盤](daily-report-parking-foundation.md) | 当初は日報と駐車を同時送信。現在は独立した駐車記録も扱う |
-| [駐車の自動特定](mobile-parking-auto-detect.md) | 当初の単発測位・検知案。背景測位を駐車完了まで続ける現行方針を優先 |
+| [駐車の自動特定](mobile-parking-auto-detect.md) | 2026/12/29の節が現行方針（駐車の記録で業務が終わり、同時に位置の共有も止まる）。以前の節は当初案 |
 | [地図UIの再検討](map-ux.md) | ダッシュボード統合前の比較・理由を残す |
 | [シフト上の車両位置UI](shift-vehicle-location-ui.md)、[画像生成記録](shift-vehicle-location-ui-prompts.md) | 静止画による初期案。画面の正本ではない |
 | [車両3DのBlenderメモ](vehicle-3d-blender.md) | モデル制作時の検討記録 |
@@ -48,5 +48,5 @@
 | --- | --- |
 | GPS履歴の保存・削除期間、駐車しない場合の測位停止上限、点検写真の例外、稼働途中の撮影ルール変更 | [車両位置・日報・駐車の公開前確認](../deployment/fleet-location-report-release-2026-09.md#公開前に決めること) |
 | AIを最初に使う人、外部へ渡すデータ、書き込み時の確認、OAuth/MCPの公開範囲 | [ハコ虎AIの入口](hakotora-ai-entry.md#公開前の判断) |
-| ハコ虎 Base の初回業務範囲・共有端末の利用者切替・識別子 | [ハコ虎 Base](hakotora-base-2026-09.md) |
+| ハコ虎 Base の鍵の運用・車体写真の必須範囲・利用者と試用場所 | [ハコ虎 Base 設計書](hakotora-base-design-2026-12.md#12-確認したいこと) |
 | プラン価格などの経営判断 | [プランと課金](plans-and-billing.md) |

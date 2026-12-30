@@ -1,0 +1,25 @@
+{
+  "id": "scrum-dg64v",
+  "label": "スクラム DG64V",
+  "model": "Mazda Scrum Van DG64V Blockout 04",
+  "source": "scrum-dg64v-04-r2",
+  "plates": {
+    "front": [-188, -1698, 360],
+    "rear": [0, 1697, 436]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [650, -1287.5, 0],
+    "wheel-right-front": [-650, -1287.5, 180],
+    "wheel-left-rear": [645, 1112.5, 0],
+    "wheel-right-rear": [-645, 1112.5, 180]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "mazda", "side": "front", "x": 0.0, "z": 928.0, "width": 102.0, "clear": [102.0, 80.6]},
+    {"brand": "mazda", "side": "rear", "x": 0.0, "z": 1035.0, "width": 83.0, "clear": [83.0, 65.6]}
+  ]
+}

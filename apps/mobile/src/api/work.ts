@@ -1,6 +1,7 @@
 // 出退勤（車両セッション）API ヘルパー。サーバ: apps/web /api/work, /api/vehicle-qr。
 //   設計: docs/vehicle-session-flow.md §2,§3,§8
 import { apiFetch } from "@repo/core/api";
+import type { SubmitVehicle } from "@repo/core/types";
 
 export type WorkSession = {
   id: string;
@@ -13,7 +14,12 @@ export type WorkSession = {
   end_odometer: number | null;
 };
 
-export type TodayState = { open: WorkSession | null; today: WorkSession[] };
+/** 端末内で予約する通知。会社の設定とその日の終了予定からサーバーが決める。arrivalMinutes=null は車庫の通知なし。 */
+export type ParkingNoticePlan = { arrivalMinutes: number | null; remindAt: string[] };
+
+/** awaitingParking: 点検写真は送信済みで、駐車を記録すれば業務が終わる。 */
+/** openVehicle: 稼働中の車両。貸与が終わった車・使用不可になった車も返る。 */
+export type TodayState = { open: WorkSession | null; openVehicle?: SubmitVehicle | null; awaitingParking?: boolean; parkingNotice?: ParkingNoticePlan | null; today: WorkSession[] };
 
 export type ResolvedVehicle = {
   id: string;
@@ -49,7 +55,8 @@ export type CheckInBody = {
   fallbackReason?: string;
 };
 
-export type CheckOutBody = CheckInBody & { sessionId?: string };
+/** handedOver: 車を人へ引き渡し、駐車せずに業務を終える。 */
+export type CheckOutBody = CheckInBody & { sessionId?: string; handedOver?: boolean; confirmedAt?: string };
 
 export type WorkActionResult = {
   ok: boolean;

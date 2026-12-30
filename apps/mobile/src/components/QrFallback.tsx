@@ -101,7 +101,7 @@ export function QrFallback({
           <Text className="text-xl font-bold text-brand-900">QRが読めない場合</Text>
           <Text className="text-[13px] text-brand-500">ナンバープレートを撮影して照合します。撮影できない場合のみ、手動での申請（運営承認制）を選べます。</Text>
           <Pressable className="bg-accent-500 rounded-lg py-3.5 items-center active:opacity-80 mt-2" onPress={() => setStep("camera")}>
-            <Text className="text-white font-semibold text-base">ナンバープレートを撮影する</Text>
+            <Text className="text-brand-900 font-semibold text-base">ナンバープレートを撮影する</Text>
           </Pressable>
           <Pressable className="py-2.5 items-center" onPress={() => setStep("manual-reason")}>
             <Text className="text-brand-500 text-[13px]">撮影せず車両を選ぶ（要運営承認）</Text>
@@ -155,7 +155,7 @@ export function QrFallback({
             onPress={() => confirmPlateVehicle(matches[0])}
             disabled={busy}
           >
-            {busy ? <ActivityIndicator color="#fff" /> : <Text className="text-white font-semibold text-base">この車両で確定</Text>}
+            {busy ? <ActivityIndicator color="#15181c" /> : <Text className="text-brand-900 font-semibold text-base">この車両で確定</Text>}
           </Pressable>
           <Pressable className="py-2.5 items-center" onPress={() => setStep("pick")} disabled={busy}>
             <Text className="text-brand-500 text-[13px]">違う車両（一覧から選ぶ）</Text>
@@ -208,7 +208,7 @@ export function QrFallback({
             onPress={() => setStep("manual-pick")}
             disabled={!reason.trim()}
           >
-            <Text className="text-white font-semibold text-base">次へ（車両を選ぶ）</Text>
+            <Text className="text-brand-900 font-semibold text-base">次へ（車両を選ぶ）</Text>
           </Pressable>
           <Pressable className="py-2 items-center" onPress={onClose}>
             <Text className="text-brand-400 font-medium">やめる</Text>

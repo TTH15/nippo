@@ -14,6 +14,7 @@ import { driverSettingsPath, leaseLabels, type DriverSettings, type DriverSettin
 import type { LeaseSettingsState } from "@/lib/drivers/leaseSettings";
 
 const leasePath = "/api/admin/driver-lease";
+type Requirement = "parking" | "handoffPhoto";
 type Edit = { kind: "vehicles" | "lease"; row: DriverSettingsRow };
 const errorText = (error: unknown) => error instanceof Error ? error.message : "保存できませんでした。もう一度お試しください。";
 
@@ -82,14 +83,19 @@ export default function DriverSettingsPage() {
   const [saveError, setSaveError] = useState("");
   const rows = data?.drivers.filter(row => row.name.replace(/\s/g,"").includes(query.trim().replace(/\s/g,""))) ?? [];
 
-  async function toggle(row: DriverSettingsRow, value: boolean) {
+  const requirements: { field: Requirement; title: string }[] = [
+    { field: "parking", title: "返却場所の登録" },
+    ...(data?.drivers.some(row => row.handoffPhoto !== undefined) ? [{ field: "handoffPhoto" as const, title: "受渡しの車体写真" }] : []),
+  ];
+
+  async function toggle(row: DriverSettingsRow, field: Requirement, value: boolean) {
     if (lock.current) return;
     lock.current = true;
-    setPending(row.id);
+    setPending(row.id + field);
     setMessage("");
     setSaveError("");
     try {
-      await apiFetch(driverSettingsPath, { method: "PATCH", body: JSON.stringify({ driverId: row.id, field: "parking", expected: row.parking, value }) });
+      await apiFetch(driverSettingsPath, { method: "PATCH", body: JSON.stringify({ driverId: row.id, field, expected: row[field], value }) });
       await refresh();
       setMessage(row.name + "の設定を保存しました。");
     } catch (e) { setSaveError(errorText(e)); } finally { lock.current = false; setPending(""); }
@@ -106,7 +112,7 @@ export default function DriverSettingsPage() {
     {!data && !error && <Skeleton className="h-48 w-full" />}
     {data && <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
       <table className="block w-full text-left text-sm lg:table"><thead className="sr-only bg-slate-50 text-xs text-slate-600 lg:not-sr-only lg:table-header-group"><tr>
-        {["ドライバー", ...(data.permissions.viewLease ? ["リース区分"] : []), ...(data.permissions.viewVehicles ? ["紐付け車両"] : []), "返却場所の登録"].map(title => <th key={title} scope="col" className="px-4 py-3 font-medium">{title}</th>)}
+        {["ドライバー", ...(data.permissions.viewLease ? ["リース区分"] : []), ...(data.permissions.viewVehicles ? ["紐付け車両"] : []), ...requirements.map(r => r.title)].map(title => <th key={title} scope="col" className="px-4 py-3 font-medium">{title}</th>)}
       </tr></thead><tbody className="block divide-y divide-slate-200 lg:table-row-group">
       {rows.map(row => <tr key={row.id} className="grid grid-cols-2 gap-x-2 gap-y-2 p-4 lg:table-row">
         <th scope="row" className="col-span-2 break-words pb-1 text-base font-semibold lg:px-4 lg:py-3 lg:text-sm">{row.name}</th>
@@ -115,10 +121,10 @@ export default function DriverSettingsPage() {
         {data.permissions.viewVehicles && <td className="lg:px-4 lg:py-2"><span className="block text-xs text-slate-500 lg:hidden">紐付け車両</span>
           <button disabled={!data.permissions.editVehicles} onClick={() => open("vehicles",row)} aria-label={row.name + "の紐付け車両を変更"} className="min-h-11 text-left enabled:underline enabled:decoration-slate-300 enabled:underline-offset-4">
           {row.vehicleIds.map(id => { const v = data.vehicles.find(item => item.id === id); return v?.number_numeric ? formatPlateNumeric(v.number_numeric) : v?.brand || "登録車両"; }).join("、") || "未設定"}</button></td>}
-        <td className="lg:px-4 lg:py-2"><span className="block text-xs text-slate-500 lg:hidden">返却場所の登録</span>
-          <CheckboxField className="w-fit" label={pending === row.id ? "保存中…" : row.parking ? "必要" : "不要"} checked={row.parking}
-            aria-label={row.name + "の返却場所の登録を必須にする"} disabled={!!pending || !data.permissions.editRequirements}
-            onCheckedChange={value => void toggle(row,value)} /></td>
+        {requirements.map(({ field, title }) => <td key={field} className="lg:px-4 lg:py-2"><span className="block text-xs text-slate-500 lg:hidden">{title}</span>
+          <CheckboxField className="w-fit" label={pending === row.id + field ? "保存中…" : row[field] ? "必要" : "不要"} checked={!!row[field]}
+            aria-label={row.name + "の" + title + "を必須にする"} disabled={!!pending || !data.permissions.editRequirements}
+            onCheckedChange={value => void toggle(row,field,value)} /></td>)}
       </tr>)}</tbody></table>
       {!rows.length && <p className="p-6 text-center text-sm text-slate-500">{query ? "一致するドライバーがいません。" : "稼働中のドライバーがいません。"}</p>}
     </div>}

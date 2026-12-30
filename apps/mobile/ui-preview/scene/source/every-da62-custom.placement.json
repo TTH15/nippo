@@ -1,0 +1,28 @@
+{
+  "id": "every-da62-custom",
+  "label": "エブリイ DA62 カスタム",
+  "model": "Suzuki Every DA62 Custom Blockout 08",
+  "source": "every-da62-custom-08-r2",
+  "plates": {
+    "front": [0, -1698, 345],
+    "rear": [0, 1676, 686]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [645, -1287.5, 0],
+    "wheel-right-front": [-645, -1287.5, 180],
+    "wheel-left-rear": [645, 1062.5, 0],
+    "wheel-right-rear": [-645, 1062.5, 180]
+  },
+  "limits": {
+    "trim": [2400, 340],
+    "badges": [2400, 200]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "suzuki", "side": "front", "x": 0.0, "z": 791.0, "width": 66.0, "clear": [86.0, 68.0], "ink": true, "lift": 3.5}
+  ]
+}

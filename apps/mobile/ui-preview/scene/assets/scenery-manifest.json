@@ -1,47 +1,49 @@
 {
   "version": 1,
   "generator": "scripts/export-mobile-scenery.mjs",
-  "source": "apps/mobile/ui-preview/scene/create-scene.ts",
-  "sourceSha256": "794bb4f0ab55ceec07bb038584a1904d8bd5cc41be94342c5f6d6f86329660b1",
-  "sha256": "fb2c171d4a4913fa109e28fd4e03d654e41e6acf60ec87729ab40631bf7c6eb1",
-  "bytes": 129172,
+  "sources": {
+    "create-scene.ts": "8bf520c5168102d715f1c63aab9b743039a5175932e6c92402b3850c3c5cf99d",
+    "town.ts": "95f6f6c10cd5cbbec24148fcc9d9b63206e9fefa71590863229256acc4537442"
+  },
+  "sha256": "e87702395cfa04109e8e9188e9b93e8a82f5f13303b65ca0e515e652beda8dd1",
+  "bytes": 1050684,
   "units": "meters, Y-up; prefab nodes overlap at origin, select individual nodes for placement",
   "models": [
     {
       "name": "tree-round",
-      "triangles": 80
-    },
-    {
-      "name": "tree-pine",
-      "triangles": 62
-    },
-    {
-      "name": "building-low",
-      "triangles": 180
-    },
-    {
-      "name": "building-mid",
-      "triangles": 192
-    },
-    {
-      "name": "building-tall",
-      "triangles": 336
-    },
-    {
-      "name": "cloud-0",
-      "triangles": 60
-    },
-    {
-      "name": "cloud-1",
-      "triangles": 60
-    },
-    {
-      "name": "cloud-2",
-      "triangles": 60
+      "triangles": 552
     },
     {
       "name": "bench",
-      "triangles": 48
+      "triangles": 144
+    },
+    {
+      "name": "house",
+      "triangles": 548
+    },
+    {
+      "name": "greengrocer",
+      "triangles": 2320
+    },
+    {
+      "name": "barber",
+      "triangles": 804
+    },
+    {
+      "name": "convenience-store",
+      "triangles": 216
+    },
+    {
+      "name": "noodle-shop",
+      "triangles": 680
+    },
+    {
+      "name": "apartment",
+      "triangles": 2116
+    },
+    {
+      "name": "walker",
+      "triangles": 472
     },
     {
       "name": "road-tile",

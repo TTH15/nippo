@@ -2,16 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faTriangleExclamation, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Skeleton } from "@/lib/components/Skeleton";
 import { ErrorDialog } from "@/lib/components/ErrorDialog";
 import { Button } from "@/lib/ui/button";
 import { apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { PersonChip } from "@/lib/components/EntityLabel";
+import { SelectionToggle } from "@/lib/components/SelectionToggle";
+import { OPERATOR_ALERT_CHOICES, type AlertCandidate, type AlertPerson, type OperatorAlertSettings } from "@/lib/notifications/operatorAlert";
+import { MAX_REPEATS, PARKING_NOTICE_CHOICES, type ParkingNoticeSettings } from "@/lib/notifications/parkingNotice";
 
 // ============================================================
 // 自動配信の設定（notification-flow §3 モード1・2 / §5）。
-// 既定は全て OFF。ここで有効にしたものだけが cron / イベントで自動送信される。
+// LINE 等へ送るものの既定は全て OFF。ここで有効にしたものだけが cron / イベントで自動送信される。
+// 駐車の記録はドライバーのアプリが端末内で出す（既定 ON・LINE の通数は使わない）。
 // ============================================================
 
 type Settings = {
@@ -22,9 +27,42 @@ type Settings = {
   restDayEnabled: boolean;
   changeEnabled: boolean;
   lineMonthlyLimit: number | null;
-};
+  alertRecipientIds: string[];
+  alertMutedDriverIds: string[];
+} & ParkingNoticeSettings & OperatorAlertSettings;
 
-/** ON/OFF 行。説明を必ず添える（何が送られるのか分からないまま有効化させない）。 */
+const minutesLabel = (minutes: number) =>
+  minutes < 60 ? `${minutes}分` : minutes % 60 ? `${Math.floor(minutes / 60)}時間${minutes % 60}分` : `${minutes / 60}時間`;
+
+/** 文の途中に置く選択欄。「終了予定から [1時間] たったら」 */
+function InlineSelect({ label, before, after, value, values, format, disabled, onChange }: {
+  label: string;
+  before?: string;
+  after?: string;
+  value: number;
+  values: readonly number[];
+  format: (value: number) => string;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+      {before && <span>{before}</span>}
+      <select
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="min-h-11 rounded-lg border border-slate-300 bg-white pl-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none disabled:bg-slate-50"
+      >
+        {values.map((v) => <option key={v} value={v}>{format(v)}</option>)}
+      </select>
+      {after && <span>{after}</span>}
+    </div>
+  );
+}
+
+/** ON/OFF 行。LINE 等へ送るものは説明を必ず添える（何が送られるのか分からないまま有効化させない）。 */
 function ToggleRow({
   label,
   description,
@@ -34,7 +72,7 @@ function ToggleRow({
   children,
 }: {
   label: string;
-  description: string;
+  description?: string;
   checked: boolean;
   disabled: boolean;
   onChange: (v: boolean) => void;
@@ -52,7 +90,7 @@ function ToggleRow({
         />
         <span className="flex-1">
           <span className="block text-sm font-medium text-slate-800">{label}</span>
-          <span className="mt-0.5 block text-sm text-slate-500">{description}</span>
+          {description && <span className="mt-0.5 block text-sm text-slate-500">{description}</span>}
         </span>
       </label>
       {checked && children && <div className="mt-3 pl-7">{children}</div>}
@@ -61,7 +99,7 @@ function ToggleRow({
 }
 
 export function SettingsTab({ canWrite }: { canWrite: boolean }) {
-  const { data, isInitialLoading, refresh } = useApi<{ settings: Settings }>(
+  const { data, isInitialLoading, refresh } = useApi<{ settings: Settings; alertCandidates: AlertCandidate[]; alertPeople: AlertPerson[]; appCheckInSeen?: boolean }>(
     "/api/admin/notifications/settings",
     // フォーカス復帰の再検証で編集中のトグルが巻き戻らないようにする
     { revalidateOnFocus: false },
@@ -86,6 +124,17 @@ export function SettingsTab({ canWrite }: { canWrite: boolean }) {
     setSettings((s) => (s ? { ...s, ...patch } : s));
     setSavedAt(null);
   };
+
+  const candidates = data?.alertCandidates ?? [];
+  const people = data?.alertPeople ?? [];
+  const muted = people.filter((p) => settings.alertMutedDriverIds.includes(p.id));
+  const alertOn = settings.alertCheckInEnabled || settings.alertParkingEnabled;
+  const needsRecipient = alertOn && settings.alertRecipientIds.length === 0;
+  const toggleRecipient = (id: string) => update({
+    alertRecipientIds: settings.alertRecipientIds.includes(id)
+      ? settings.alertRecipientIds.filter((v) => v !== id)
+      : [...settings.alertRecipientIds, id],
+  });
 
   const save = async () => {
     setSaving(true);
@@ -187,6 +236,114 @@ export function SettingsTab({ canWrite }: { canWrite: boolean }) {
           </div>
         )}
 
+        <div className="mt-6 border-t border-slate-100 pt-4">
+          <h3 className="text-sm font-bold text-slate-700">駐車の記録</h3>
+          <p className="mt-0.5 text-sm text-slate-500">ドライバーのアプリにだけ出ます。変更は、次にアプリを開いたときから反映されます。</p>
+          <ToggleRow
+            label="登録車庫に停まったとき"
+            checked={settings.parkingArrivalEnabled}
+            disabled={!canWrite}
+            onChange={(v) => update({ parkingArrivalEnabled: v })}
+          >
+            <InlineSelect label="停まってからの時間" before="停まって" after="たったら" value={settings.parkingArrivalMinutes}
+              values={PARKING_NOTICE_CHOICES.parkingArrivalMinutes} format={minutesLabel} disabled={!canWrite}
+              onChange={(v) => update({ parkingArrivalMinutes: v })} />
+          </ToggleRow>
+          <ToggleRow
+            label="終了予定を過ぎても記録がないとき"
+            checked={settings.parkingReminderEnabled}
+            disabled={!canWrite}
+            onChange={(v) => update({ parkingReminderEnabled: v })}
+          >
+            <div className="space-y-3">
+              <InlineSelect label="終了予定からの時間" before="終了予定の" value={settings.parkingReminderMinutes}
+                values={PARKING_NOTICE_CHOICES.parkingReminderMinutes} format={(v) => (v ? `${minutesLabel(v)}後` : "時刻ちょうど")} disabled={!canWrite}
+                onChange={(v) => update({ parkingReminderMinutes: v })} />
+              <InlineSelect label="終了予定がない日の時間" before="終了予定がない日は、稼働開始から" after="後" value={settings.parkingReminderWorkHours}
+                values={PARKING_NOTICE_CHOICES.parkingReminderWorkHours} format={(v) => `${v}時間`} disabled={!canWrite}
+                onChange={(v) => update({ parkingReminderWorkHours: v })} />
+              <InlineSelect label="くり返し" before="くり返し" value={settings.parkingReminderRepeatMinutes}
+                values={PARKING_NOTICE_CHOICES.parkingReminderRepeatMinutes} format={(v) => (v ? `${minutesLabel(v)}ごとに、あと${MAX_REPEATS}回まで` : "なし")} disabled={!canWrite}
+                onChange={(v) => update({ parkingReminderRepeatMinutes: v })} />
+            </div>
+          </ToggleRow>
+        </div>
+
+        <div className="mt-6 border-t border-slate-100 pt-4">
+          <h3 className="text-sm font-bold text-slate-700">運営へのアラート</h3>
+          <ToggleRow
+            label="出勤していない人がいるとき"
+            description="集合時刻がない予定は対象外です。"
+            checked={settings.alertCheckInEnabled}
+            disabled={!canWrite}
+            onChange={(v) => update({ alertCheckInEnabled: v })}
+          >
+            {data?.appCheckInSeen === false && (
+              <div role="status" className="mb-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5 shrink-0" />
+                <span>この30日、アプリで出勤した人がいません。このままでは、予定のある全員を知らせます。</span>
+              </div>
+            )}
+            <InlineSelect label="集合時刻からの時間" before="集合時刻の" value={settings.alertCheckInMinutes}
+              values={OPERATOR_ALERT_CHOICES.alertCheckInMinutes} format={(v) => (v ? `${minutesLabel(v)}後` : "時刻ちょうど")} disabled={!canWrite}
+              onChange={(v) => update({ alertCheckInMinutes: v })} />
+          </ToggleRow>
+          <ToggleRow
+            label="駐車の記録がない人がいるとき"
+            checked={settings.alertParkingEnabled}
+            disabled={!canWrite}
+            onChange={(v) => update({ alertParkingEnabled: v })}
+          >
+            <div className="space-y-3">
+              <InlineSelect label="アラートまでの終了予定からの時間" before="終了予定の" value={settings.alertParkingMinutes}
+                values={OPERATOR_ALERT_CHOICES.alertParkingMinutes} format={(v) => `${minutesLabel(v)}後`} disabled={!canWrite}
+                onChange={(v) => update({ alertParkingMinutes: v })} />
+              <InlineSelect label="アラートまでの終了予定がない日の時間" before="終了予定がない日は、稼働開始から" after="後" value={settings.alertParkingWorkHours}
+                values={OPERATOR_ALERT_CHOICES.alertParkingWorkHours} format={(v) => `${v}時間`} disabled={!canWrite}
+                onChange={(v) => update({ alertParkingWorkHours: v })} />
+            </div>
+          </ToggleRow>
+          {alertOn && (
+            <fieldset disabled={!canWrite} aria-labelledby="alert-recipients" className="py-4 disabled:opacity-60">
+              <p id="alert-recipients" className="text-sm font-medium text-slate-800">届ける人</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {candidates.map((c) => (
+                  <SelectionToggle key={c.id} selected={settings.alertRecipientIds.includes(c.id)} onClick={() => toggleRecipient(c.id)}>
+                    {c.name}{!c.lineLinked && <span className="ml-1.5 font-normal opacity-70">LINE未連携</span>}
+                  </SelectionToggle>
+                ))}
+              </div>
+              {candidates.length === 0 && <p className="mt-2 text-sm text-slate-500">車両の閲覧権限を持つ人がいません。</p>}
+              {needsRecipient && candidates.length > 0 && <p className="mt-2 text-sm text-red-600">届ける人を選んでください</p>}
+            </fieldset>
+          )}
+          {alertOn && (
+            <fieldset disabled={!canWrite} aria-labelledby="alert-muted" className="border-t border-slate-100 py-4 disabled:opacity-60">
+              <p id="alert-muted" className="text-sm font-medium text-slate-800">鳴らさない人</p>
+              {muted.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                  {muted.map((p) => (
+                    <li key={p.id} className="flex min-w-0 max-w-full items-center">
+                      <PersonChip name={p.name} />
+                      <button type="button" aria-label={`${p.name}を鳴らさない人から外す`}
+                        onClick={() => update({ alertMutedDriverIds: settings.alertMutedDriverIds.filter((id) => id !== p.id) })}
+                        className="flex size-11 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:size-9">
+                        <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <select aria-label="鳴らさない人を追加" value="" disabled={!canWrite || muted.length === people.length}
+                onChange={(e) => update({ alertMutedDriverIds: [...settings.alertMutedDriverIds, e.target.value] })}
+                className="mt-2 min-h-11 w-full max-w-60 rounded-lg border border-slate-300 bg-white pl-3 text-sm text-slate-900 focus:border-slate-500 focus:outline-none disabled:bg-slate-50">
+                <option value="" disabled>人を追加</option>
+                {people.filter((p) => !settings.alertMutedDriverIds.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </fieldset>
+          )}
+        </div>
+
         {/* org 別 LINE 上限（複数org運用の土台）。空欄=上限なし。 */}
         <div className="mt-6 border-t border-slate-100 pt-4">
           <h3 className="text-sm font-medium text-slate-800">LINE 月間上限</h3>
@@ -214,7 +371,7 @@ export function SettingsTab({ canWrite }: { canWrite: boolean }) {
 
         <div className="mt-4 flex items-center justify-end gap-3">
           {savedAt && <span className="inline-flex items-center gap-1.5 text-sm text-emerald-600"><FontAwesomeIcon icon={faCheck} className="h-3 w-3" />保存しました</span>}
-          <Button size="touch" onClick={save} disabled={!canWrite || saving}>
+          <Button size="touch" onClick={save} disabled={!canWrite || saving || needsRecipient}>
             {saving ? "保存中..." : "保存"}
           </Button>
         </div>

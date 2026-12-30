@@ -34,8 +34,8 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "稼働中から駐車完了まで車両の位置を記録するために使用します。",
-          "locationAlwaysAndWhenInUsePermission": "稼働中から駐車完了まで、アプリを閉じている間も車両の位置を共有するために使用します。",
+          "locationWhenInUsePermission": "業務中の車両の位置と、駐車した場所を記録するために使用します。",
+          "locationAlwaysAndWhenInUsePermission": "業務中は、アプリを閉じている間も車両の位置を共有するために使用します。業務を終えると止まります。",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
@@ -55,7 +55,19 @@
           "faceIDPermission": "アプリのロック解除に Face ID を使用します。"
         }
       ],
-      "expo-font"
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
+      "expo-font",
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "車体を正しい向きで撮るために、スマホの傾きと向きを使います。"
+        }
+      ]
     ],
     "scheme": "hakotora",
     "icon": "./assets/logo-icon.png",

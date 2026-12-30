@@ -5,6 +5,8 @@ import layout from "./plate-assets/layout.json";
 
 const schemes: Record<string, string[]> = { black: ["#000000", "#e8d44d", "#b8a038"], yellow: ["#f2c50f", "#151515", "#a8880a"], white: ["#f4f5f1", "#17603e", "#9aa0a6"], green: ["#0a5a40", "#ffffff", "#d5d9de"] };
 const chars = (text: string) => [...text];
+// 同じ漢字でも地名で形が違うことがある。その地名専用の字（「和歌山_和」）を優先する。
+const regionChars = (region: string) => chars(region).map(c => plateGlyphs.kanji[`${region}_${c}`] ? `${region}_${c}` : c);
 
 /** Web正本のSVG字形・配置を使用。未登録の地名/かなは文字で補い、架空番号を埋めない。 */
 export function VehiclePlate({ vehicle, width = 168 }: { vehicle: VehiclePlateData; width?: number }) {
@@ -15,19 +17,21 @@ export function VehiclePlate({ vehicle, width = 168 }: { vehicle: VehiclePlateDa
   if (!region && !classification && !kana && !digits) return <Text style={{ fontSize: 14, color: "#526074" }}>ナンバー未登録</Text>;
   const serial = digits.padStart(4, "・");
   const sequence = [serial[0], serial[1], digits.length === 4 ? "-" : "", serial[2], serial[3]];
-  const glyphWidth = (category: string, char: string, height: number) => height * (category === "serial" ? plateGlyphs[category]?.[char]?.relativeWidth ?? .6 : plateGlyphs[category]?.[char]?.ratio ?? .8);
+  // 一連番号とかなは字ごとの高さの差を残す（「い」は実物でも低い）
+  const keepsHeight = (category: string) => category === "serial" || category === "hiragana";
+  const glyphWidth = (category: string, char: string, height: number) => height * (keepsHeight(category) ? plateGlyphs[category]?.[char]?.relativeWidth ?? .6 : plateGlyphs[category]?.[char]?.ratio ?? .8);
   const render = (category: string, char: string, x: number, y: number, height: number, key: string) => {
     if (!char) return null;
     const g = plateGlyphs[category]?.[char], w = glyphWidth(category, char, height);
-    return g ? <Image key={key} source={g.source} accessible={false} resizeMode="contain" style={{ position: "absolute", left: x * scale, top: (y + (category === "serial" ? height * g.yOffset : 0)) * scale, width: w * scale, height: height * (category === "serial" ? g.relativeHeight : 1) * scale, tintColor: color }} />
+    return g ? <Image key={key} source={g.source} accessible={false} resizeMode="contain" style={{ position: "absolute", left: x * scale, top: (y + (keepsHeight(category) ? height * g.yOffset : 0)) * scale, width: w * scale, height: height * (keepsHeight(category) ? g.relativeHeight : 1) * scale, tintColor: color }} />
       : <Text key={key} style={{ position: "absolute", left: x * scale, top: y * scale, width: w * scale, height: height * scale * 1.3, fontSize: height * scale, lineHeight: height * scale * 1.1, color, textAlign: "center" }}>{char}</Text>;
   };
   const top = layout.top, bottom = layout.bottom;
   const classSlot = Math.max(...chars("0123456789").map(c => glyphWidth("classification", c, top.glyphHeight)));
-  const regionWidth = chars(region).reduce((w, c) => w + glyphWidth("kanji", c, top.glyphHeight), 0) + top.regionGap * Math.max(0, region.length - 1);
+  const regionWidth = regionChars(region).reduce((w, c) => w + glyphWidth("kanji", c, top.glyphHeight), 0) + top.regionGap * Math.max(0, region.length - 1);
   const topWidth = regionWidth + (region && classification ? top.groupGap : 0) + classification.length * classSlot + Math.max(0, classification.length - 1) * top.classificationGap;
   let x = (layout.referenceWidth - topWidth) / 2;
-  const row = chars(region).map((c, i) => { const node = render("kanji", c, x, top.top, top.glyphHeight, `region:${i}`); x += glyphWidth("kanji", c, top.glyphHeight) + top.regionGap; return node; });
+  const row = regionChars(region).map((c, i) => { const node = render("kanji", c, x, top.top, top.glyphHeight, `region:${i}`); x += glyphWidth("kanji", c, top.glyphHeight) + top.regionGap; return node; });
   x = (layout.referenceWidth - topWidth) / 2 + regionWidth + (region && classification ? top.groupGap : 0);
   for (const [i, c] of chars(classification).entries()) { row.push(render("classification", c, x + (classSlot - glyphWidth("classification", c, top.glyphHeight)) / 2, top.top, top.glyphHeight, `class:${i}`)); x += classSlot + top.classificationGap; }
   const slot = Math.max(...chars("0123456789").map(c => glyphWidth("serial", c, bottom.serialHeight)));

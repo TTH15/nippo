@@ -1,7 +1,7 @@
 import { VehicleIdentity } from "../components/VehiclePlate";
 import { workCaptureSteps } from "../capture/steps";
-import { useEffect, useState } from "react";
-import { View, Text, Pressable, ActivityIndicator, ScrollView } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, View, Text, Pressable, ActivityIndicator, ScrollView } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useNavigation } from "@react-navigation/native";
 import { AppIcon } from "../components/AppIcon";
@@ -11,13 +11,17 @@ import {
   checkOut,
   uploadMeterPhoto,
   uploadInspectionPhoto,
-  plateText,
   type ResolvedVehicle,
   type InspectionAngle,
+  type GpsStatus,
 } from "../api/work";
 import { getGps } from "../location";
-import { activeTrackingSessionId, drainQueuedVehicleLocations, startVehicleTracking, stopVehicleTracking } from "../backgroundVehicleLocation";
-import { ParkingChoice, type ParkingChoiceValue } from "../components/ParkingChoice";
+import { startVehicleTracking } from "../backgroundVehicleLocation";
+import { FinishUnknownError, finishWork, settleFinish } from "../finishWork";
+import { clearParking, onParkingNotice, parkingCandidate } from "../parkingNotice";
+import type { ParkingCandidate } from "../parkingCandidate";
+import type { ParkingSpotPlace, ParkingSpotValue } from "../components/ParkingSpot";
+import { ParkingRecord } from "../components/ParkingRecord";
 import { PunchButton } from "../components/PunchButton";
 import { BottomSheet } from "../components/BottomSheet";
 import { CaptureFlow, type CaptureResult, type CaptureStep, type InspectionShot } from "../components/CaptureFlow";
@@ -69,10 +73,9 @@ const SPOT_CHECK_RATE = 0.15;
 export function WorkScreen() {
   // --- 出退勤（Phase1: QR認証 → Bottom Sheet） ---
   // 稼働セッション本体は Context（WorkSessionProvider）が持つ。ここは操作フローの状態のみ。
-  const { open, todaySessions, loading: workLoading, loadError, vehicles, reload } = useWorkSession();
+  const { open, awaitingParking, todaySessions, loading: workLoading, loadError, vehicles, reload } = useWorkSession();
   const [busy, setBusy] = useState(false);
   const [workMsg, setWorkMsg] = useState<string | null>(null);
-  const [parkingSessionId, setParkingSessionId] = useState<string | null>(null);
   const [parkingSheetOpen, setParkingSheetOpen] = useState(false);
   const [photoTasks, setPhotoTasks] = useState<PhotoCaptureTask[]>([]);
   const [photoTasksError, setPhotoTasksError] = useState(false);
@@ -133,37 +136,83 @@ export function WorkScreen() {
     setExtraPaths(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id))));
   }
 
-  useEffect(() => {
-    void activeTrackingSessionId().then(setParkingSessionId);
-  }, [open?.id]);
+  const [parkingMeterBase64, setParkingMeterBase64] = useState<string | null>(null);
+  // 稼働中に登録車庫で止まった位置。記録する位置は本人が確かめてから送る
+  const [stopped, setStopped] = useState<ParkingCandidate | null>(null);
+  const [spot, setSpot] = useState<ParkingSpotValue | null>("here");
+  const [parkingPlaces, setParkingPlaces] = useState<ParkingSpotPlace[] | null>(null);
+  const [placeName, setPlaceName] = useState("");
+  const [gpsStatus, setGpsStatus] = useState<GpsStatus | null>(null);
+  const meterPath = useRef<{ photo: string; path: string } | null>(null);
+  /** 終了が届いたか分からないままの業務。送り直すときも、最初に終えた時刻を使う。 */
+  const unconfirmed = useRef<{ sessionId: string; at: string } | null>(null);
 
-  async function saveParking(sessionId: string, gps: Awaited<ReturnType<typeof getGps>>, meterPhoto: string) {
-    if (gps.status !== "captured" || gps.lat == null || gps.lng == null) {
-      throw new Error("現在地を取得できませんでした。駐車した場所で、もう一度お試しください。");
+  /** 送信して業務を終える。終わったと確かめられないときは例外にする。 */
+  async function finish(sessionId: string, send: (confirmedAt: string) => Promise<unknown>) {
+    const at = unconfirmed.current?.sessionId === sessionId ? unconfirmed.current.at : new Date().toISOString();
+    try {
+      await finishWork(sessionId, () => send(at));
+      unconfirmed.current = null;
+    } catch (e) {
+      unconfirmed.current = e instanceof FinishUnknownError ? { sessionId, at } : null;
+      throw e;
     }
-    const { path: odometerPhotoPath } = await uploadMeterPhoto(meterPhoto);
-    const additionalPhotos = await uploadExtra("parking");
-    await drainQueuedVehicleLocations().catch(() => {});
-    await apiFetch("/api/work/parking", {
-      method: "POST",
-      body: JSON.stringify({ sessionId, odometerPhotoPath, additionalPhotos, coords: { lat: gps.lat, lng: gps.lng, accuracyM: gps.accuracyM, fixAt: gps.fixAt } }),
-    });
-    await stopVehicleTracking();
-    setParkingSessionId(null);
+  }
+  /** 送り直さずに閉じるとき。終わっていれば終了を映し、まだ業務中なら位置の共有を続ける。 */
+  async function leaveFinish() {
+    const pending = unconfirmed.current;
+    if (!pending) return;
+    const state = await settleFinish(pending.sessionId);
+    if (!state) return;
+    unconfirmed.current = null;
+    if (state === "finished") { setWorkMsg("業務を終了しました。"); await reload(); }
+  }
+  async function openParkingSheet(sessionId: string) {
+    setWorkMsg(null);
+    setParkingPlaces(null);
+    setPlaceName("");
+    const candidate = await parkingCandidate(sessionId).catch(() => null);
+    setStopped(candidate);
+    // 車庫を離れたあとは、車で出たのか人だけ離れたのか分からないので選んでもらう
+    setSpot(!candidate ? "here" : candidate.leftAt ? null : "stop");
+    setParkingSheetOpen(true);
+    void refreshPhotoTasks();
   }
 
-  const [parkingMeterBase64, setParkingMeterBase64] = useState<string | null>(null);
-
+  /** 駐車を記録して業務を終える。サーバーが受けたら、その場で位置の共有を止める。 */
   async function completeParking(meterPhoto: string) {
-    if (!parkingSessionId || busy) return;
+    if (!open || busy || !spot) return;
     setBusy(true);
     setWorkMsg(null);
     try {
-      await saveParking(parkingSessionId, await getGps(), meterPhoto);
+      const placeId = spot.startsWith("place:") ? spot.slice(6) : null;
+      const gps = placeId || spot === "other" ? null : spot === "stop" && stopped
+        ? { status: "captured" as const, lat: stopped.fix.lat, lng: stopped.fix.lng, accuracyM: stopped.fix.accuracyM, fixAt: stopped.fix.at }
+        : await getGps();
+      if (gps && (gps.status !== "captured" || gps.lat == null || gps.lng == null)) {
+        // 屋内や許可なしでも業務を終えられるように、登録車庫か場所の名前で記録してもらう
+        setParkingPlaces(parkingPlaces ?? await apiFetch<{ places: ParkingSpotPlace[] }>("/api/reports/parking-places").then(r => r.places ?? []).catch(() => []));
+        setSpot(null);
+        setGpsStatus(gps.status);
+        throw new Error("現在地を取得できませんでした。停めた場所を選んでください。");
+      }
+      await finish(open.id, async confirmedAt => {
+        if (meterPath.current?.photo !== meterPhoto) meterPath.current = { photo: meterPhoto, path: (await uploadMeterPhoto(meterPhoto)).path };
+        const additionalPhotos = await uploadExtra("parking");
+        await apiFetch("/api/work/parking", {
+          method: "POST",
+          body: JSON.stringify({ sessionId: open.id, odometerPhotoPath: meterPath.current.path, additionalPhotos, confirmedAt,
+            ...(gps
+              ? { detectedBy: spot === "stop" ? "stop" : "session_end", coords: { lat: gps.lat, lng: gps.lng, accuracyM: gps.accuracyM, fixAt: gps.fixAt } }
+              : { ...(placeId ? { placeId } : { placeName: placeName.trim() }), gpsStatus }) }),
+        });
+      });
+      meterPath.current = null;
       setParkingMeterBase64(null);
       setParkingSheetOpen(false);
       setExtraShots({}); setExtraPaths({});
-      setWorkMsg("車の場所を記録しました。");
+      setWorkMsg("業務を終了しました。");
+      await reload();
     } catch (e) { setWorkMsg(errMsg(e)); }
     finally { setBusy(false); }
   }
@@ -186,7 +235,6 @@ export function WorkScreen() {
   const [outFallbackVehicle, setOutFallbackVehicle] = useState<VehiclePlateData | null>(null);
   const [outPlatePhotoPath, setOutPlatePhotoPath] = useState<string | undefined>(undefined);
   const [outFallbackReason, setOutFallbackReason] = useState<string | undefined>(undefined);
-  const [outParkingStatus, setOutParkingStatus] = useState<ParkingChoiceValue>("parked");
 
   const [meterBase64, setMeterBase64] = useState<string | null>(null);
 
@@ -274,6 +322,24 @@ export function WorkScreen() {
     setCaptureFor("parking");
   }
 
+  // 駐車の通知から開いたとき。撮影や入力の途中なら、そちらを続けてもらう
+  const [noticeSession, setNoticeSession] = useState<string | null>(null);
+  useEffect(() => onParkingNotice(setNoticeSession), []);
+  useEffect(() => {
+    if (!noticeSession || workLoading) return;
+    setNoticeSession(null);
+    if (captureFor || busy || inToken || inFallbackVehicle || outToken || outFallbackVehicle || fallbackOpenFor) return;
+    void (async () => {
+      // 前の業務の通知では何もしない
+      if (open?.id !== noticeSession) { if (!open) await clearParking().catch(() => {}); return; }
+      navigation.navigate("ホーム");
+      setReportSheetOpen(false);
+      if (!awaitingParking) { await startCapture("out"); return; }
+      await openParkingSheet(noticeSession);
+      if (!parkingMeterBase64) startParkingCapture();
+    })();
+  }, [noticeSession, workLoading]);
+
   /** キャプチャ完了。撮影物を反映し、確認シート（出勤=車両確認 / 退勤=車両記録）へ繋ぐ。 */
   async function onCaptureComplete(result: CaptureResult) {
     const target = captureFor;
@@ -294,7 +360,7 @@ export function WorkScreen() {
     void uploadInspection(target, result.inspection);
   }
 
-  async function onScanIn(data: string): Promise<{ ok: true; vehicleLabel: string } | { ok: false; message: string }> {
+  async function onScanIn(data: string): Promise<{ ok: true; vehicle: VehiclePlateData } | { ok: false; message: string }> {
     setBusy(true);
     setWorkMsg(null);
     try {
@@ -309,7 +375,7 @@ export function WorkScreen() {
       setInFallbackVehicle(null);
       setInPlatePhotoPath(undefined);
       setInFallbackReason(undefined);
-      return { ok: true, vehicleLabel: plateText(r.vehicle) };
+      return { ok: true, vehicle: r.vehicle };
     } catch (e) {
       setWorkMsg(errMsg(e));
       return { ok: false, message: errMsg(e) };
@@ -394,14 +460,14 @@ export function WorkScreen() {
     setWorkMsg(null);
   }
 
-  async function onScanOut(data: string): Promise<{ ok: true; vehicleLabel: string } | { ok: false; message: string }> {
+  async function onScanOut(data: string): Promise<{ ok: true; vehicle: VehiclePlateData } | { ok: false; message: string }> {
     if (!open) return { ok: false, message: "稼働中の車両を確認できません。" };
-    let vehicleLabel = "";
+    let vehicle: VehiclePlateData;
     try {
       const result = await resolveQr(data);
       if (!result.ok || !result.vehicle) return { ok: false, message: result.message ?? "このQRでは車両を確認できません。" };
       if (result.vehicle.id !== open.vehicle_id) return { ok: false, message: "稼働中の車両と異なります。車両のQRを読み取ってください。" };
-      vehicleLabel = plateText(result.vehicle);
+      vehicle = result.vehicle;
     } catch (e) {
       return { ok: false, message: errMsg(e) };
     }
@@ -410,7 +476,7 @@ export function WorkScreen() {
     setOutFallbackVehicle(null);
     setOutPlatePhotoPath(undefined);
     setOutFallbackReason(undefined);
-    return { ok: true, vehicleLabel };
+    return { ok: true, vehicle };
   }
 
   function onOutFallbackResolved(result: FallbackResolution) {
@@ -424,8 +490,8 @@ export function WorkScreen() {
     setCaptureFor("out");
   }
 
-  // 車両写真を送って業務を終了する。日報と駐車記録はそれぞれ独立して送信する。
-  async function confirmOut() {
+  // 点検写真を送る。業務が終わるのは駐車を記録したとき。handedOver のときだけここで終わる。
+  async function confirmOut(handedOver = false) {
     if (!open || (!outToken && !outFallbackVehicle)) return;
     if (outInspectionShots.length !== 4) { setWorkMsg("車両の前・右・後・左を撮影してください。"); return; }
     setBusy(true);
@@ -433,43 +499,45 @@ export function WorkScreen() {
     try {
       const gps = await getGps();
       const inspectionPhotos = [...outInspectionPaths];
-      for (const shot of outInspectionShots) {
-        if (inspectionPhotos.some(photo => photo.angle === shot.angle)) continue;
-        try {
-          const { path } = await uploadInspectionPhoto(shot.base64);
-          inspectionPhotos.push({ angle: shot.angle, path });
-        } catch {
-          setOutInspectionPaths(inspectionPhotos);
-          throw new Error("点検写真を送信できませんでした。写真を残しています。もう一度送信してください。");
+      let ended = handedOver;
+      const send = async (confirmedAt?: string) => {
+        for (const shot of outInspectionShots) {
+          if (inspectionPhotos.some(photo => photo.angle === shot.angle)) continue;
+          try {
+            const { path } = await uploadInspectionPhoto(shot.base64);
+            inspectionPhotos.push({ angle: shot.angle, path });
+          } catch {
+            setOutInspectionPaths(inspectionPhotos);
+            throw new Error("点検写真を送信できませんでした。写真を残しています。もう一度送信してください。");
+          }
         }
-      }
-      setOutInspectionPaths(inspectionPhotos);
-      const additionalPhotos = await uploadExtra("end");
-      const res = await checkOut({
-        sessionId: open.id,
-        ...(outToken
-          ? { token: outToken }
-          : { method: outMethod, vehicleId: outFallbackVehicle!.id, platePhotoPath: outPlatePhotoPath, fallbackReason: outFallbackReason }),
-        odometer: null, // 写真からの解析値はサーバー側で別途確定する。
-        lat: gps.lat,
-        lng: gps.lng,
-        gpsStatus: gps.status,
-        inspectionPhotos: [...inspectionPhotos, ...additionalPhotos],
-      });
-      if (!res.ok) {
-        setWorkMsg(res.message ?? "業務終了に失敗しました。");
-        return;
-      }
-      if (outParkingStatus === "handed_over") {
-        await stopVehicleTracking();
-        setParkingSessionId(null);
-      } else {
-        setParkingSessionId(open.id);
-      }
+        setOutInspectionPaths(inspectionPhotos);
+        const additionalPhotos = await uploadExtra("end");
+        const res = await checkOut({
+          sessionId: open.id,
+          handedOver,
+          confirmedAt,
+          ...(outToken
+            ? { token: outToken }
+            : { method: outMethod, vehicleId: outFallbackVehicle!.id, platePhotoPath: outPlatePhotoPath, fallbackReason: outFallbackReason }),
+          odometer: null, // 写真からの解析値はサーバー側で別途確定する。
+          lat: gps.lat,
+          lng: gps.lng,
+          gpsStatus: gps.status,
+          inspectionPhotos: [...inspectionPhotos, ...additionalPhotos],
+        });
+        if (!res.ok) throw new Error(res.message ?? "業務終了に失敗しました。");
+        // 前の送信ですでに終わっていたときも、終わったものとして扱う
+        if (res.session?.status === "closed") ended = true;
+      };
+      if (handedOver) await finish(open.id, send);
+      else await send();
+      if (ended && !handedOver) await settleFinish(open.id);
       cancelOut();
       clearExtra("end");
-      setWorkMsg(outParkingStatus === "handed_over" ? "業務を終了しました。" : "業務を終了しました。駐車後に車の場所を記録してください。");
       await reload();
+      if (ended) setWorkMsg("業務を終了しました。");
+      else await openParkingSheet(open.id);
     } catch (e) {
       setWorkMsg(errMsg(e));
     } finally {
@@ -486,7 +554,6 @@ export function WorkScreen() {
     setOutFallbackVehicle(null);
     setOutPlatePhotoPath(undefined);
     setOutFallbackReason(undefined);
-    setOutParkingStatus("parked");
   }
 
   // QR退避ルートの候補車両。退勤は稼働中セッションの車両1台に絞る（それ以外は結局サーバに拒否されるため）。
@@ -550,15 +617,6 @@ export function WorkScreen() {
           </View>
         )}
 
-        {!open && parkingSessionId && <Pressable
-          className="min-h-14 flex-row items-center gap-3 rounded-xl border border-amber-300 bg-white px-4 py-3"
-          onPress={() => { setParkingSheetOpen(true); void refreshPhotoTasks(); }} disabled={busy}
-        >
-          <AppIcon name="square-parking" size={18} color="#92400e" iconStyle="solid" />
-          <Text className="flex-1 text-[14px] font-semibold text-brand-900">駐車した場所を記録</Text>
-          {busy ? <ActivityIndicator size="small" /> : <AppIcon name="chevron-right" size={13} color="#92400e" iconStyle="solid" />}
-        </Pressable>}
-
         {/* ヒーローカード: 挨拶＋バン積み込みアニメ＋今日のシフト */}
         <View className="bg-white rounded-2xl p-5 gap-1 shadow-sm">
           <Text className="text-[13px] text-brand-500">{greeting()}</Text>
@@ -592,8 +650,8 @@ export function WorkScreen() {
         {/* 状態: 待機 → 稼働開始カード */}
         {homeState === "waiting" && (
           <View className="bg-accent-400 rounded-2xl items-center px-5 pt-7 pb-8 gap-1 overflow-hidden">
-            <Text className="text-white text-xl font-bold">稼働開始</Text>
-            <Text className="text-white/90 text-[13px] mb-4">長押しでQRを読み取ります</Text>
+            <Text className="text-brand-900 text-xl font-bold">稼働開始</Text>
+            <Text className="text-brand-900 text-[13px] mb-4">長押しでQRを読み取ります</Text>
             <PunchButton
               mode="start"
               busy={busy}
@@ -633,13 +691,25 @@ export function WorkScreen() {
                 </View>
               )}
             </View>
-            <View className="items-center pt-2">
-              <PunchButton
-                mode="end"
-                busy={busy}
-                onTriggered={() => startCapture("out")}
-              />
-            </View>
+            {awaitingParking ? (
+              <Pressable
+                accessibilityRole="button"
+                className="min-h-14 flex-row items-center justify-center gap-2.5 rounded-xl bg-accent-400 px-4 active:opacity-80"
+                onPress={() => void openParkingSheet(open.id)}
+                disabled={busy}
+              >
+                <AppIcon name="square-parking" size={18} color="#15181c" iconStyle="solid" />
+                <Text className="text-brand-900 text-[16px] font-bold">駐車を記録して業務終了</Text>
+              </Pressable>
+            ) : (
+              <View className="items-center pt-2">
+                <PunchButton
+                  mode="end"
+                  busy={busy}
+                  onTriggered={() => startCapture("out")}
+                />
+              </View>
+            )}
             <Pressable
               className="border border-brand-300 rounded-lg py-2.5 items-center active:opacity-80"
               onPress={() => setReportSheetOpen(true)}
@@ -678,7 +748,7 @@ export function WorkScreen() {
               </Pressable>
             </View>
             <View className="bg-accent-400 rounded-2xl items-center px-5 pt-6 pb-7 gap-1 overflow-hidden">
-              <Text className="text-white/90 text-[13px] mb-3">もう一度稼働する場合は長押し</Text>
+              <Text className="text-brand-900 text-[13px] mb-3">もう一度稼働する場合は長押し</Text>
               <PunchButton
                 mode="start"
                 busy={busy}
@@ -773,7 +843,7 @@ export function WorkScreen() {
             onPress={confirmIn}
             disabled={busy}
           >
-            {busy ? <ActivityIndicator size="small" color="#fff" /> : <Text className="text-white font-semibold">出勤する</Text>}
+            {busy ? <ActivityIndicator size="small" color="#15181c" /> : <Text className="text-brand-900 font-semibold">出勤する</Text>}
           </Pressable>
           <Pressable
             className="px-4 bg-brand-100 rounded-lg py-3 items-center active:opacity-80"
@@ -785,9 +855,9 @@ export function WorkScreen() {
         </View>
       </BottomSheet>
 
-      {/* 退勤: 車両撮影を送信後に業務終了。日報はいつでも別に送信する。 */}
+      {/* 退勤: 点検写真を送り、駐車の記録へ進む。日報はいつでも別に送信する。 */}
       <BottomSheet visible={(outToken !== null || outFallbackVehicle !== null) && captureFor === null} scrollable>
-        <Text className="text-[13px] text-brand-500">業務終了 — 車両記録</Text>
+        <Text className="text-[13px] text-brand-500">業務終了 — 点検写真</Text>
         {workMsg && <Text accessibilityRole="alert" className="text-red-700">{workMsg}</Text>}
         {photoTasksError && <Text accessibilityRole="alert" className="text-red-700">撮影項目を読み込めませんでした。</Text>}
         {inspectionUploading ? (
@@ -796,7 +866,6 @@ export function WorkScreen() {
           <Text className="text-xs text-accent-600">点検写真を{outInspectionPaths.length}枚添付しました</Text>
         ) : null}
         <ExtraPhotoFields tasks={tasksFor("end")} captured={Object.fromEntries(Object.keys(extraShots).map(id => [id, true]))} busy={busy || extraCapturing} onCapture={task => void captureExtra(task)} />
-        <ParkingChoice value={outParkingStatus} onChange={setOutParkingStatus} />
         <Pressable
           className="border border-brand-200 rounded-lg py-2.5 items-center active:opacity-80"
           onPress={() => startCapture("out")}
@@ -811,25 +880,33 @@ export function WorkScreen() {
             onPress={() => void confirmOut()}
             disabled={busy || inspectionUploading || outInspectionShots.length !== 4}
           >
-            {busy ? <ActivityIndicator size="small" color="#fff" /> : <Text className="text-white font-semibold">車両記録を送って業務終了</Text>}
+            {busy ? <ActivityIndicator size="small" color="#15181c" /> : <Text className="text-brand-900 font-semibold">写真を送って駐車の記録へ</Text>}
           </Pressable>
           <Pressable
             className="px-4 bg-brand-100 rounded-lg py-3 items-center active:opacity-80"
-            onPress={cancelOut}
+            onPress={() => { cancelOut(); void leaveFinish(); }}
             disabled={busy}
           >
             <Text className="text-brand-600">やめる</Text>
           </Pressable>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-11 items-center justify-center active:opacity-70"
+          onPress={() => Alert.alert("車を引き渡しましたか？", "駐車を記録せずに業務を終了します。", [
+            { text: "やめる", style: "cancel" },
+            { text: "引き渡して終了", onPress: () => void confirmOut(true) },
+          ])}
+          disabled={busy || inspectionUploading || outInspectionShots.length !== 4}
+        >
+          <Text className="text-brand-600 text-[13px] underline">車を人に引き渡した</Text>
+        </Pressable>
       </BottomSheet>
 
       <BottomSheet visible={parkingSheetOpen && captureFor === null} scrollable>
-        <View className="flex-row items-center justify-between"><Text className="text-xl font-bold text-brand-900">駐車の記録</Text><Pressable onPress={() => setParkingSheetOpen(false)} className="min-h-11 px-3 justify-center"><Text className="text-brand-600">閉じる</Text></Pressable></View>
-        {workMsg && <Text accessibilityRole="alert" className="text-red-700">{workMsg}</Text>}
-        {photoTasksError && <Text accessibilityRole="alert" className="text-red-700">撮影項目を読み込めませんでした。画面を開き直してください。</Text>}
-        <Pressable onPress={startParkingCapture} disabled={busy} className="min-h-14 flex-row items-center gap-3 rounded-xl border border-brand-200 bg-white px-4 py-3"><AppIcon name={parkingMeterBase64 ? "circle-check" : "camera"} size={17} color="#454c56" iconStyle="solid" /><Text className="flex-1 text-brand-900 font-medium">メーター</Text><Text className="text-brand-500 text-[12px]">{parkingMeterBase64 ? "撮影済み・撮り直す" : "必須"}</Text></Pressable>
-        <ExtraPhotoFields tasks={tasksFor("parking")} captured={Object.fromEntries(Object.keys(extraShots).map(id => [id, true]))} busy={busy || extraCapturing} onCapture={task => void captureExtra(task)} />
-        <Pressable onPress={() => { if (parkingMeterBase64) void completeParking(parkingMeterBase64); }} disabled={busy || extraCapturing || !parkingMeterBase64 || photoTasksError} className="min-h-14 items-center justify-center rounded-xl bg-accent-500 px-4 disabled:opacity-50"><Text className="text-white font-semibold">写真と駐車場所を記録</Text></Pressable>
+        <ParkingRecord message={workMsg} tasksError={photoTasksError} busy={busy || extraCapturing} meterTaken={!!parkingMeterBase64}
+          places={parkingPlaces} placeName={placeName} onPlaceName={setPlaceName} stopped={stopped} spot={spot} onSpot={setSpot} tasks={tasksFor("parking")} captured={Object.fromEntries(Object.keys(extraShots).map(id => [id, true]))}
+          onMeter={startParkingCapture} onExtra={task => void captureExtra(task)} onSubmit={() => { if (parkingMeterBase64) void completeParking(parkingMeterBase64); }} onClose={() => { setParkingSheetOpen(false); void leaveFinish(); }} />
       </BottomSheet>
 
       {/* ホームからの日報シート。稼働中も送れる。 */}

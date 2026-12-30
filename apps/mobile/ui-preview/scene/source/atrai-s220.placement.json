@@ -1,0 +1,28 @@
+{
+  "id": "atrai-s220",
+  "label": "アトレー S220系",
+  "model": "Daihatsu Atrai Wagon S220G/S230G Blockout 06",
+  "source": "atrai-s220-06-r2",
+  "plates": {
+    "front": [0, -1696, 305],
+    "rear": [0, 1671, 783]
+  },
+  "tire": {
+    "radius": 272.5,
+    "width": 155.0
+  },
+  "wheels": {
+    "wheel-left-front": [642.5, -1292, 0],
+    "wheel-right-front": [-642.5, -1292, 180],
+    "wheel-left-rear": [645, 1128, 0],
+    "wheel-right-rear": [-645, 1128, 180]
+  },
+  "limits": {
+    "badges": [2400, 300],
+    "body": [9000, 3200]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "daihatsu", "side": "front", "x": 0.0, "z": 772.0, "width": 122.0, "clear": [122.0, 68.0]}
+  ]
+}

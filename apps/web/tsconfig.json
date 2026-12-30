@@ -37,6 +37,8 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    // Vercel には apps/base を送らない。Base を読み込むこのテストは vitest だけで動かす。
+    "src/server/base/client-contract.test.ts"
   ]
 }

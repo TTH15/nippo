@@ -22,6 +22,7 @@ export const CAPABILITIES = [
   "can_view_vehicles", // 車両情報の閲覧
   "can_manage_vehicles", // 車両の登録・管理（シフト画面の貸出切替を含む）
   "can_view_vehicle_cost", // 車両の金額情報（購入費用・リース代・初期費用回収）の閲覧
+  "can_operate_base", // ハコ虎 Base の利用（車両・鍵の受渡し）。Web の運営画面には入れない
   "can_view_billing", // 請求・取引先の閲覧
   "can_view_sales", // 売上の閲覧
   "can_view_profit", // 利益の閲覧
@@ -124,6 +125,7 @@ export const CAPABILITY_META: Record<Capability, { label: string; group: (typeof
   can_view_vehicles: { label: "車両の閲覧", group: "車両" },
   can_manage_vehicles: { label: "車両の管理", group: "車両" },
   can_view_vehicle_cost: { label: "車両の金額情報", group: "車両" },
+  can_operate_base: { label: "Base の利用", group: "車両" },
   can_view_billing: { label: "請求・取引先の閲覧", group: "請求" },
   can_view_sales: { label: "売上の閲覧", group: "請求" },
   can_view_profit: { label: "利益の閲覧", group: "請求" },
@@ -228,6 +230,14 @@ export const PERMISSION_ROWS: PermissionRow[] = [
       "購入費用・リース代・保険料と初期費用の回収状況を閲覧できます。配車だけを担当する人には付けない運用ができます（編集は車両の管理権限が必要）。",
     capability: "can_view_vehicle_cost",
     onLabel: "閲覧可能",
+  },
+  {
+    kind: "binary",
+    key: "operate_base",
+    label: "Base の利用",
+    description: "ハコ虎 Base で車両と鍵の受渡しを記録できます。この権限だけでは、この運営画面には入れません。",
+    capability: "can_operate_base",
+    onLabel: "利用可能",
   },
   {
     kind: "leveled",

@@ -53,7 +53,8 @@ export function latestPlaces(rows: readonly PositionRow[]): DailyReturnPlace[] {
 }
 
 const inspectionDate = (row: InspectionRow) => businessDateOf(one(row.vehicle_sessions)?.started_at ?? row.created_at);
-const inspectionPhotos = (row: InspectionRow) => (row.vehicle_inspection_photos ?? []).filter(photo => !!photo.photo_path);
+// Base の受渡しの写真は、担当者本人の稼働の写真ではないので日報に出さない
+const inspectionPhotos = (row: InspectionRow) => (row.vehicle_inspection_photos ?? []).filter(photo => !!photo.photo_path && !photo.photo_path.includes("/handoff-"));
 
 async function loadRows(orgId: string, dates: readonly string[], driverId?: string) {
   const positions = fetchAllRows<PositionRow>((from, to) => {

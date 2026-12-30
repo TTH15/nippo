@@ -1,5 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { PLATE_GLYPHS } from "../plateGlyphs.generated";
 import { VehiclePlate } from "./VehiclePlate";
 
 const baseVehicle = {
@@ -9,6 +12,50 @@ const baseVehicle = {
   number_hiragana: "り",
   number_numeric: "1234",
 };
+
+describe("VehiclePlate の字形", () => {
+  const shows = (region: string, key: string) => {
+    const { container, unmount } = render(<VehiclePlate vehicle={{ ...baseVehicle, number_prefix: region, number_class: "427" }} />);
+    const html = container.innerHTML;
+    unmount();
+    return html.includes(PLATE_GLYPHS.kanji.glyphs[key].src);
+  };
+
+  it("和泉と和歌山は、それぞれの地名の「和」を出す", () => {
+    expect(shows("和歌山", "和歌山_和")).toBe(true);
+    expect(shows("和歌山", "和")).toBe(false);
+    expect(shows("和泉", "和")).toBe(true);
+    expect(shows("和泉", "和歌山_和")).toBe(false);
+  });
+
+  it("鳥取と飛鳥は、それぞれの地名の「鳥」を出す", () => {
+    expect(shows("鳥取", "鳥取_鳥")).toBe(true);
+    expect(shows("飛鳥", "鳥取_鳥")).toBe(false);
+    expect(shows("飛鳥", "鳥")).toBe(true);
+  });
+
+  it("地名一覧（docs/number-plate-regions.md）の状態が、実際の字形と合っている", () => {
+    const ledger = fs.readFileSync(path.resolve(process.cwd(), "../../docs/number-plate-regions.md"), "utf8");
+    const rows = [...ledger.matchAll(/^\| \S+[都道府県] \| (\S+) \| ○? ?\| (作成済み|流用|未作成) \|/gmu)];
+    expect(rows).toHaveLength(139); // 138地名。富士山は2県にある
+    const glyphs = PLATE_GLYPHS.kanji.glyphs;
+    for (const [, region, status] of rows) {
+      const drawable = [...region].every((c) => glyphs[`${region}_${c}`] || glyphs[c]);
+      expect(drawable, `${region}: ${status}`).toBe(status !== "未作成");
+    }
+  });
+
+  it("業務用と貸渡のかなは字形で出し、「い」の低さを保つ", () => {
+    const { glyphs, refH } = PLATE_GLYPHS.hiragana;
+    for (const kana of "あいうえかきくけこりれわを") {
+      const { container, unmount } = render(<VehiclePlate vehicle={{ ...baseVehicle, number_hiragana: kana }} />);
+      expect(container.innerHTML, kana).toContain(glyphs[kana].src);
+      unmount();
+    }
+    expect(glyphs["い"].h / refH).toBeCloseTo(0.87, 2);
+    expect(glyphs["わ"].h / refH).toBeCloseTo(1, 2);
+  });
+});
 
 describe("VehiclePlate の整備警告", () => {
   it("オイル交換まで300km以内なら右上に警告を表示する", () => {

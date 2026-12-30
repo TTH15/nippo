@@ -1,0 +1,11 @@
+{
+  "id": "every-da17v", "label": "エブリイ DA17V", "model": "Suzuki Every DA17V Blockout 09", "source": "every-da17v-09-r2",
+  "plates": { "front": [-245, -1700, 355.5], "rear": [0, 1699, 354] },
+  "tire": { "radius": 268.5, "width": 145 },
+  "wheels": { "wheel-left-front": [653.5, -1237.5, 0], "wheel-right-front": [-653.5, -1237.5, 180], "wheel-left-rear": [643.5, 1192.5, 0], "wheel-right-rear": [-643.5, 1192.5, 180] },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "suzuki", "side": "front", "x": 0.0, "z": 973.0, "width": 85.1, "clear": [75.8, 95.6]},
+    {"brand": "suzuki", "side": "rear", "x": 0.0, "z": 968.0, "width": 69.5, "clear": [62.7, 77.0]}
+  ]
+}

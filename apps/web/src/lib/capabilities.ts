@@ -1,5 +1,6 @@
 "use client";
 
+import { grantsAdminEntry } from "./adminEntry";
 import { restrictFinancialCapabilities } from "./financialCapabilities";
 import { getStoredDriver } from "@/lib/api";
 
@@ -52,8 +53,8 @@ export function hasAnyCapability(...capabilities: string[]): boolean {
 }
 
 /**
- * 運営画面へ入れるアカウントか。capability を1つでも持てば運営（ACCOUNTING・
- * カスタムロールも対象）。capabilities 未取得の旧キャッシュは role でフォールバック。
+ * 運営画面へ入れるアカウントか。Web の運営画面で使う capability を1つでも持てば運営
+ *（ACCOUNTING・カスタムロールも対象。Base の利用だけの人は含めない）。capabilities 未取得の旧キャッシュは role でフォールバック。
  * ルート振り分け(app/page.tsx)・モード切替FAB・(admin) 入口ガードで共通利用。
  */
 export function canEnterAdmin(
@@ -61,7 +62,7 @@ export function canEnterAdmin(
 ): boolean {
   if (!driver) return false;
   return (
-    (driver.capabilities?.length ?? 0) > 0 ||
+    grantsAdminEntry(driver.capabilities ?? []) ||
     driver.role === "ADMIN" ||
     driver.role === "ADMIN_VIEWER"
   );

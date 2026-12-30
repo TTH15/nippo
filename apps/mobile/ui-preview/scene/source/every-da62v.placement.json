@@ -1,0 +1,24 @@
+{
+  "id": "every-da62v",
+  "label": "エブリイ DA62V",
+  "model": "Suzuki Every DA62V Blockout 24",
+  "source": "every-da62v-24-r2",
+  "plates": {
+    "front": [0, -1698, 345],
+    "rear": [0, 1676, 686]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [645, -1287.5, 0],
+    "wheel-right-front": [-645, -1287.5, 180],
+    "wheel-left-rear": [645, 1062.5, 0],
+    "wheel-right-rear": [-645, 1062.5, 180]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "suzuki", "side": "front", "x": 0.0, "z": 822.0, "width": 92.0, "clear": [98.9, 85.6]}
+  ]
+}

@@ -10,9 +10,9 @@ const capabilitiesSource = fs.readFileSync(path.resolve("apps/web/src/server/aut
 const domainCapsSource = fs.readFileSync(path.resolve("apps/web/src/server/auth/domainCaps.ts"), "utf8");
 const domainCaps = new Map([...domainCapsSource.matchAll(/export const ([A-Z_]+): Capability\[\] = (\[[^;]+\]);/g)].map((match) => [match[1], match[2]]));
 const methods = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
-const guarded = new Set(["requirePermission", "requireAnyPermission", "requireScopedPermission", "requireAuth", "requireTenant"]);
+const guarded = new Set(["requirePermission", "requireAnyPermission", "requireScopedPermission", "requireAuth", "requireTenant", "requireBase"]);
 const segmentLabels = {
-  admin: "管理", auth: "認証", me: "本人", reports: "日報", shifts: "シフト", work: "稼働", vehicles: "車両",
+  base: "ハコ虎 Base", admin: "管理", auth: "認証", me: "本人", reports: "日報", shifts: "シフト", work: "稼働", vehicles: "車両",
   account: "アカウント", attendance: "出勤", badges: "件数バッジ", counterparties: "取引先", daily: "日報", all: "全件",
   approve: "承認", reject: "差戻し", proxy: "代理入力", summary: "集計", "day-summary": "日別集計", "day-summary-range": "期間集計",
   "report-form": "日報フォーム", "unread-count": "未読件数", "driver-ad-hoc-expenses": "ドライバー臨時経費",
@@ -40,6 +40,9 @@ const special = new Map([
   ["POST /api/auth/recover/verify", "公開のアカウント復旧。復旧コード等を検証"],
   ["POST /api/auth/webauthn/login/options", "公開のPasskeyログイン開始。チャレンジを発行"],
   ["POST /api/auth/webauthn/login/verify", "公開のPasskeyログイン。署名とチャレンジを検証"],
+  ["POST /api/base/auth/options", "公開のBaseログイン開始。チャレンジを発行"],
+  ["POST /api/base/auth/verify", "公開のBaseログイン。署名・チャレンジ・can_operate_baseを検証"],
+  ["POST /api/base/auth/end", "Base専用トークン（本人のログインの終了だけ）"],
   ["POST /api/join", "公開の会社参加。招待コードと登録内容を検証"],
   ["GET /api/platform/applications", "プラットフォーム運営者限定"],
   ["PATCH /api/platform/applications/[id]", "プラットフォーム運営者限定"],
@@ -85,6 +88,7 @@ function authOf(source, body, constants) {
     if (name === "requirePermission") found.push(detail.replaceAll('"', ""));
     else if (name === "requireAnyPermission") found.push(`いずれか ${detail.replaceAll('"', "")}`);
     else if (name === "requireScopedPermission") found.push(`範囲 ${detail.replace(/\s+/g, " ").replaceAll('"', "")}`);
+    else if (name === "requireBase") found.push("Base専用トークン＋can_operate_base");
     else found.push(name === "requireTenant" ? "認証＋会社所属" : "認証（本人・対象範囲は処理内で確認）");
   });
   return [...new Set(found)].join(" / ");

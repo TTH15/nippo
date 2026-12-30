@@ -5,12 +5,15 @@
 ## 構成と素材
 
 - `create-scene.ts`: Three.jsの共通シーン。nativeとブラウザが同じ車/背景/カメラを使う。背景は外部素材を使わず手続き的に生成。
+- `town.ts`: 稼働/移動の通りと、休みの公園の奥の家並み。車と同じ実寸(m)で組み、質感ごとに結合する。
+- `town-textures.ts` / `assets/town-textures.json`: 外壁・瓦・舗装・葉・ガラス・店内・空の質感。`scripts/prepare-mobile-town-textures.mjs` の手続き生成で、写真や外部素材は使わない。
+- `vehicle-models.ts`: 車種の一覧。対向車には自車と別の型式を使う（1種類しかない間は同じ型式）。
 - `VehicleScene.tsx`: Expo GLView、画面フォーカス/AppState/動き軽減、描画破棄、静止画切替。`sceneDiagnostics` は開発専用の診断値で、GPU時間ではない。
 - `frame-loop.ts`: 動作時だけ最大30回/秒、稼働前/休みは1回、非表示時はRAFも停止。テストは120Hz・背景復帰・停止・重複ループを検証する。
-- `assets/every-da17v.glb`: 既存Webモデルの別派生ファイル。8,719三角形を保ち、317meshを材質/車輪ごとの33meshに統合。448,940bytes。原本・Webの派生素材は変更しない。
-- `assets/every-da17v.scene.json`: 同じ変換結果をThree ObjectLoader形式で格納。1,835,781bytes。ブラウザ向けGLBローダー/TextDecoder/画像ローダーをnativeへ持ち込まないPoC上の選択。本番採用前にバイナリ読込/起動時間を再評価する。
-- 元の前方+XをY回転−90度で+Zへ正規化。四輪の中心と回転対象19部品/輪をmanifestに固定。wheelhouse、inner arch、mudflap等は車体側に残す。
-- `assets/scenery-kit.glb`: 木2種・建物3種・雲3種・ベンチ・道路・歩道の計11点、129,172bytes。各点12〜336三角形。ノードを1点ずつ原点から取り出して配置するキットで、全体をそのまま表示すると重なる。
+- `source/*.glb`: エブリイ DA17V（Blockout 09）、エブリイ DA64V（93）、ハイゼット S300系（27）。各車種とも自車用は約13,800三角形、`-traffic` は対向車用で約6,300三角形。3D Buildsで作った形状のSTLから `scripts/build-mobile-vehicle.py` で軽量化する。車輪・ナンバー・タイヤの位置は `source/<id>.placement.json`。元のSTLと編集用データは `~/Developer/assets/keivan-3d/suzuki_every_da17v/model/blockout_09/`（リポジトリ外）。
+- `assets/every-da17v.scene.json` / `every-da17v-traffic.scene.json`: 材質/車輪ごとに結合したThree ObjectLoader形式。794,720 / 307,532bytes。`every-da17v.glb` は同じ内容の確認用。
+- 座標は前+Z・左+X・Y上・接地Y=0。`body` と `wheel-{left,right}-{front,rear}` の5グループで、車輪は中心を原点に回る。
+- `assets/scenery-kit.glb`: 木・ベンチ・住宅・八百屋・理容店・コンビニ・そば屋・集合住宅・歩行者・道路・歩道の計11点、315,564bytes。各点12〜684三角形。ノードを1点ずつ原点から取り出して配置するキットで、全体をそのまま表示すると重なる。
 - `*-poster.png`: 同じモデル/カメラから出力したライト/ダークの静止画。AI生成画像ではない。nativeのダークUIはまだ実装せず、照明案/後続素材として保存。
 - 前後プレートは `../vehicle.ts` の架空車両（京都 480 れ 12-34）を描画。対向車は56-78。車名・QR fixtureも同じ入力を参照する。ベースGLBの空白プレートは維持し、車体上へ文字面を追加。実車割当には未接続。
 
@@ -19,13 +22,16 @@
 リポジトリのルートで実行する。
 
 ```sh
+# 車の形を変えたときだけ
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python scripts/build-mobile-vehicle.py -- <stl-rawのパス> apps/mobile/ui-preview/scene/source/<id>.placement.json
 node scripts/prepare-mobile-scene.mjs
 node scripts/prepare-mobile-plate-textures.mjs
+node scripts/prepare-mobile-town-textures.mjs
 node scripts/export-mobile-scenery.mjs
 node scripts/serve-mobile-preview.mjs --port 3202
 ```
 
-起動したプレビューの `http://127.0.0.1:3202/preview/admin/mobile?screen=home-design&board=scene` を開く。静止画の再生成は、別ターミナルで `node scripts/render-mobile-scene-posters.mjs`。Playwrightが通常のNode探索パスにない場合は `PLAYWRIGHT_MODULE` に既存インストール先を指定する。Chromeは `CHROME_PATH` で指定可能。出力ハッシュとカメラ/rendererの由来は各manifestに記録する。
+起動したプレビューの `http://127.0.0.1:3202/preview/admin/mobile?screen=home-design&board=scene` を開く。静止画の再生成は、別ターミナルで `node scripts/render-mobile-scene-posters.mjs`。Playwrightが通常のNode探索パスにない場合は `PLAYWRIGHT_MODULE` に既存インストール先を指定する。Chromeは `CHROME_PATH`、3202以外のポートは `PREVIEW_PORT` で指定可能。出力ハッシュとカメラ/rendererの由来は各manifestに記録する。
 
 ## 互換性と制限
 
@@ -76,10 +82,76 @@ node scripts/serve-mobile-preview.mjs --port 3202
 
 未確認: 今回のiPhone目視、全面GLViewによるGPU/発熱/電池、旧OS/Android、動的文字サイズ/横向きの詳細監査。Simulatorのシート背景は静止画であり、実機の動画描画性能の証拠ではない。全体レイアウトは開発用試作のみ、共通PunchButtonの見た目は既存呼び出しにも反映される。業務API/保存の変更と公開は行わない。
 
-### ナンバープレート（2026/09/23）
+### ナンバープレート（2026/09/23。現在の方式は末尾の「天気・灯火・ワイパー・ナンバー」）
 
 `vehicle-plate.ts` は512×256のDataTextureを生成し前後で共用する。ブラウザ/native共通で、Canvasや画像ローダーへの実行時依存なし。前後それぞれ2三角形、1描画追加。自車・対向車で別の2枚を使い、シーン破棄時は重複なくdisposeする。前側は原本の左寄りのプレート位置、後側は中央へ合わせ、車体の上下動にも追従する。
 
 字形は既存の `apps/web/public/number_plate/` のSVG。`scripts/prepare-mobile-plate-textures.mjs` がWebの既存 `plateModel.ts::renderPlateTexture` をそのまま呼ぶ。共通字形/レイアウト/配色の複製はしない。生成RGBAをランレングスで格納し、nativeのDataTextureへ復元する。品川/あの旧フォント代用を廃止し、SVGの揃った京都/れの架空fixtureへ統一。新しいfixtureを使う場合はテクスチャを再生成し、未生成の番号を他の番号へ黙って置換しない。
 
 ブラウザの「後ろから見る」で前後を確認可能。PC/390/320px、ダーク、停止/再開/動き軽減、表示失敗→静止画→復旧、Simulatorのホーム表示を確認。実機iPhoneで今回の文字の見やすさ・負荷は未確認。過去節のtexture 0は追加前の計測。新しい静止画の入力ハッシュはposter-manifestへ記録。
+
+### 街並み（2026/12/24）
+
+`every-da17v-town-7`。幅1.7mの箱型の建物と針葉樹をやめ、車と同じ実寸の生活道路へ描き直した。住宅・八百屋・理容店・コンビニ・そば屋・集合住宅、脇道と横断歩道・信号、電柱と電線、自動販売機、丸いポスト、カーブミラー、自転車、歩行者を置く。店名・ロゴは入れない（コンビニの帯の色も架空）。夜は窓・看板・信号・自販機だけを灯す。休みの公園の奥にも家並みを置く。
+
+通り60mを1周とし、InstancedMeshで2つ並べて流す。カメラへ一度も表を向けない面は `visibleFromRoad` が生成時に落とす。**稼働中のカメラを動かすときは `DRIVE_EYE` を変える**（別の場所で上書きすると建物に穴が見える）。
+
+負荷: 稼働中19,511三角形/43描画、対向車の通過中は最大27,054三角形/47描画（改修前は10,997/46、18,536/48）。休み4,816/9、稼働前8,795/36。
+
+確認: mobile型検査、mobileの71テスト、Chromeで320/390/1280px、ライト/ダーク、停止、動き軽減、静止画表示、表示失敗時の退避、pageerror・外部通信なし。静止画5枚とキットは再生成済み。iPhone実機の見た目・負荷・発熱は未確認。
+
+### 軽バン Blockout 09（2026/12/24）
+
+`every-da17v-09-town-8`。車体を1つの曲面から切り出し、側面のプレスライン、フェンダーの張り出し、バンパーの段、屋根の丸み、横段の灯体と方向指示灯、穴あきホイールを加えた。長さ3,394×幅1,475×高さ1,893mm（アンテナ・ナンバー・ミラーを除く）。前後の黒ナンバーは従来どおり実行時に画像を重ねる。窓を不透明に塗るため、座席とハンドルは入れない。
+
+対向車は自車の流用をやめて簡略版を使う。街と合わせた負荷は、稼働中24,600三角形/35描画、対向車の通過中は最大28,948/39、稼働前13,884/28、休み4,816/9。静止画5枚、ミニバー用と地図用の車の画像も再生成済み。確認項目は上の「街並み」と同じ。iPhone実機は未確認。
+
+### 街並みの質感（2026/12/24）
+
+`vehicles-1-town-9`。角ばった単色の面をやめ、サイディング・タイル・瓦・アスファルト・敷石の質感、葉の茂った木、ガラスの映り込み、店内の棚、雲のある空、なだらかな山並みに描き直した。太陽は通りの手前上に置き（`SUN`）、軒・庇・木・電柱の影はその向きに合わせた半透明の面で焼き込む。影マップと環境マップは使わない。車の窓は不透明のまま、面の向きと高さで空の映り込みを付ける。
+
+負荷: 稼働中47,262三角形/43描画/テクスチャ12、対向車の通過中は最大51,734/47/13、休み11,284/17、稼働前14,008/28。改修前の稼働中は24,600/35で、三角形は約2倍。MacのChromeでは幅390pxの3倍密度・CPU 6倍制限でも1フレーム16.7ms（画面更新の上限）だが、iPhoneの性能の証拠ではない。
+
+### 車種の追加（2026/12/24）
+
+`vehicles-2`。3D確認画面の「車種」で軽バン20車種を切り替える。ホームと稼働シートは架空車両に合わせてDA17Vのまま。対向車は一覧の半分先の型式を使う。
+
+- 車両データは `assets/<id>.vehicle.json`（1車種 約0.4MB、41車種で約16.7MB）。頂点を16bitの差分にして圧縮し、`packed-model.ts` が選ばれた車種だけを展開する。
+- 自車は約14,200〜15,800三角形、対向車用は約6,300〜6,600三角形。街と対向車を含む最大は55,783三角形/48描画（Chrome実測）。iPhone実機は未計測。
+- 追加手順: `source/<id>.placement.json` を置き、`scripts/build-mobile-vehicle.py`（Blender）→ `scripts/prepare-mobile-scene.mjs`。`vehicle-files.ts` と一覧は自動で更新される。
+- 配置の任意項目: `limits`（部品ごとの三角形上限）、`colors`（部品ごとの色）、`badge_fill`（マークの地色）。グリルや文字が崩れたら `limits` を上げる。
+- 寸法の根拠と推定箇所は、素材置き場 `keivan-3d/<車種>/README.md` に車種ごとに記録した。`vehicle-profile.json` の暫定値から変えた車種がある。
+
+### 軽トラの追加（2026/12/25）
+
+ハイゼットトラック S500P を平ボディ・幌・パネルバン・保冷車の4仕様、キャリイ DA16T を平ボディ・幌・保冷車の3仕様、同じ車体のクリッパートラック DR16T・スクラムトラック DG16T・ミニキャブトラック DS16T、ハイゼットと同じ車体のサンバートラック S500J・ピクシストラック S500U、アクティトラック HA8、サンバートラック TT1 を平ボディ・幌の2仕様ずつ追加し、車種は計41。
+
+- 軽トラだけの部品は `cargo`（荷台・箱）、`cargo_metal`、`canvas`、`chassis`、`underbody`。無い車種では読み飛ばす。
+- 自車は約17,400〜20,600三角形、対向車用は約7,300〜8,100。街と対向車を含む最大は62,146三角形、描画は最大49（Chrome実測）。iPhone実機は未計測。
+- 表示に失敗したときの静止画は、どの車種を選んでもDA17Vのまま。
+
+### 天気・灯火・ワイパー・ナンバー（2026/12/25）
+
+`vehicles-3-weather-1`。`createDrivingScene(mode, { dark, immersive, vehicleId, weather, plate })`。
+
+- 天気は `conditions.ts` の `Weather`（晴れ・くもり・雨）。空と日差しの色は `create-scene.ts` の `DAY` / `NIGHT`。雨では雨粒・波紋・水たまり・濡れた路面・傘を出し、洗濯物は干さない。稼働前の車だけの表示には天気を付けない。
+- 前照灯と尾灯は、走行中の夜と雨で点く。位置は `vehicle-profiles.json` の `lamps`（変換時に灯体の形から求める）。対向車も同じ。本物の光源は増やさず、発光色と加算の面で表す。路面を照らすのは前照灯だけで、尾灯の赤は路面に映さない。
+- 前のワイパー2本は `prepare-mobile-scene.mjs` が車体から分け、ガラス面に沿う姿勢を9点求める（`wipers`）。払う角度はガラスからはみ出さない範囲で車種ごとに58〜94度。後ろのワイパーは動かない。
+- ナンバーは `vehicle-plate.ts` が登録番号と色から組み立てる。`world.setPlate(plate)` で車を作り直さずに差し替えられる。字形はWebのSVGと同じで、`prepare-mobile-plate-textures.mjs` がWebの描画結果と照合する。**字形があるのは地名が京都・大阪・奈良・滋賀・練馬・神戸・なにわ・和泉・堺・姫路・和歌山・飛鳥・三重・四日市・鈴鹿・伊勢志摩・福井・徳島・鳥取、かなが「あいうえ」「かきくけこ」「り」「れ」「わ」「を」だけ**。全国の地名一覧と制作履歴は `docs/number-plate-regions.md`。地名とかなの追加は `build-plate-region-glyphs.mjs` に線の骨組みを書き、同ファイル冒頭の順に実行する。字は1文字ずつ共有する。同じ漢字でも地名で形が違う場合は `kanji_地名_字.svg` を置くと、その地名だけで使う（例: 和歌山の「和」。共有の「和」は和泉のもの）。無い字を含む番号は、文字の無い面にする。分類番号の数字は0〜9が揃っている（2と7も同じスクリプトで作る）。
+- 夜かどうかは日の出・日の入りの計算（`isNight`、既定は京都）。`VehicleScene` は画面へ戻るたびに判定し、開いたまま日没をまたいでも切り替えない。
+- `VehicleScene` は `weather` と `vehicle` を受け取る。**実際の天気と割当車両の番号は未接続**で、試作では「確認用 天気」で切り替える。登録データには3Dの型式を決める項目が無いため、車種の自動切替には対応表か型式の登録が要る。
+- 静止画は昼・夜・雨の3枚。夜の雨は夜の静止画を使う。
+- 負荷（Chrome実測）: 雨の稼働中51,722三角形/48描画、保冷車と対向車を含む最大は63,344/54。iPhone実機は未計測。
+
+天気の取得元の調査（未実装）: 気象庁の雨雲データ（`bosai/jmatile/data/nowc`、5分ごと、1時間先まで）を、京都駅の地点で実際に読めることを確認した。画像の1画素の色が雨の強さを表す。正式なAPIとしての案内は見つかっておらず、予告なく変わる可能性がある。出典表示が必要。使う場合はサーバーで5分に1回取得し、アプリへは結果だけを返す。
+
+### 車体の滑らかさとエンブレムの作り直し（2026/12/26）
+
+全41車種を `-r2` として書き出し直した。形の元になるCADのSTLは変えていない。以前の版は素材置き場 `keivan-3d/<車種>/model/` にある。
+
+- 自車は約29,000〜39,600三角形（以前は約13,800〜20,600）、対向車用は変更なし。街と対向車を含む最大は80,505三角形/53描画（Chrome実測、全41車種）。iPhone実機は未計測。
+- `<id>.vehicle.json` は1車種 約0.6MB、41車種で約24MB。同じ形の前後の車輪は1つだけ保存する（`same`）。
+- エンブレムは `scripts/vehicle_emblems.py` が輪郭から作り、旧マークの面に合わせて車体に付ける。輪郭の出典: 7社は Simple Icons（CC0）、ダイハツは Wikimedia Commons の `Daihatsu_logo_1998.svg`、日産は2020年より前のマークを線で再現。商標は各社のもの。
+- 配置の `emblems` は `brand` / `side` / 位置 / 幅 / `clear`（消す旧マークの範囲）。任意で `ink`（黒いマーク）、`lift`（浮かせる量mm）。
+- 配置の任意項目: `fill_lamp`（段を彫った反射板を滑らかにする）、`drop_gaps`（溝の線の部品から外す範囲）。
+- `interior` を300三角形まで減らすと、黒い内装が最大5cmずれてグリルから飛び出す。1,400で2.5mm以内。

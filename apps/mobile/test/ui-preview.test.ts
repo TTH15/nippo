@@ -32,6 +32,8 @@ it("架空の出退勤・日報・認証をメモリ内で処理し、未対応A
   await api.apiFetch("/api/work/check-in", { method: "POST" });
   expect(await api.apiFetch("/api/work/today")).toMatchObject({ open: { vehicle_id: "preview-vehicle" } });
   await api.apiFetch("/api/work/check-out", { method: "POST" });
+  expect(await api.apiFetch("/api/work/today")).toMatchObject({ open: { status: "open" }, awaitingParking: true });
+  await api.apiFetch("/api/work/parking", { method: "POST" });
   expect(await api.apiFetch("/api/work/today")).toMatchObject({ open: null, today: [{ status: "closed" }] });
   expect(await api.apiFetch("/api/reports/v2", { method: "POST", body: "{}" })).toMatchObject({ ok: true });
   await expect(api.apiFetch("/api/unknown")).rejects.toThrow("未対応");

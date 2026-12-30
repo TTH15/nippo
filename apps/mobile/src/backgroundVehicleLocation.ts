@@ -2,6 +2,8 @@ import * as Location from "expo-location";
 import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { ParkingPlace } from "./parkingCandidate";
+import { askParkingNotice, clearParking, trackParking, watchParking } from "./parkingNotice";
 
 const TASK_NAME = "hakotora-vehicle-location";
 const SESSION_KEY = "hakotora_tracking_session";
@@ -41,24 +43,48 @@ async function stopNativeTracking() {
   }
 }
 
+/** 業務を終える操作の間だけ測位を止める。終われなければ reconcileVehicleTracking で再開する。 */
+export async function pauseVehicleTracking() {
+  await stopNativeTracking().catch(() => {});
+}
+
 export async function stopVehicleTracking() {
   await SecureStore.deleteItemAsync(SESSION_KEY).catch(() => {});
   await stopNativeTracking().catch(() => {});
   await serialize(() => AsyncStorage.removeItem(QUEUE_KEY)).catch(() => {});
+  await clearParking().catch(() => {});
 }
 
-async function sendLocation(sessionId: string, positions?: QueuedFix[]): Promise<boolean | null> {
+/** 駐車の候補に使う登録車庫。読めなくても稼働と位置の記録は止めない。 */
+async function loadParkingPlaces(): Promise<ParkingPlace[] | null> {
+  const token = await SecureStore.getItemAsync(TOKEN_KEY);
+  if (!token) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(`${API_BASE}/api/reports/parking-places`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+    if (!response.ok) return null;
+    const { places } = await response.json() as { places?: ParkingPlace[] };
+    return places?.map(({ id, name, lat, lng, shape, radius_m }) => ({ id, name, lat, lng, shape, radius_m })) ?? null;
+  } catch { return null; } finally { clearTimeout(timeout); }
+}
+async function prepareParking(sessionId: string) {
+  await watchParking(sessionId, null);
+  const places = await loadParkingPlaces();
+  if (places && await activeTrackingSessionId() === sessionId) await watchParking(sessionId, places);
+}
+
+async function sendLocation(sessionId: string, positions: QueuedFix[]): Promise<boolean | null> {
   const token = await SecureStore.getItemAsync(TOKEN_KEY);
   if (!token) return false;
-  const path = positions ? "/api/work/location" : `/api/work/location?sessionId=${encodeURIComponent(sessionId)}`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
-      method: positions ? "POST" : "GET",
-      headers: { Authorization: `Bearer ${token}`, ...(positions ? { "Content-Type": "application/json" } : {}) },
-      ...(positions ? { body: JSON.stringify({ sessionId, positions }) } : {}),
+    response = await fetch(`${API_BASE}/api/work/location`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, positions }),
       signal: controller.signal,
     });
   } finally { clearTimeout(timeout); }
@@ -95,6 +121,8 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK_NAME, asyn
     .filter((position) => position.coords.accuracy != null && position.coords.accuracy >= 0 && position.coords.accuracy <= 200)
     .sort((a, b) => a.timestamp - b.timestamp)
     .map((position) => ({ lat: position.coords.latitude, lng: position.coords.longitude, accuracyM: position.coords.accuracy!, at: new Date(position.timestamp).toISOString() }));
+  // 通知や候補の失敗で、位置の送信を止めない
+  await trackParking(sessionId, positions).catch(() => {});
   try {
     await serialize(async () => {
       const queued = await readQueue(sessionId);
@@ -126,7 +154,7 @@ async function ensureNativeTracking(requestPermission: boolean): Promise<boolean
       showsBackgroundLocationIndicator: true,
       foregroundService: {
         notificationTitle: "車両の位置を共有中",
-        notificationBody: "駐車の記録が完了するまで位置を更新します",
+        notificationBody: "駐車を記録して業務を終えると止まります",
       },
     });
   }
@@ -137,27 +165,31 @@ export async function startVehicleTracking(sessionId: string): Promise<boolean> 
   try {
     if (await activeTrackingSessionId() !== sessionId) await AsyncStorage.removeItem(QUEUE_KEY);
     await SecureStore.setItemAsync(SESSION_KEY, sessionId);
-    return await ensureNativeTracking(true);
+    const started = await ensureNativeTracking(true);
+    // 位置情報を断った人にも、駐車の記録忘れは知らせる
+    await askParkingNotice().catch(() => {});
+    if (started) void prepareParking(sessionId).catch(() => {});
+    return started;
   } catch { return false; }
 }
 
+/** サーバーの業務の状態に端末を合わせる。業務中でなければ、通信の成否を待たずに測位を止める。 */
 export async function reconcileVehicleTracking(openSessionId: string | null) {
-  const saved = await activeTrackingSessionId();
-  if (openSessionId && saved !== openSessionId) {
+  if (!openSessionId) {
+    await stopNativeTracking().catch(() => {});
+    await drainQueuedVehicleLocations().catch(() => {});
+    await stopVehicleTracking();
+    return;
+  }
+  if (await activeTrackingSessionId() !== openSessionId) {
     await AsyncStorage.removeItem(QUEUE_KEY);
     await SecureStore.setItemAsync(SESSION_KEY, openSessionId);
   }
-  const sessionId = openSessionId ?? saved;
-  if (!sessionId) { await stopNativeTracking(); return; }
   try {
-    if (!openSessionId) {
-      const tracking = await sendLocation(sessionId);
-      if (tracking === false) { await stopVehicleTracking(); return; }
-    }
     const flushed = await flushQueuedVehicleLocations();
     if (flushed === false) { await stopVehicleTracking(); return; }
-    if (await activeTrackingSessionId() !== sessionId) return;
-    await ensureNativeTracking(false);
+    if (await activeTrackingSessionId() !== openSessionId) return;
+    if (await ensureNativeTracking(false)) void prepareParking(openSessionId).catch(() => {});
   } catch {
     // ネットワーク障害では追跡を止めず、次回起動・測位時に照合する。
   }

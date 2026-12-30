@@ -1,0 +1,25 @@
+{
+  "id": "clipper-dr17v",
+  "label": "クリッパー DR17V",
+  "model": "Nissan NV100 Clipper DR17V Blockout 05",
+  "source": "clipper-dr17v-05-r2",
+  "plates": {
+    "front": [-245, -1700, 355.5],
+    "rear": [0, 1699, 354]
+  },
+  "tire": {
+    "radius": 268.5,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [653.5, -1237.5, 0],
+    "wheel-right-front": [-653.5, -1237.5, 180],
+    "wheel-left-rear": [643.5, 1192.5, 0],
+    "wheel-right-rear": [-643.5, 1192.5, 180]
+  },
+  "fill_lamp": true,
+  "emblems": [
+    {"brand": "nissan", "side": "front", "x": 0.0, "z": 973.0, "width": 100.0, "clear": [100.0, 86.0]},
+    {"brand": "nissan", "side": "rear", "x": 0.0, "z": 968.0, "width": 84.0, "clear": [84.0, 72.2]}
+  ]
+}

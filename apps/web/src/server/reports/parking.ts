@@ -169,11 +169,17 @@ export async function prepareParkingReport(
   db: SupabaseClient,
   input: ParsedParkingReport,
   ctx: ParkingContext,
-  { requireMap = false }: { requireMap?: boolean } = {},
+  { requireMap = false, authorized = false }: {
+    requireMap?: boolean;
+    /** 呼び出し側が、本人の業務で使った車両だと確かめている（借りた車・貸与日を過ぎた車でも終えられるようにする） */
+    authorized?: boolean;
+  } = {},
 ): Promise<ParkingInsert | null> {
   if (input.status !== "parked") return null;
 
-  if (requireMap) {
+  if (authorized) {
+    // 車両の確認は済んでいる
+  } else if (requireMap) {
     // The same date-scoped loan used by reports. The position stays under the submitting org;
     // never update the foreign owner's vehicles row or publish location to its org.
     if (!(await loadReportVehicles(db, ctx.orgId, [input.vehicleId], ctx.reportDate)).length) {

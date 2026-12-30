@@ -27,6 +27,7 @@ beforeEach(() => {
         vehicle_inspection_photos: [photo("k", "extra:key"), photo("l", "left"), photo("f", "front"), photo("none", "right", null)] },
       { id: "private", recorded_by: "driver", phase: "pre", created_at: "2026-12-16T01:00:00Z", odometer_photo_path: "org/driver/private.jpg", vehicle_sessions: { started_at: "2026-12-16T01:00:00Z", purpose: "private" }, vehicle_inspection_photos: [] },
       { id: "next", recorded_by: "driver", phase: "pre", created_at: "2026-12-17T01:00:00Z", odometer_photo_path: "org/driver/next.jpg", vehicle_sessions: null, vehicle_inspection_photos: [] },
+      { id: "base-handoff", recorded_by: "driver", phase: "post", created_at: "2026-12-16T10:00:00Z", odometer_photo_path: null, vehicle_sessions: null, vehicle_inspection_photos: [{ id: "handoff", angle: "front", photo_path: "org/driver/handoff-1.jpg" }] },
       { id: "foreign", recorded_by: "driver", phase: "post", created_at: "2026-12-16T11:00:00Z", odometer_photo_path: "other/driver/meter.jpg", vehicle_sessions: null, vehicle_inspection_photos: [] },
     ],
   };

@@ -1,0 +1,28 @@
+{
+  "id": "minicab-u6",
+  "label": "ミニキャブ U6系",
+  "model": "Mitsubishi Minicab U61V/U62V Blockout 09",
+  "source": "minicab-u6-09-r2",
+  "plates": {
+    "front": [-236, -1697, 485],
+    "rear": [0, 1697, 418]
+  },
+  "tire": {
+    "radius": 270,
+    "width": 145.0
+  },
+  "wheels": {
+    "wheel-left-front": [652.5, -1312.5, 0],
+    "wheel-right-front": [-652.5, -1312.5, 180],
+    "wheel-left-rear": [652.5, 1077.5, 0],
+    "wheel-right-rear": [-652.5, 1077.5, 180]
+  },
+  "limits": {
+    "trim": [2400, 300],
+    "slide_rail": [260, 0]
+  },
+  "emblems": [
+    {"brand": "mitsubishi", "side": "front", "x": 0.0, "z": 851.7, "width": 80.8, "clear": [80.8, 69.9]},
+    {"brand": "mitsubishi", "side": "rear", "x": 596.0, "z": 846.6, "width": 32.0, "clear": [32.0, 27.8]}
+  ]
+}

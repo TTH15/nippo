@@ -61,7 +61,9 @@ function lookupGlyphs(
   category: keyof typeof PLATE_GLYPHS,
   text: string,
 ): PlateGlyphMeta[] | null {
-  const metas = [...text].map((ch) => PLATE_GLYPHS[category].glyphs[ch]);
+  // 同じ漢字でも地名で形が違うことがある。その地名専用の字（「和歌山_和」）を優先する
+  const { glyphs } = PLATE_GLYPHS[category];
+  const metas = [...text].map((ch) => glyphs[`${text}_${ch}`] ?? glyphs[ch]);
   return metas.every((m): m is PlateGlyphMeta => Boolean(m)) ? (metas as PlateGlyphMeta[]) : null;
 }
 
@@ -164,7 +166,7 @@ export function VehiclePlate({
   // 「端まで文字が入っている」感じが実物らしさの要）。240px 幅 = 120px 高基準。
   // 写真の実測比率: 上余白9% / 上段24% / 行間9% / 一連48% / 下余白9%（120px 高でほぼ等式）
   const topH = plateLayout.top.glyphHeight * k;
-  const kanaH = plateLayout.bottom.kanaHeight * k; // かなは一連の半分弱・数字の高さの中央に置く（実物準拠）
+  const kanaH = plateLayout.bottom.kanaHeight * k; // かなは一連の半分弱・数字の高さの中央に置く（実物準拠）。「い」だけ低い
   const serialH = plateLayout.bottom.serialHeight * k;
 
   const regionText = vehicle.number_prefix || (showDefaults ? "京都" : "");
@@ -320,7 +322,7 @@ export function VehiclePlate({
         >
           {kanaGlyphs ? (
             <span className="flex shrink-0 self-center">
-              <PlateGlyph meta={kanaGlyphs[0]} s={kanaH / kanaGlyphs[0].h} color={scheme.text} scaleLenPx={scaleLenPx} />
+              <PlateGlyph meta={kanaGlyphs[0]} s={kanaH / PLATE_GLYPHS.hiragana.refH} color={scheme.text} scaleLenPx={scaleLenPx} />
             </span>
           ) : (
             <span

@@ -15,6 +15,7 @@
     "can_view_vehicles",
     "can_manage_vehicles",
     "can_view_vehicle_cost",
+    "can_operate_base",
     "can_view_billing",
     "can_view_sales",
     "can_view_profit",
@@ -47,6 +48,7 @@
       "can_view_vehicles",
       "can_manage_vehicles",
       "can_view_vehicle_cost",
+      "can_operate_base",
       "can_view_billing",
       "can_view_sales",
       "can_view_profit",
@@ -160,6 +162,14 @@
       "description": "購入費用・リース代・保険料と初期費用の回収状況を閲覧できます。配車だけを担当する人には付けない運用ができます（編集は車両の管理権限が必要）。",
       "capability": "can_view_vehicle_cost",
       "onLabel": "閲覧可能"
+    },
+    {
+      "kind": "binary",
+      "key": "operate_base",
+      "label": "Base の利用",
+      "description": "ハコ虎 Base で車両と鍵の受渡しを記録できます。この権限だけでは、この運営画面には入れません。",
+      "capability": "can_operate_base",
+      "onLabel": "利用可能"
     },
     {
       "kind": "leveled",

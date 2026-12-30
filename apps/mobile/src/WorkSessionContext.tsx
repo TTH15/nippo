@@ -3,6 +3,7 @@ import { apiFetch } from "@repo/core/api";
 import type { SubmitVehicle } from "@repo/core/types";
 import { fetchToday, type WorkSession } from "./api/work";
 import { reconcileVehicleTracking } from "./backgroundVehicleLocation";
+import { planParkingNotice } from "./parkingNotice";
 
 // 稼働セッション（出退勤）の状態をアプリ全体で共有する。
 // 業務ホーム（WorkScreen）だけでなく、他画面下部の「稼働中ミニバー」（Spotify 型業務中モード）
@@ -10,6 +11,8 @@ import { reconcileVehicleTracking } from "./backgroundVehicleLocation";
 type WorkSessionValue = {
   /** 進行中のセッション（なければ null） */
   open: WorkSession | null;
+  /** 点検写真は送信済みで、駐車の記録だけが残っている */
+  awaitingParking: boolean;
   /** 今日のセッション一覧（終了済みを含む） */
   todaySessions: WorkSession[];
   /** fetchToday の読み込み中フラグ（初回＋reload 中） */
@@ -25,10 +28,13 @@ const WorkSessionCtx = createContext<WorkSessionValue | null>(null);
 
 export function WorkSessionProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<WorkSession | null>(null);
+  const [awaitingParking, setAwaitingParking] = useState(false);
   const [todaySessions, setTodaySessions] = useState<WorkSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [vehicles, setVehicles] = useState<SubmitVehicle[]>([]);
+  const [linked, setVehicles] = useState<SubmitVehicle[]>([]);
+  const [openVehicle, setOpenVehicle] = useState<SubmitVehicle | null>(null);
+  const vehicles = openVehicle && !linked.some(v => v.id === openVehicle.id) ? [...linked, openVehicle] : linked;
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -36,7 +42,11 @@ export function WorkSessionProvider({ children }: { children: ReactNode }) {
     try {
       const t = await fetchToday();
       setOpen(t.open);
+      setOpenVehicle(t.openVehicle ?? null);
+      setAwaitingParking(!!t.open && t.awaitingParking === true);
       setTodaySessions(t.today ?? []);
+      // 位置情報を許可していない人にも、記録忘れは知らせる
+      if (t.open?.purpose === "work" && t.parkingNotice) void planParkingNotice(t.open.id, t.parkingNotice).catch(() => {});
       void reconcileVehicleTracking(t.open?.purpose === "work" ? t.open.id : null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "通信に失敗しました");
@@ -53,7 +63,7 @@ export function WorkSessionProvider({ children }: { children: ReactNode }) {
   }, [reload]);
 
   return (
-    <WorkSessionCtx.Provider value={{ open, todaySessions, loading, loadError, vehicles, reload }}>
+    <WorkSessionCtx.Provider value={{ open, awaitingParking, todaySessions, loading, loadError, vehicles, reload }}>
       {children}
     </WorkSessionCtx.Provider>
   );

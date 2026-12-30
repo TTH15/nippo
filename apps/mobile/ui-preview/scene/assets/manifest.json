@@ -1,155 +1,2761 @@
 {
-  "version": 1,
-  "source": "apps/web/public/models/kei-every-da17v-405b534e.glb",
-  "sourceSha256": "74a2be55f757fb6f8af6694a934091de78a129093f89fa1ec8d5df71525eb27e",
-  "glbSha256": "5a0f46de8776c931cec07bcd8efe395eb8df16f270473a9124651bfbffc36a12",
-  "triangles": 8719,
-  "meshes": 33,
-  "sourceMeshes": 317,
-  "bytes": {
-    "source": 852524,
-    "glb": 448940,
-    "sceneJson": 1835781
-  },
+  "version": 4,
   "transform": {
-    "translation": [
-      0,
-      0,
-      0
-    ],
-    "rotationY": -1.5707963267948966,
-    "axis": "Y-up, front +Z (source front +X)",
-    "dimensions": [
-      3.431999921798706,
-      1.967326283454895,
-      1.8259999752044678
-    ]
+    "axis": "Y-up, front +Z, left +X",
+    "unit": "m",
+    "ground": "Y=0"
   },
-  "wheels": [
-    {
-      "name": "wheel-left-front",
-      "pivot": [
-        0.655000001192093,
-        0.2685000002384186,
-        1.237500011920929
-      ],
-      "axle": "X",
-      "members": [
-        "Left_Front_Tire",
-        "Left_Front_Steel_Rim",
-        "Left_Front_Hub",
-        "Left_Front_Lug_0",
-        "Left_Front_Lug_1",
-        "Left_Front_Lug_2",
-        "Left_Front_Lug_3",
-        "Left_Front_DA17_Wheel_Vent_0",
-        "Left_Front_DA17_Wheel_Vent_1",
-        "Left_Front_DA17_Wheel_Vent_2",
-        "Left_Front_DA17_Wheel_Vent_3",
-        "Left_Front_DA17_Wheel_Vent_4",
-        "Left_Front_DA17_Wheel_Vent_5",
-        "Left_Front_DA17_Wheel_Vent_6",
-        "Left_Front_DA17_Wheel_Vent_7",
-        "Left_Front_DA17_Wheel_Vent_8",
-        "Left_Front_DA17_Wheel_Vent_9",
-        "Left_Front_DA17_Wheel_Vent_10",
-        "Left_Front_DA17_Wheel_Vent_11"
+  "models": {
+    "acty-hh5": {
+      "model": "Honda Acty Van HH5 Blockout 79",
+      "glbSha256": "8d16fd60ca152747540bedba9600ea96fd9c67795aac39e39b010f61e669bc9f",
+      "glbBytes": 1003812,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/acty-hh5-79-r2.glb",
+        "sourceSha256": "1ea969280a2a80f00c8a46f2067e2335605893d7bb78dab8c7a6494e9dc03233",
+        "triangles": 34201,
+        "meshes": 28,
+        "packedBytes": 419056,
+        "dimensions": [
+          1.695830225944519,
+          1.879380613565445,
+          3.403182625770569
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/acty-hh5-79-r2-traffic.glb",
+        "sourceSha256": "3a9af4f0ae53e9e9d10c0a573a7e29a29f61f60711a6eaccc1e8b721a5605b1f",
+        "triangles": 6328,
+        "meshes": 16,
+        "packedBytes": 110264,
+        "dimensions": [
+          1.6947603821754456,
+          1.8777238130569458,
+          3.3966258764266968
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6474999785423279,
+            0.27149999141693115,
+            1.3109999895095825
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6474999785423279,
+            0.27149999141693115,
+            1.3109999895095825
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6549999713897705,
+            0.27149999141693115,
+            -1.1089999675750732
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6549999713897705,
+            0.27149999141693115,
+            -1.1089999675750732
+          ],
+          "axle": "X"
+        }
       ]
     },
-    {
-      "name": "wheel-right-front",
-      "pivot": [
-        -0.6550000011920928,
-        0.2685000002384186,
-        1.237500011920929
-      ],
-      "axle": "X",
-      "members": [
-        "Right_Front_Tire",
-        "Right_Front_Steel_Rim",
-        "Right_Front_Hub",
-        "Right_Front_Lug_0",
-        "Right_Front_Lug_1",
-        "Right_Front_Lug_2",
-        "Right_Front_Lug_3",
-        "Right_Front_DA17_Wheel_Vent_0",
-        "Right_Front_DA17_Wheel_Vent_1",
-        "Right_Front_DA17_Wheel_Vent_2",
-        "Right_Front_DA17_Wheel_Vent_3",
-        "Right_Front_DA17_Wheel_Vent_4",
-        "Right_Front_DA17_Wheel_Vent_5",
-        "Right_Front_DA17_Wheel_Vent_6",
-        "Right_Front_DA17_Wheel_Vent_7",
-        "Right_Front_DA17_Wheel_Vent_8",
-        "Right_Front_DA17_Wheel_Vent_9",
-        "Right_Front_DA17_Wheel_Vent_10",
-        "Right_Front_DA17_Wheel_Vent_11"
+    "acty-truck-canvas": {
+      "model": "Honda Acty Truck HA8 Blockout 02",
+      "glbSha256": "4ebb27c6f00fd9d92b3456ba80ed9ade642d7b5cfda16c7c24b5eaf0c12ea3b1",
+      "glbBytes": 1150352,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/acty-truck-canvas-02-r2.glb",
+        "sourceSha256": "c34a45bf100965a94c6ed2dde947f8d71f45a1cb40ae695c5e740bff860cbf81",
+        "triangles": 39596,
+        "meshes": 29,
+        "packedBytes": 495132,
+        "dimensions": [
+          1.767918586730957,
+          1.949544906616211,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/acty-truck-canvas-02-r2-traffic.glb",
+        "sourceSha256": "83317cfee1d3eb292ed3c30e247aed4195038645e322dead9d16e9570eac9407",
+        "triangles": 8127,
+        "meshes": 18,
+        "packedBytes": 136192,
+        "dimensions": [
+          1.7658345699310303,
+          1.9458034038543701,
+          3.389666795730591
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6474999785423279,
+            0.2685000002384186,
+            0.9350000023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6474999785423279,
+            0.2685000002384186,
+            0.9350000023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6549999713897705,
+            0.2685000002384186,
+            -0.9649999737739563
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6549999713897705,
+            0.2685000002384186,
+            -0.9649999737739563
+          ],
+          "axle": "X"
+        }
       ]
     },
-    {
-      "name": "wheel-left-rear",
-      "pivot": [
-        0.645000010728836,
-        0.2685000002384186,
-        -1.1924999952316284
-      ],
-      "axle": "X",
-      "members": [
-        "Left_Rear_Tire",
-        "Left_Rear_Steel_Rim",
-        "Left_Rear_Hub",
-        "Left_Rear_Lug_0",
-        "Left_Rear_Lug_1",
-        "Left_Rear_Lug_2",
-        "Left_Rear_Lug_3",
-        "Left_Rear_DA17_Wheel_Vent_0",
-        "Left_Rear_DA17_Wheel_Vent_1",
-        "Left_Rear_DA17_Wheel_Vent_2",
-        "Left_Rear_DA17_Wheel_Vent_3",
-        "Left_Rear_DA17_Wheel_Vent_4",
-        "Left_Rear_DA17_Wheel_Vent_5",
-        "Left_Rear_DA17_Wheel_Vent_6",
-        "Left_Rear_DA17_Wheel_Vent_7",
-        "Left_Rear_DA17_Wheel_Vent_8",
-        "Left_Rear_DA17_Wheel_Vent_9",
-        "Left_Rear_DA17_Wheel_Vent_10",
-        "Left_Rear_DA17_Wheel_Vent_11"
+    "acty-truck-flat": {
+      "model": "Honda Acty Truck HA8 Blockout 01",
+      "glbSha256": "678fc32d17b6427697ed4353de19e76fe40cb498425e690eeaf396491f5cb3bd",
+      "glbBytes": 1130224,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/acty-truck-flat-01-r2.glb",
+        "sourceSha256": "bff4665ee2f0cd23c2fb2a134cb9046913b937df6083d92ccfab3bbbf554a840",
+        "triangles": 38712,
+        "meshes": 28,
+        "packedBytes": 478212,
+        "dimensions": [
+          1.7679228782653809,
+          1.7450001239776611,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/acty-truck-flat-01-r2-traffic.glb",
+        "sourceSha256": "7c9f52ba70be421cfc61eff337f3f9ee1fa6829bbd2676f4f643c6ca7c93defb",
+        "triangles": 7730,
+        "meshes": 17,
+        "packedBytes": 131364,
+        "dimensions": [
+          1.7668172121047974,
+          1.7425256967544556,
+          3.389000177383423
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6474999785423279,
+            0.2685000002384186,
+            0.9350000023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6474999785423279,
+            0.2685000002384186,
+            0.9350000023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6549999713897705,
+            0.2685000002384186,
+            -0.9649999737739563
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6549999713897705,
+            0.2685000002384186,
+            -0.9649999737739563
+          ],
+          "axle": "X"
+        }
       ]
     },
-    {
-      "name": "wheel-right-rear",
-      "pivot": [
-        -0.6450000107288362,
-        0.2685000002384186,
-        -1.1924999952316284
-      ],
-      "axle": "X",
-      "members": [
-        "Right_Rear_Tire",
-        "Right_Rear_Steel_Rim",
-        "Right_Rear_Hub",
-        "Right_Rear_Lug_0",
-        "Right_Rear_Lug_1",
-        "Right_Rear_Lug_2",
-        "Right_Rear_Lug_3",
-        "Right_Rear_DA17_Wheel_Vent_0",
-        "Right_Rear_DA17_Wheel_Vent_1",
-        "Right_Rear_DA17_Wheel_Vent_2",
-        "Right_Rear_DA17_Wheel_Vent_3",
-        "Right_Rear_DA17_Wheel_Vent_4",
-        "Right_Rear_DA17_Wheel_Vent_5",
-        "Right_Rear_DA17_Wheel_Vent_6",
-        "Right_Rear_DA17_Wheel_Vent_7",
-        "Right_Rear_DA17_Wheel_Vent_8",
-        "Right_Rear_DA17_Wheel_Vent_9",
-        "Right_Rear_DA17_Wheel_Vent_10",
-        "Right_Rear_DA17_Wheel_Vent_11"
+    "atrai-s220": {
+      "model": "Daihatsu Atrai Wagon S220G/S230G Blockout 06",
+      "glbSha256": "b0f596d89e67b54590dd84c17f5426f90d5c586edd2b8b91a3e84313a944c521",
+      "glbBytes": 947644,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/atrai-s220-06-r2.glb",
+        "sourceSha256": "fd4de653b78eecde13b7b4ff891a303b92b38164faded72111a4405d6648dc47",
+        "triangles": 32011,
+        "meshes": 28,
+        "packedBytes": 440924,
+        "dimensions": [
+          1.7099188566207886,
+          1.774951457977295,
+          3.3921583890914917
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/atrai-s220-06-r2-traffic.glb",
+        "sourceSha256": "2eddb823d93826c7538e778a4e09a6388e5d708cbfaaebdc6472379a3e33265f",
+        "triangles": 6939,
+        "meshes": 18,
+        "packedBytes": 122804,
+        "dimensions": [
+          1.7025398015975952,
+          1.7722724676132202,
+          3.3928163051605225
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6424999833106995,
+            0.27250000834465027,
+            1.2920000553131104
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6424999833106995,
+            0.27250000834465027,
+            1.2920000553131104
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.27250000834465027,
+            -1.128000020980835
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.27250000834465027,
+            -1.128000020980835
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "carry-truck-canvas": {
+      "model": "Suzuki Carry DA16T Blockout 05",
+      "glbSha256": "f98c7de47aad71c4d5808a5d833e5daaf84dbbcbbec59772942abf3da19865ca",
+      "glbBytes": 1028792,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/carry-truck-canvas-05-r2.glb",
+        "sourceSha256": "7fbdf997534f822b59c1303338c51bb073b8bf95d221858c9235c0315b3203c6",
+        "triangles": 35576,
+        "meshes": 30,
+        "packedBytes": 490116,
+        "dimensions": [
+          1.7679228782653809,
+          1.949544906616211,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/carry-truck-canvas-05-r2-traffic.glb",
+        "sourceSha256": "c21dc4c9a564a6b0dacb28d87e4458ae892bbb8615b30a038ba664aae59517e3",
+        "triangles": 8141,
+        "meshes": 18,
+        "packedBytes": 138692,
+        "dimensions": [
+          1.766584575176239,
+          1.9458034038543701,
+          3.389666795730591
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "carry-truck-cool": {
+      "model": "Suzuki Carry DA16T Blockout 06",
+      "glbSha256": "87d5c65bcc8581505fcc3dc8b62744dec3d725348c21356a2c172ec54a336147",
+      "glbBytes": 978716,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/carry-truck-cool-06-r2.glb",
+        "sourceSha256": "97679a729f06834d741a9da559eefd60e673d8c1e35190e338502aa0e8736489",
+        "triangles": 33749,
+        "meshes": 29,
+        "packedBytes": 461580,
+        "dimensions": [
+          1.7679282426834106,
+          1.970000147819519,
+          3.389000177383423
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/carry-truck-cool-06-r2-traffic.glb",
+        "sourceSha256": "4d8b306613055415aaa602de7f030718bc4f36c0b34c06dd5a62aa649f265990",
+        "triangles": 7430,
+        "meshes": 17,
+        "packedBytes": 127092,
+        "dimensions": [
+          1.7670161128044128,
+          1.962525725364685,
+          3.389000177383423
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "carry-truck-flat": {
+      "model": "Suzuki Carry DA16T Blockout 04",
+      "glbSha256": "c7b03e2382d08211bed795497e085bdc71a4d32320a1cc01f13e3865747522c7",
+      "glbBytes": 1039468,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/carry-truck-flat-04-r2.glb",
+        "sourceSha256": "7fa4853328bbe5fcf48fa1caf4de5bdd63766a785d249624b3569f113d7beb13",
+        "triangles": 36760,
+        "meshes": 29,
+        "packedBytes": 501932,
+        "dimensions": [
+          1.7679228782653809,
+          1.7649929523468018,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/carry-truck-flat-04-r2-traffic.glb",
+        "sourceSha256": "5b813cef3b20bc8073a0f573598ddc4ef016f6469f693be562a36cf82d76f5f3",
+        "triangles": 7742,
+        "meshes": 17,
+        "packedBytes": 132924,
+        "dimensions": [
+          1.7673607468605042,
+          1.762865662574768,
+          3.389000177383423
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "clipper-dr17v": {
+      "model": "Nissan NV100 Clipper DR17V Blockout 05",
+      "glbSha256": "2c628c7c8aea42186b54e579897706d00c99c1a088142f98931c56beb1c75c2a",
+      "glbBytes": 966244,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-dr17v-05-r2.glb",
+        "sourceSha256": "dc46b4d5140816f1f8c31d12710579184f2aed7258c9dd049a003ba7d07643aa",
+        "triangles": 32614,
+        "meshes": 29,
+        "packedBytes": 431400,
+        "dimensions": [
+          1.8198867440223694,
+          1.9686843156814575,
+          3.3990001678466797
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-dr17v-05-r2-traffic.glb",
+        "sourceSha256": "daa1b9d122902d80b3fa9d9ccebe4383225d25f7d4bec391ac678f6485248c7d",
+        "triangles": 6328,
+        "meshes": 16,
+        "packedBytes": 110936,
+        "dimensions": [
+          1.8189279437065125,
+          1.9654687643051147,
+          3.3990001678466797
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6535000205039978,
+            0.2685000002384186,
+            1.2374999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6535000205039978,
+            0.2685000002384186,
+            1.2374999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6434999704360962,
+            0.2685000002384186,
+            -1.1924999952316284
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6434999704360962,
+            0.2685000002384186,
+            -1.1924999952316284
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "clipper-dr64v": {
+      "model": "Nissan NV100 Clipper DR64V Blockout 06",
+      "glbSha256": "252f789109dd46291bc19ee655d0f1fe92bb4512b2db1180d1157126909b5dbe",
+      "glbBytes": 966256,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-dr64v-06-r2.glb",
+        "sourceSha256": "efd9c6151736aece6194b872026cd20498c1a831f9756a9988ff47a64322944f",
+        "triangles": 32703,
+        "meshes": 29,
+        "packedBytes": 432720,
+        "dimensions": [
+          1.7079216241836548,
+          1.8742116689682007,
+          3.395164966583252
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-dr64v-06-r2-traffic.glb",
+        "sourceSha256": "e1e039b9b3f45aa04420b304466381aede668a243c2411500b6eeffa3390ddb7",
+        "triangles": 6321,
+        "meshes": 16,
+        "packedBytes": 110244,
+        "dimensions": [
+          1.7069377303123474,
+          1.8708360195159912,
+          3.3951237201690674
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.1124999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.1124999523162842
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "clipper-truck-canvas": {
+      "model": "Nissan NT100 Clipper DR16T Blockout 02",
+      "glbSha256": "272a76d80388c7d3be28e2dcbed2cc2ac2b134266b4c765cfd06b4e7b1ead803",
+      "glbBytes": 1019076,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-truck-canvas-02-r2.glb",
+        "sourceSha256": "e4d6d29ab03c4f385a8dafb416cc6fe55b08466b023f568e1f95b04ed9d85b8c",
+        "triangles": 34631,
+        "meshes": 31,
+        "packedBytes": 477192,
+        "dimensions": [
+          1.7677985429763794,
+          1.949544906616211,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-truck-canvas-02-r2-traffic.glb",
+        "sourceSha256": "c6a964f496506b3ac28879f0b3b1528a682cf9c74e6bf01ca76dfe66c0a0b3b4",
+        "triangles": 8131,
+        "meshes": 18,
+        "packedBytes": 140208,
+        "dimensions": [
+          1.7653517723083496,
+          1.9458034038543701,
+          3.389666795730591
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "clipper-truck-flat": {
+      "model": "Nissan NT100 Clipper DR16T Blockout 01",
+      "glbSha256": "7c5a0c1a90b49d7893034880ecbc29e838691a95ff884abb135cdbcac0b953b3",
+      "glbBytes": 1029388,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-truck-flat-01-r2.glb",
+        "sourceSha256": "442df2c607b87ce6ba27b73cc70d52a860cd77327bb23b3b6b09943a3482256d",
+        "triangles": 35815,
+        "meshes": 30,
+        "packedBytes": 488648,
+        "dimensions": [
+          1.7679228782653809,
+          1.7649929523468018,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-truck-flat-01-r2-traffic.glb",
+        "sourceSha256": "090730f3572057f77bec6f41d01186217c4ec2118f93550c319e8beea80f06a6",
+        "triangles": 7731,
+        "meshes": 17,
+        "packedBytes": 135936,
+        "dimensions": [
+          1.7665817737579346,
+          1.762865662574768,
+          3.389000177383423
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "clipper-u71": {
+      "model": "Nissan Clipper U71V/U72V Blockout 20",
+      "glbSha256": "9ca97c0a0588b665f5b29a4a9b52da4ba9854869fc1142b85e25dd3951baed0d",
+      "glbBytes": 967680,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-u71-20-r2.glb",
+        "sourceSha256": "3bc11401571f8ef3aa82ca81cb0a5b223c0d40ee9128d58ec3fd07d185598bd5",
+        "triangles": 32767,
+        "meshes": 29,
+        "packedBytes": 435396,
+        "dimensions": [
+          1.75983065366745,
+          1.889297366142273,
+          3.3952572345733643
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/clipper-u71-20-r2-traffic.glb",
+        "sourceSha256": "8b81e29313b1846a5e19edb02ff33e6b7354aa4afaccd6e715ef6a944dc325ae",
+        "triangles": 6363,
+        "meshes": 16,
+        "packedBytes": 111852,
+        "dimensions": [
+          1.750820517539978,
+          1.8855875134468079,
+          3.397279143333435
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.27000001072883606,
+            1.3125
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.27000001072883606,
+            1.3125
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6524999737739563,
+            0.27000001072883606,
+            -1.0774999856948853
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6524999737739563,
+            0.27000001072883606,
+            -1.0774999856948853
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "every-da17v": {
+      "model": "Suzuki Every DA17V Blockout 09",
+      "glbSha256": "6e3938498e750f754c152dcc9ec46f87fb07f47a20fc380822282678aa632ba6",
+      "glbBytes": 851956,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da17v-09-r2.glb",
+        "sourceSha256": "5cc06936292ccf1e45d8e418b4c2f4455c016bfcdd349593a34138949c9bb69e",
+        "triangles": 29010,
+        "meshes": 28,
+        "packedBytes": 395616,
+        "dimensions": [
+          1.8198867440223694,
+          1.9686843156814575,
+          3.3990001678466797
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da17v-09-r2-traffic.glb",
+        "sourceSha256": "9b9314fb437957aec0ff77beba4762815ea54a8d846ed79253179615f7b14094",
+        "triangles": 6326,
+        "meshes": 16,
+        "packedBytes": 111264,
+        "dimensions": [
+          1.8189382553100586,
+          1.9654687643051147,
+          3.3990001678466797
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6535000205039978,
+            0.2685000002384186,
+            1.2374999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6535000205039978,
+            0.2685000002384186,
+            1.2374999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6434999704360962,
+            0.2685000002384186,
+            -1.1924999952316284
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6434999704360962,
+            0.2685000002384186,
+            -1.1924999952316284
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "every-da18v": {
+      "model": "Suzuki Every DA18V Blockout 17",
+      "glbSha256": "1e39606ff64c9a08e4ba14412b53949159c928685584ffd90464d066cc4b79d5",
+      "glbBytes": 858900,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da18v-17-r2.glb",
+        "sourceSha256": "4ee12de9af5930630d7450cf1a17576baf3d12423c797ae7821a5eae8e762084",
+        "triangles": 29173,
+        "meshes": 28,
+        "packedBytes": 399884,
+        "dimensions": [
+          1.7919215559959412,
+          1.8937029838562012,
+          3.3910001516342163
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da18v-17-r2-traffic.glb",
+        "sourceSha256": "f49c23202d4c95ed326f8b1d4b2c366e94d93ef9ebf05213f7ac21e6b4269bd2",
+        "triangles": 6463,
+        "meshes": 16,
+        "packedBytes": 117352,
+        "dimensions": [
+          1.790660560131073,
+          1.8898935317993164,
+          3.3910001516342163
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6549999713897705,
+            0.2685000002384186,
+            1.2979999780654907
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6549999713897705,
+            0.2685000002384186,
+            1.2979999780654907
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.1319999694824219
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.1319999694824219
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "every-da52v": {
+      "model": "Suzuki Every DA52V Blockout 05",
+      "glbSha256": "5c10c322f52ccdbc010ccf6ac0459513962a62205425b98d96156748f5549c7a",
+      "glbBytes": 902384,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da52v-05-r2.glb",
+        "sourceSha256": "f6e93d4b358a455362ffab9da35200b8bac22b23019814ca8fd1e7570e50e580",
+        "triangles": 30824,
+        "meshes": 29,
+        "packedBytes": 427128,
+        "dimensions": [
+          1.711407721042633,
+          1.8693217039108276,
+          3.395577311515808
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da52v-05-r2-traffic.glb",
+        "sourceSha256": "eaa1fb96975cb85c11bde019f54555d4c41a73359d98afd33bb1d01f0c124a8a",
+        "triangles": 6361,
+        "meshes": 17,
+        "packedBytes": 109960,
+        "dimensions": [
+          1.7213834524154663,
+          1.8663618564605713,
+          3.380776286125183
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0625
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0625
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "every-da62-custom": {
+      "model": "Suzuki Every DA62 Custom Blockout 08",
+      "glbSha256": "6b8f139ed4f6c94cb911dd0f829ed58a413476fc696c58c9ed189e83f19e60bb",
+      "glbBytes": 923916,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da62-custom-08-r2.glb",
+        "sourceSha256": "0d1730f2518ac8623fe992d8f35aec0eb97d3af4c79f982563adb5468f96e215",
+        "triangles": 31537,
+        "meshes": 28,
+        "packedBytes": 441992,
+        "dimensions": [
+          1.7117412090301514,
+          1.8700556755065918,
+          3.3954797983169556
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da62-custom-08-r2-traffic.glb",
+        "sourceSha256": "b6613cfcb16563451572bb85d2bf5878a09ffa352302132356cc350db0b85568",
+        "triangles": 6731,
+        "meshes": 18,
+        "packedBytes": 120044,
+        "dimensions": [
+          1.7096486687660217,
+          1.864990234375,
+          3.3966633081436157
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0625
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0625
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "every-da62v": {
+      "model": "Suzuki Every DA62V Blockout 24",
+      "glbSha256": "aeea7dd16addf2fd01407598695b4d23c429511718edc190ef3d2384d8b003e9",
+      "glbBytes": 876212,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da62v-24-r2.glb",
+        "sourceSha256": "11e53e4f39bd63b16b43b1355fab21523cadbc6ae1f23e8d17b8b4636a439b17",
+        "triangles": 29924,
+        "meshes": 28,
+        "packedBytes": 409804,
+        "dimensions": [
+          1.7118771076202393,
+          1.8697853088378906,
+          3.3944658041000366
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da62v-24-r2-traffic.glb",
+        "sourceSha256": "e55e53bab11793c192cda75ba50fc1f1eba7c3a103b28ed218ad6f34372d6814",
+        "triangles": 6324,
+        "meshes": 16,
+        "packedBytes": 110156,
+        "dimensions": [
+          1.7110060453414917,
+          1.8649542331695557,
+          3.3956501483917236
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0625
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0625
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "every-da64v": {
+      "model": "Suzuki Every DA64V Blockout 93",
+      "glbSha256": "d1ee329a7f5d5e8a1c4291a0b3f947597ac7f8cb334eda00526fce70a509bff6",
+      "glbBytes": 853172,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da64v-93-r2.glb",
+        "sourceSha256": "fe835780a201b4e33c8ec0f3b05d730f5dd7eedf40b069922516c0a0aeaadfbe",
+        "triangles": 29159,
+        "meshes": 28,
+        "packedBytes": 397060,
+        "dimensions": [
+          1.7079216241836548,
+          1.8742116689682007,
+          3.395164966583252
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/every-da64v-93-r2-traffic.glb",
+        "sourceSha256": "e1e039b9b3f45aa04420b304466381aede668a243c2411500b6eeffa3390ddb7",
+        "triangles": 6321,
+        "meshes": 16,
+        "packedBytes": 110244,
+        "dimensions": [
+          1.7069377303123474,
+          1.8708360195159912,
+          3.3951237201690674
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.1124999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.1124999523162842
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "hijet-s300": {
+      "model": "Daihatsu Hijet Cargo S300 series Blockout 27",
+      "glbSha256": "30a41fe2d1b1aedf7e727e6f7694717979903d66f22380f768aad9dc2802d421",
+      "glbBytes": 982568,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-s300-27-r2.glb",
+        "sourceSha256": "748bd3ead3803ad3a2dd5c19f3cb6c72cae476df707a184643da114a1a32320c",
+        "triangles": 33659,
+        "meshes": 28,
+        "packedBytes": 434404,
+        "dimensions": [
+          1.747909426689148,
+          1.8750605583190918,
+          3.3970001935958862
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-s300-27-r2-traffic.glb",
+        "sourceSha256": "b18aa1ca5fb327f302b3ebf9d51769173e765fb119890db2f54a2f4751a5133e",
+        "triangles": 6324,
+        "meshes": 16,
+        "packedBytes": 108908,
+        "dimensions": [
+          1.74669748544693,
+          1.873214304447174,
+          3.3970001935958862
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.27000001072883606,
+            1.309999942779541
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.27000001072883606,
+            1.309999942779541
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.27000001072883606,
+            -1.1399999856948853
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.27000001072883606,
+            -1.1399999856948853
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "hijet-s700v": {
+      "model": "Daihatsu Hijet Cargo S700V Blockout 11",
+      "glbSha256": "597f0ecb961db7bfb91638223c9ca3a31f30334d644a30e3b13218924ceb17a8",
+      "glbBytes": 949504,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-s700v-11-r2.glb",
+        "sourceSha256": "ac34ad798e34c860b8429e0476df357bb7b3140f4671ae18b4f920e306fdca54",
+        "triangles": 32272,
+        "meshes": 29,
+        "packedBytes": 424180,
+        "dimensions": [
+          1.759800374507904,
+          1.8898802995681763,
+          3.3963353633880615
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-s700v-11-r2-traffic.glb",
+        "sourceSha256": "c1ca7488803d2bced56b49e959d6b4fe4bac5ce8aafed821ff7e4309f163cc2c",
+        "triangles": 6879,
+        "meshes": 17,
+        "packedBytes": 113584,
+        "dimensions": [
+          1.7480825185775757,
+          1.8877415657043457,
+          3.3910001516342163
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            1.315000057220459
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            1.315000057220459
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.1349999904632568
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.1349999904632568
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "hijet-truck-canvas": {
+      "model": "Daihatsu Hijet Truck S500P Blockout 10",
+      "glbSha256": "246628faa4a371959fb836cfbd02abea9f7583d5589cc7a8178f9281130945b7",
+      "glbBytes": 1081052,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-truck-canvas-10-r2.glb",
+        "sourceSha256": "6a3f7456ffc479adda5f7f1f63259f6f905f60a34932c456f4afc65caef4ed8e",
+        "triangles": 37011,
+        "meshes": 31,
+        "packedBytes": 488264,
+        "dimensions": [
+          1.759928047657013,
+          1.9518015384674072,
+          3.3880001306533813
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-truck-canvas-10-r2-traffic.glb",
+        "sourceSha256": "83b8d7677c0de14cbeb6f70eaf27a5ef1d33ad78aff03b05a8b51d27a5055cad",
+        "triangles": 8659,
+        "meshes": 19,
+        "packedBytes": 140236,
+        "dimensions": [
+          1.7580957412719727,
+          1.9488824605941772,
+          3.3856910467147827
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "hijet-truck-cool": {
+      "model": "Daihatsu Hijet Truck S500P Blockout 12",
+      "glbSha256": "83fdc5d95e0bbebc801b2bbb22292a7c70ce50a0cc8e8ecfafde7729776939d0",
+      "glbBytes": 1015180,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-truck-cool-12-r2.glb",
+        "sourceSha256": "b8cdb59f7bdcc4cb1474a33c67b27bf5974bc99044a55694a4feb090a22c5132",
+        "triangles": 34923,
+        "meshes": 30,
+        "packedBytes": 453440,
+        "dimensions": [
+          1.7600199580192566,
+          1.9600000381469727,
+          3.3880001306533813
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-truck-cool-12-r2-traffic.glb",
+        "sourceSha256": "ad06994efc28fa25c04e05fb5e9d9d5ead8d2d977eb6050e58c0beff9b0be7b4",
+        "triangles": 7777,
+        "meshes": 18,
+        "packedBytes": 126412,
+        "dimensions": [
+          1.7584960460662842,
+          1.9515256881713867,
+          3.3880001306533813
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "hijet-truck-flat": {
+      "model": "Daihatsu Hijet Truck S500P Blockout 09",
+      "glbSha256": "d908b4029006de079df2d058e247be4dd078ee535241fb99baa1474779da38ec",
+      "glbBytes": 1088392,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-truck-flat-09-r2.glb",
+        "sourceSha256": "90be36b48ef635c04839cfbeca9880ddf2391a1039068d46f54acdd154c62591",
+        "triangles": 38111,
+        "meshes": 30,
+        "packedBytes": 497572,
+        "dimensions": [
+          1.7600208520889282,
+          1.7799930572509766,
+          3.3880001306533813
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-truck-flat-09-r2-traffic.glb",
+        "sourceSha256": "4668637afb1d17fbb987666f4ea7266af48bb526bc9c7af2259f3f9aea0b1124",
+        "triangles": 8263,
+        "meshes": 18,
+        "packedBytes": 135172,
+        "dimensions": [
+          1.7590571641921997,
+          1.7764742374420166,
+          3.3850001096725464
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "hijet-truck-panel": {
+      "model": "Daihatsu Hijet Truck S500P Blockout 11",
+      "glbSha256": "1e9948f0f1b43a68804b0138034afa07d45ab68f713f198da1d2641e1526dfdd",
+      "glbBytes": 1113840,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-truck-panel-11-r2.glb",
+        "sourceSha256": "226888179d64983fc422e428df66797d3c3c007d87b79c23029a22300a6cbc6a",
+        "triangles": 37905,
+        "meshes": 30,
+        "packedBytes": 497344,
+        "dimensions": [
+          1.759928047657013,
+          1.9398671388626099,
+          3.38700008392334
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/hijet-truck-panel-11-r2-traffic.glb",
+        "sourceSha256": "9a1287d93b85510bad2d39f41c3770c3c2aafca6d84089ab7b6c0b5ad08df043",
+        "triangles": 8261,
+        "meshes": 18,
+        "packedBytes": 141236,
+        "dimensions": [
+          1.7580957412719727,
+          1.939848780632019,
+          3.3850001096725464
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "minicab-ds17v": {
+      "model": "Mitsubishi Minicab Van DS17V Blockout 03",
+      "glbSha256": "b51a4c44cc7ff75e025d64bdb718b677441398d0088ea4c9e9e262954d7a4147",
+      "glbBytes": 851336,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-ds17v-03-r2.glb",
+        "sourceSha256": "cf71ec7abc1546f9aa448b078d5a2c02b61268c1f0684d88a662cd5394a0bb8d",
+        "triangles": 29004,
+        "meshes": 28,
+        "packedBytes": 398880,
+        "dimensions": [
+          1.8198867440223694,
+          1.9687635898590088,
+          3.3990001678466797
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-ds17v-03-r2-traffic.glb",
+        "sourceSha256": "66fe0e26b3f02c55360f50c428c80d776112c6c7ffc845de5b73581d59f7251b",
+        "triangles": 6326,
+        "meshes": 16,
+        "packedBytes": 111708,
+        "dimensions": [
+          1.8189382553100586,
+          1.9654687643051147,
+          3.3990001678466797
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6535000205039978,
+            0.2685000002384186,
+            1.2374999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6535000205039978,
+            0.2685000002384186,
+            1.2374999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6434999704360962,
+            0.2685000002384186,
+            -1.1924999952316284
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6434999704360962,
+            0.2685000002384186,
+            -1.1924999952316284
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "minicab-ds64v": {
+      "model": "Mitsubishi Minicab Van DS64V Blockout 05",
+      "glbSha256": "67113607959d63721e2cc88b0e4cafa17a27d791fd78cae78ca3400347afc71e",
+      "glbBytes": 856356,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-ds64v-05-r2.glb",
+        "sourceSha256": "b7501f4c037573d936cf67e007ee046995436406b6d9880952fbf4f1891b4d11",
+        "triangles": 29163,
+        "meshes": 28,
+        "packedBytes": 400012,
+        "dimensions": [
+          1.7079216241836548,
+          1.8742116689682007,
+          3.395164966583252
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-ds64v-05-r2-traffic.glb",
+        "sourceSha256": "a51ff4ed325c421b5a7fe91ea9cd7272289d1f9f0d1898c4103872b5a510776d",
+        "triangles": 6321,
+        "meshes": 16,
+        "packedBytes": 109148,
+        "dimensions": [
+          1.7069377303123474,
+          1.8708360195159912,
+          3.3951237201690674
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.1124999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.1124999523162842
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "minicab-truck-canvas": {
+      "model": "Mitsubishi Minicab Truck DS16T Blockout 02",
+      "glbSha256": "6f0d9e226d18feea56eca4fbe59b9b0fc87490f597572e24559bd8e9112d7796",
+      "glbBytes": 965988,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-truck-canvas-02-r2.glb",
+        "sourceSha256": "8f5822eaf0541fa18e20d165f03f731b2af576469952e09c226f4a60559e6413",
+        "triangles": 33480,
+        "meshes": 30,
+        "packedBytes": 463164,
+        "dimensions": [
+          1.7679228782653809,
+          1.949544906616211,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-truck-canvas-02-r2-traffic.glb",
+        "sourceSha256": "e3d477a79ff8d4f743de9be9857be5b04c6f11c8f8979c45f8f006f61d4376d5",
+        "triangles": 8135,
+        "meshes": 18,
+        "packedBytes": 138928,
+        "dimensions": [
+          1.766593098640442,
+          1.9458034038543701,
+          3.389666795730591
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "minicab-truck-flat": {
+      "model": "Mitsubishi Minicab Truck DS16T Blockout 01",
+      "glbSha256": "a4182b315a54f722837344c63a4c6433c83f835b2649d7d7ae7a128c31118ff6",
+      "glbBytes": 976896,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-truck-flat-01-r2.glb",
+        "sourceSha256": "69932b9ef6a8578eb5d281e74b0e7b0c9e7e8ab016cc2553ba06a12c53207f7d",
+        "triangles": 34664,
+        "meshes": 29,
+        "packedBytes": 474376,
+        "dimensions": [
+          1.7679228782653809,
+          1.7649929523468018,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-truck-flat-01-r2-traffic.glb",
+        "sourceSha256": "c091809453dc9e6063871d67f3852342979c36a045273ca603f937637352b2a2",
+        "triangles": 7739,
+        "meshes": 17,
+        "packedBytes": 134264,
+        "dimensions": [
+          1.7665732502937317,
+          1.762865662574768,
+          3.389000177383423
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "minicab-u6": {
+      "model": "Mitsubishi Minicab U61V/U62V Blockout 09",
+      "glbSha256": "21f914d4344f153b73356b29ca7164344d08a91ddf0085da41cff32b7e3f2049",
+      "glbBytes": 885288,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-u6-09-r2.glb",
+        "sourceSha256": "73ff981a432df4081688eebe7d5ea7f136800dfb3cd6633c89e14bc086d4369d",
+        "triangles": 30311,
+        "meshes": 28,
+        "packedBytes": 417764,
+        "dimensions": [
+          1.759829342365265,
+          1.8891363143920898,
+          3.39519464969635
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/minicab-u6-09-r2-traffic.glb",
+        "sourceSha256": "8b06884f0e58fe4d5b2f12c9650b455742359374c8848882e5cb364c0bab3a62",
+        "triangles": 6362,
+        "meshes": 16,
+        "packedBytes": 111988,
+        "dimensions": [
+          1.7479218244552612,
+          1.8892908692359924,
+          3.3970394134521484
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.27000001072883606,
+            1.3125
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.27000001072883606,
+            1.3125
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6524999737739563,
+            0.27000001072883606,
+            -1.0774999856948853
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6524999737739563,
+            0.27000001072883606,
+            -1.0774999856948853
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "pixis-s321m": {
+      "model": "Toyota Pixis Van S321M Blockout 04",
+      "glbSha256": "91e1b4119a7daf99566de472fa2e89b5319a4c112a1401d080930e45aff3c301",
+      "glbBytes": 1019800,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/pixis-s321m-04-r2.glb",
+        "sourceSha256": "9d42a4b26719446cc810d84e9d265abad4893a71b163330e5b51ba4382cfebd0",
+        "triangles": 34882,
+        "meshes": 28,
+        "packedBytes": 443580,
+        "dimensions": [
+          1.747909426689148,
+          1.8749665021896362,
+          3.3970001935958862
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/pixis-s321m-04-r2-traffic.glb",
+        "sourceSha256": "3b64d628f77abe7f5f705fdf249e1fbb31f85b28784bdacbb561196cca691646",
+        "triangles": 6325,
+        "meshes": 16,
+        "packedBytes": 110220,
+        "dimensions": [
+          1.74669748544693,
+          1.8726698756217957,
+          3.3970001935958862
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.27000001072883606,
+            1.309999942779541
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.27000001072883606,
+            1.309999942779541
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.27000001072883606,
+            -1.1399999856948853
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.27000001072883606,
+            -1.1399999856948853
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "pixis-truck-canvas": {
+      "model": "Toyota Pixis Truck S500U Blockout 04",
+      "glbSha256": "629a9a50f2ea00616ffa718b95bd50d7c18df9ea113956d5263481fee6ea8f04",
+      "glbBytes": 1046200,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/pixis-truck-canvas-04-r2.glb",
+        "sourceSha256": "24598d6bf149064861716ab203843144af48af134caad61f539e393e808b6a3e",
+        "triangles": 35975,
+        "meshes": 30,
+        "packedBytes": 481704,
+        "dimensions": [
+          1.7599152326583862,
+          1.9518015384674072,
+          3.3880001306533813
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/pixis-truck-canvas-04-r2-traffic.glb",
+        "sourceSha256": "c3860fd67f8d9ca75b6467adb35a24c56eca56023d042a92455cdfc218785dcb",
+        "triangles": 8131,
+        "meshes": 18,
+        "packedBytes": 134760,
+        "dimensions": [
+          1.7581069469451904,
+          1.9488824605941772,
+          3.3856910467147827
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "pixis-truck-flat": {
+      "model": "Toyota Pixis Truck S500U Blockout 03",
+      "glbSha256": "a9dffb775776d9eb7520c020dd097d7e66d37da8b29d60c58c4656acd2d6cadc",
+      "glbBytes": 1054880,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/pixis-truck-flat-03-r2.glb",
+        "sourceSha256": "0f1d459879145ca3f921c6b2a68dd84d7ad8ca1f1970102d09d1d870db6d7405",
+        "triangles": 37075,
+        "meshes": 29,
+        "packedBytes": 491768,
+        "dimensions": [
+          1.7600215673446655,
+          1.7799930572509766,
+          3.3880001306533813
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/pixis-truck-flat-03-r2-traffic.glb",
+        "sourceSha256": "435126709b4cae6d329ac4e9e2293a2fd7d91dad5c8481752e668a7af80e5faa",
+        "triangles": 7734,
+        "meshes": 17,
+        "packedBytes": 130116,
+        "dimensions": [
+          1.7581069469451904,
+          1.7764742374420166,
+          3.3850001096725464
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "sambar-s321b": {
+      "model": "Subaru Sambar Van S321B Blockout 04",
+      "glbSha256": "cf3fe76d2fb757d376dc7d10c7bc3238eb4c5c6714d700265c5fba8e8a1f49fe",
+      "glbBytes": 972736,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-s321b-04-r2.glb",
+        "sourceSha256": "ede0baf910fc89f741c03b8fc624823c6af462ea2bfc303c3f2a56f1410d3280",
+        "triangles": 32958,
+        "meshes": 29,
+        "packedBytes": 436476,
+        "dimensions": [
+          1.747909426689148,
+          1.8749665021896362,
+          3.3970001935958862
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-s321b-04-r2-traffic.glb",
+        "sourceSha256": "3b64d628f77abe7f5f705fdf249e1fbb31f85b28784bdacbb561196cca691646",
+        "triangles": 6325,
+        "meshes": 16,
+        "packedBytes": 110220,
+        "dimensions": [
+          1.74669748544693,
+          1.8726698756217957,
+          3.3970001935958862
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.27000001072883606,
+            1.309999942779541
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.27000001072883606,
+            1.309999942779541
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.27000001072883606,
+            -1.1399999856948853
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.27000001072883606,
+            -1.1399999856948853
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "sambar-truck-canvas": {
+      "model": "Subaru Sambar Truck S500J Blockout 04",
+      "glbSha256": "73a8a80d0f996cd01b4d9382fd59273bd087d59ea6665982445dc4305a0f60bb",
+      "glbBytes": 1019524,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-truck-canvas-04-r2.glb",
+        "sourceSha256": "11fec9889335dba8017efb726e5278ba8c2ee3d7ecac46eb6ded3a7a9ee29ecc",
+        "triangles": 34841,
+        "meshes": 31,
+        "packedBytes": 474460,
+        "dimensions": [
+          1.7599168419837952,
+          1.9518015384674072,
+          3.3880001306533813
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-truck-canvas-04-r2-traffic.glb",
+        "sourceSha256": "581a17de9cee7ae739cc9a3662deac665bbeaab471cd6205303bfbbed163560f",
+        "triangles": 8132,
+        "meshes": 18,
+        "packedBytes": 134844,
+        "dimensions": [
+          1.7541958689689636,
+          1.9488824605941772,
+          3.3856910467147827
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "sambar-truck-flat": {
+      "model": "Subaru Sambar Truck S500J Blockout 03",
+      "glbSha256": "a2c8917cde026875fa7abd395fc743a9018de69aad749d7d3db84df5a7bc7c46",
+      "glbBytes": 1027364,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-truck-flat-03-r2.glb",
+        "sourceSha256": "0f573695a89b7421be516c13df43115d5a99e151ff358aeb4a3acc4e6bce05c7",
+        "triangles": 35941,
+        "meshes": 30,
+        "packedBytes": 484308,
+        "dimensions": [
+          1.7599195837974548,
+          1.7799930572509766,
+          3.3880001306533813
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-truck-flat-03-r2-traffic.glb",
+        "sourceSha256": "5a76bfa93866d16ac941c0f02adcb25c1c26cc3e609451f24add256abe7f8104",
+        "triangles": 7734,
+        "meshes": 17,
+        "packedBytes": 130468,
+        "dimensions": [
+          1.7572882771492004,
+          1.7764742374420166,
+          3.3850001096725464
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8924999833106995
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "sambar-tt-canvas": {
+      "model": "Subaru Sambar Truck TT1 Blockout 02",
+      "glbSha256": "781edbfe83d7e42bd226d6c34eb3761a3231c261fa51c8a299c731d3bc37bcb2",
+      "glbBytes": 1007032,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-tt-canvas-02-r2.glb",
+        "sourceSha256": "f4e8dbfbcc3fc9986ba82fb9f927a7f30ae36b9d8a17c272396246a3f46367c8",
+        "triangles": 34757,
+        "meshes": 31,
+        "packedBytes": 472092,
+        "dimensions": [
+          1.7677985429763794,
+          1.949544906616211,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-tt-canvas-02-r2-traffic.glb",
+        "sourceSha256": "d28d5eb17c071536fe3f16fbb7f0212c9c60b5161a88522d50e0097a32eebcf2",
+        "triangles": 8139,
+        "meshes": 18,
+        "packedBytes": 139160,
+        "dimensions": [
+          1.7640734314918518,
+          1.9458034038543701,
+          3.389666795730591
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            0.9100000262260437
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            0.9100000262260437
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -0.9750000238418579
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -0.9750000238418579
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "sambar-tt-flat": {
+      "model": "Subaru Sambar Truck TT1 Blockout 01",
+      "glbSha256": "6151004816d7d7cb61f17092e724750c932ef4a0696bd553ab16d6fceaaaecc4",
+      "glbBytes": 1016548,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-tt-flat-01-r2.glb",
+        "sourceSha256": "8fdb1ace4a2fcd9da976883333c5de3a861b4332d376d61daed3604a4a458f1f",
+        "triangles": 35941,
+        "meshes": 30,
+        "packedBytes": 483076,
+        "dimensions": [
+          1.7679228782653809,
+          1.8149930238723755,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/sambar-tt-flat-01-r2-traffic.glb",
+        "sourceSha256": "c58eb5f689d1b63131ba2f66b593cfd075ddb62ae885c5eee4a128820dd590c5",
+        "triangles": 7739,
+        "meshes": 17,
+        "packedBytes": 134792,
+        "dimensions": [
+          1.7663974165916443,
+          1.812197208404541,
+          3.389000177383423
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            0.9100000262260437
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            0.9100000262260437
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            -0.9750000238418579
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            -0.9750000238418579
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "scrum-dg17v": {
+      "model": "Mazda Scrum Van DG17V Blockout 03",
+      "glbSha256": "f8dcc4c2f06e262a2cdd10737f214f688158ef19cd0970c96f7f4acdb6aa02e9",
+      "glbBytes": 1005868,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/scrum-dg17v-03-r2.glb",
+        "sourceSha256": "18ba13aa4d30c492999de4fdfbfa94bb05eb7e7b60191392a47a5dc29edf5322",
+        "triangles": 34162,
+        "meshes": 28,
+        "packedBytes": 435624,
+        "dimensions": [
+          1.8198867440223694,
+          1.9687635898590088,
+          3.3990001678466797
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/scrum-dg17v-03-r2-traffic.glb",
+        "sourceSha256": "d8d507dd779f9c985c6cd39b31fa34f6c35d40054e2220e477632d456b50a51f",
+        "triangles": 6326,
+        "meshes": 16,
+        "packedBytes": 111344,
+        "dimensions": [
+          1.8189382553100586,
+          1.9654687643051147,
+          3.3990001678466797
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6535000205039978,
+            0.2685000002384186,
+            1.2374999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6535000205039978,
+            0.2685000002384186,
+            1.2374999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6434999704360962,
+            0.2685000002384186,
+            -1.1924999952316284
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6434999704360962,
+            0.2685000002384186,
+            -1.1924999952316284
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "scrum-dg64v": {
+      "model": "Mazda Scrum Van DG64V Blockout 04",
+      "glbSha256": "b16d4bd392443347f80dbaff5134755d7f1db564cccd74157ca8132bc1af8a50",
+      "glbBytes": 1025384,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/scrum-dg64v-04-r2.glb",
+        "sourceSha256": "b9f9a49341fd749a67de51e983e6fadf84db5f0ba92a2e8232acff15b1424e46",
+        "triangles": 34853,
+        "meshes": 28,
+        "packedBytes": 448180,
+        "dimensions": [
+          1.7079216241836548,
+          1.8742116689682007,
+          3.395164966583252
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/scrum-dg64v-04-r2-traffic.glb",
+        "sourceSha256": "e1e039b9b3f45aa04420b304466381aede668a243c2411500b6eeffa3390ddb7",
+        "triangles": 6321,
+        "meshes": 16,
+        "packedBytes": 110244,
+        "dimensions": [
+          1.7069377303123474,
+          1.8708360195159912,
+          3.3951237201690674
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6499999761581421,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6499999761581421,
+            0.2685000002384186,
+            1.287500023841858
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.1124999523162842
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.1124999523162842
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "scrum-truck-canvas": {
+      "model": "Mazda Scrum Truck DG16T Blockout 02",
+      "glbSha256": "5fccedef3f4f66671d96ceefc748c4b30426e156b573a268b6017832c7fbf871",
+      "glbBytes": 1040524,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/scrum-truck-canvas-02-r2.glb",
+        "sourceSha256": "88bfad1f9e1accaa0710c3a1ed157afcd69cbeb068e75a81fd0c96b1463a642d",
+        "triangles": 35707,
+        "meshes": 30,
+        "packedBytes": 483172,
+        "dimensions": [
+          1.7677941918373108,
+          1.949544906616211,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/scrum-truck-canvas-02-r2-traffic.glb",
+        "sourceSha256": "720d98de69d6ab9204b7d9a6b3b3a81846528a964aca923fa63e3d7c88b0c000",
+        "triangles": 8140,
+        "meshes": 18,
+        "packedBytes": 139300,
+        "dimensions": [
+          1.7657122015953064,
+          1.9458034038543701,
+          3.389666795730591
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
+      ]
+    },
+    "scrum-truck-flat": {
+      "model": "Mazda Scrum Truck DG16T Blockout 01",
+      "glbSha256": "8f96c5af76b7b086c14cade3694601f5f1591df9fae3aff6e130d62d322d6768",
+      "glbBytes": 1050192,
+      "van": {
+        "source": "apps/mobile/ui-preview/scene/source/scrum-truck-flat-01-r2.glb",
+        "sourceSha256": "6e84ef5a8758424de01a9113a927d6d751c4c1a6a62e4c0280addd6b2a8289f8",
+        "triangles": 36891,
+        "meshes": 29,
+        "packedBytes": 493588,
+        "dimensions": [
+          1.7679228782653809,
+          1.7649929523468018,
+          3.392000198364258
+        ]
+      },
+      "traffic": {
+        "source": "apps/mobile/ui-preview/scene/source/scrum-truck-flat-01-r2-traffic.glb",
+        "sourceSha256": "4cf48409b38f9a6bb6b6cb338d1fa04fff8c643fddda9f3495de3d7a7abaf1f4",
+        "triangles": 7741,
+        "meshes": 17,
+        "packedBytes": 135096,
+        "dimensions": [
+          1.7665732502937317,
+          1.762865662574768,
+          3.389000177383423
+        ]
+      },
+      "wheels": [
+        {
+          "name": "wheel-left-front",
+          "pivot": [
+            0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-front",
+          "pivot": [
+            -0.6524999737739563,
+            0.2685000002384186,
+            0.8974999785423279
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-left-rear",
+          "pivot": [
+            0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        },
+        {
+          "name": "wheel-right-rear",
+          "pivot": [
+            -0.6449999809265137,
+            0.2685000002384186,
+            -1.0075000524520874
+          ],
+          "axle": "X"
+        }
       ]
     }
-  ],
+  },
   "notes": [
-    "No source geometry removed. Grouped by material and wheel; wheelhouse/inner arch remain on body.",
-    "Texture-free Three ObjectLoader JSON accompanies GLB to avoid browser-only loaders on native.",
-    "Blank base plates; runtime adds front/rear lettering from the shared preview vehicle fixture. Not production vehicle data."
+    "Plates are blank; runtime adds lettering from the shared fictitious preview vehicle.",
+    "Seats and steering are omitted because the app paints the glass opaque."
   ]
 }

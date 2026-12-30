@@ -1,7 +1,7 @@
 // WebナンバープレートのSVG字形と配置を、RN Imageで使える透過PNGへ展開する。
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 const root = process.cwd(), target = path.join(root, 'apps/mobile/src/components/plate-assets');
@@ -13,7 +13,7 @@ const lines = ['// 自動生成: node scripts/prepare-mobile-plate-glyphs.mjs。
 for (const [category, value] of Object.entries(PLATE_GLYPHS)) {
   lines.push(`  ${category}: {`);
   for (const [char, meta] of Object.entries(value.glyphs)) {
-    const name = `${category}-${char.codePointAt(0).toString(16)}.png`;
+    const name = `${category}-${[...char].map(c => c.codePointAt(0).toString(16)).join('-')}.png`;
     const input = path.join(root, 'apps/web/public', decodeURIComponent(meta.src));
     const { data, info } = await sharp(await readFile(input)).trim({ background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
     await writeFile(path.join(target, name), data);
@@ -24,4 +24,6 @@ for (const [category, value] of Object.entries(PLATE_GLYPHS)) {
 lines.push('};');
 await writeFile(path.join(target, 'glyphs.ts'), lines.join('\n') + '\n');
 await writeFile(path.join(target, 'layout.json'), await readFile(path.join(root, 'apps/web/src/lib/vehiclePlateLayout.json')));
+// ハコ虎 Base も同じ部品を使う。片方だけ古い字形にならないよう、ここで揃える。
+await cp(target, path.join(root, 'apps/base/src/components/plate-assets'), { recursive: true });
 console.log('Web SVG glyphs and layout prepared');

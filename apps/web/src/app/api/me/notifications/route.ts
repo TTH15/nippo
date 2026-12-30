@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth, isAuthError } from "@/server/auth";
 import { supabase } from "@/server/db/client";
 import { resolveIdentityId } from "@/server/identity";
+import { ALERT_KINDS, alertVisibleOrgs } from "@/server/notifications/operatorAlert";
 
 export const dynamic = "force-dynamic";
 
@@ -22,22 +23,40 @@ export async function GET(req: NextRequest) {
   const identityId = await resolveIdentityId(user);
   if (!identityId) return NextResponse.json({ notifications: [], unreadCount: 0 });
 
-  const { data, error } = await supabase
+  // 運営へのアラートには他の人の勤怠が載る。退職したり権限をなくしたりした会社の分は見せない
+  let hidden: string | null = null;
+  try {
+    const { data: alert, error: alertError } = await supabase
+      .from("notifications") // tenant-scope-ok: 本人（identity_id 一致）宛てに、アラートがあるかだけを見る
+      .select("id").eq("identity_id", identityId).in("kind", ALERT_KINDS).limit(1);
+    if (alertError) throw alertError;
+    if (alert?.length) {
+      const orgs = await alertVisibleOrgs(identityId);
+      hidden = `kind.not.in.(${ALERT_KINDS.join(",")})${orgs.length ? `,org_id.in.(${orgs.join(",")})` : ""}`;
+    }
+  } catch (e) {
+    console.error("[me/notifications] 権限の確認に失敗", e);
+    return NextResponse.json({ error: "取得に失敗しました" }, { status: 500 });
+  }
+
+  let list = supabase
     .from("notifications") // tenant-scope-ok: 本人（identity_id 一致）宛てのみ。インボックスは membership をまたいで1つ（§設計）
     .select("id, org_id, kind, title, body, payload, read_at, created_at")
-    .eq("identity_id", identityId)
-    .order("created_at", { ascending: false })
-    .limit(PAGE_SIZE);
+    .eq("identity_id", identityId);
+  if (hidden) list = list.or(hidden);
+  const { data, error } = await list.order("created_at", { ascending: false }).limit(PAGE_SIZE);
   if (error) {
     console.error("[me/notifications] 取得に失敗", error);
     return NextResponse.json({ error: "取得に失敗しました" }, { status: 500 });
   }
 
-  const { count } = await supabase
+  let unread = supabase
     .from("notifications") // tenant-scope-ok: 上と同じく本人（identity_id 一致）宛ての未読数
     .select("id", { count: "exact", head: true })
     .eq("identity_id", identityId)
     .is("read_at", null);
+  if (hidden) unread = unread.or(hidden);
+  const { count } = await unread;
 
   return NextResponse.json({ notifications: data ?? [], unreadCount: count ?? 0 });
 }

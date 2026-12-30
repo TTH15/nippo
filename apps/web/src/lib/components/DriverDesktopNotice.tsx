@@ -2,17 +2,18 @@
 
 // PC 幅ではドライバー画面を提供しない（PC = 運営画面前提）。
 // (user) レイアウトが md 以上でコンテンツの代わりにこれを表示する。
-// 運営権限（capability を1つでも保持）があれば運営画面への導線を出す。
+// 運営画面へ入れる人には導線を出す。
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { getStoredDriver } from "@/lib/api";
+import { canEnterAdmin } from "@/lib/capabilities";
 
 export function DriverDesktopNotice() {
   const [canAdmin, setCanAdmin] = useState(false);
 
   useEffect(() => {
-    setCanAdmin((getStoredDriver()?.capabilities?.length ?? 0) > 0);
+    setCanAdmin(canEnterAdmin(getStoredDriver()));
   }, []);
 
   return (

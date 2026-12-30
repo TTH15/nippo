@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHouse, faCalendarDays, faYenSign, faUser, faBars, faBell, faRoute, faChevronLeft, faChevronDown, faChevronUp, faCarSide, faGasPump, faQrcode, faLocationDot, faCheck, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import { SceneSurface } from "./SceneReview";
+import type { Weather } from "../../apps/mobile/ui-preview/scene/conditions";
 import { ParkingReview } from "./ParkingReview";
 import { CaptureReview } from "./CaptureReview";
 import { CaptureReveal, RibbonControl, type RibbonOrigin } from "./RibbonControl";
@@ -72,6 +73,8 @@ export function SessionShellReview({ ribbon = false }: { ribbon?: boolean }) {
   const [parkingOpen, setParkingOpen] = useState(initialState === "parking-place");
   const [paused, setPaused] = useState(false);
   const [failure, setFailure] = useState(false);
+  const [weather, setWeather] = useState<Weather>(new URLSearchParams(window.location.search).get("weather") === "rain" ? "rain" : "clear");
+  const [night, setNight] = useState(new URLSearchParams(window.location.search).get("night") === "1");
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const closeButton = useRef<HTMLButtonElement | null>(null);
   const startY = useRef<number | null>(null);
@@ -97,6 +100,8 @@ export function SessionShellReview({ ribbon = false }: { ribbon?: boolean }) {
       <button style={control} onClick={() => setFailure(!failure)}>{failure ? "表示を復旧" : "表示失敗を試す"}</button>
     </div>
     <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={locationKnown} onChange={e => setLocationKnown(e.target.checked)} />確認用：駐車位置が確定</label>
+    <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={weather === "rain"} onChange={e => setWeather(e.target.checked ? "rain" : "clear")} />確認用：雨</label>
+    <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={night} onChange={e => setNight(e.target.checked)} />確認用：夜</label>
     <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={off} onChange={e => setOff(e.target.checked)} />確認用：今日は休み</label>
     <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={fuelRequested} onChange={e => setFuelRequested(e.target.checked)} />架空の移動依頼に「給油あり」を指定</label>
     <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={nextShift} onChange={e => setNextShift(e.target.checked)} />確認用：次の稼働予定あり</label>
@@ -115,7 +120,7 @@ export function SessionShellReview({ ribbon = false }: { ribbon?: boolean }) {
             {!closeoutProgress(endOfDay, parking).complete ? <CloseoutSummary day={endOfDay} parking={parking} onReport={() => setReportOpen(true)} onParking={() => setParkingOpen(true)} /> : <div style={{ padding: 22, display: "flex", flexDirection: "column", gap: 12, background: surface, borderRadius: 22 }}><p style={{ opacity: .7, fontSize: 13 }}>次の稼働</p><strong style={{ fontSize: 23 }}>{nextShift ? displayShiftDate(nextPreviewShiftDate(endOfDay.finishedOn)) : "まだ予定はありません"}</strong><button onClick={() => setTab("シフト")} style={{ minHeight: 44, textAlign: "left", fontSize: 15, opacity: .7 }}>シフトを確認　<FontAwesomeIcon icon={faChevronRight} style={{ width: 12 }} /></button></div>}
             {closeoutProgress(endOfDay, parking).complete && parking === "unlocated" && <p style={{ fontSize: 13 }}>駐車写真は送信済みです。位置は運営が確認します。</p>}
           </div> : off && !session ? <div data-testid="off-day-home" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            <div data-testid="off-day-scene" style={{ height: 380, borderRadius: 22, overflow: "hidden" }}><SceneSurface mode="off" dark={isDark} failure={failure} /></div>
+            <div data-testid="off-day-scene" style={{ height: 380, borderRadius: 22, overflow: "hidden" }}><SceneSurface mode="off" dark={isDark || night} weather={weather} failure={failure} /></div>
             <div style={{ borderTop: "1px solid #DCE3EC", paddingTop: 17, display: "flex", flexDirection: "column", gap: 6 }}>
               <span style={{ color: "#526074", fontSize: 13, fontWeight: 600 }}>次の稼働</span>
               <button data-testid="off-next-shift" onClick={() => setTab("シフト")} style={{ minHeight: 42, display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}><strong style={{ flex: 1, fontSize: 23 }}>{nextShift ? displayShiftDate(nextPreviewShiftDate(todayInJapan())) : "予定なし"}</strong><FontAwesomeIcon icon={faChevronRight} style={{ width: 15, color: "#526074" }} /></button>
@@ -176,7 +181,7 @@ export function SessionShellReview({ ribbon = false }: { ribbon?: boolean }) {
       {scan && <CaptureReveal origin={ribbon ? ribbonOrigin : null} onCancel={() => closeCapture("start")}><CaptureReview cameraLayout={ribbon} target="in" purpose={scan} onComplete={() => { setRibbonOrigin(null); setSession(scan); if (scan === "work") setEndOfDay(null); setParking(null); setScan(null); setFuel(false); setEnding(false); setExpanded(true); }} onCancel={() => closeCapture("start")} /></CaptureReveal>}
       {ending && session && <CaptureReveal origin={ribbon ? ribbonOrigin : null} onCancel={() => closeCapture("end")}><CaptureReview cameraLayout={ribbon} target="out" purpose={session} onComplete={() => { setRibbonOrigin(null); if (session === "work") { const day = finishWork("2026-09-23", "2026-09-23"); setEndOfDay(reportSubmittedBeforeFinish ? submitDayReport(day, day.workDate) : day); setReportOpen(false); setTab("ホーム"); } setSession(null); setParking("pending"); setExpanded(false); setEnding(false); }} onCancel={() => closeCapture("end")} /></CaptureReveal>}
       {session && expanded && <SessionDragSurface blocked={ending} ribbonActive={dragging} scroll={sessionScroll} onClose={closeSheet} label={session === "work" ? "稼働中モーダル" : "車両移動中モーダル"}>
-        <div style={{ position: "absolute", inset: 0 }}><SceneSurface mode={session === "work" ? "working" : "moving"} immersive paused={paused} failure={failure} /></div>
+        <div style={{ position: "absolute", inset: 0 }}><SceneSurface mode={session === "work" ? "working" : "moving"} immersive dark={night} weather={weather} paused={paused} failure={failure} /></div>
         <div style={{ position: "absolute", inset: 0, background: SESSION_SHADE, pointerEvents: "none" }} />
         <div style={{ position: "absolute", top: 9, left: "calc(50% - 22px)", width: 44, height: 5, borderRadius: 3, background: "#FFFFFF88" }} />
         <div ref={sessionScroll} data-testid="session-scroll" style={{ position: "relative", height: "100%", overflowY: dragging ? "hidden" : "auto" }}><div style={{ minHeight: "100%", padding: "28px 24px 34px", display: "flex", flexDirection: "column", gap: 18 }}>

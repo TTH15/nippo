@@ -1,6 +1,6 @@
 # API・権限一覧
 
-この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 362 操作（249 ルート）。
+この表は `node scripts/generate-api-permissions.mjs` でAPIルートの実装から生成する。対象は 375 操作（262 ルート）。
 
 - 「入口の権限・条件」はルート先頭のガードを示す。会社・所有者・対象状態・追加権限などの処理内条件も適用されるため、この列だけで実行可否は確定しない。
 - `requireAuth(req, "DRIVER")` はDRIVERロール限定ではない。認証済み本人の操作を表し、所属状態も検証する。
@@ -27,6 +27,7 @@
 | `can_view_vehicles` | 車両の閲覧 | ○ | ○ | ○ | — |
 | `can_manage_vehicles` | 車両の管理 | ○ | — | — | — |
 | `can_view_vehicle_cost` | 車両の金額情報 | ○ | ○ | — | — |
+| `can_operate_base` | Base の利用 | ○ | — | — | — |
 | `can_view_billing` | 請求・取引先の閲覧 | ○ | ○ | ○ | — |
 | `can_view_sales` | 売上の閲覧 | ○ | ○ | — | — |
 | `can_view_profit` | 利益の閲覧 | ○ | ○ | — | — |
@@ -325,12 +326,30 @@
 | POST | `/api/auth/webauthn/register/options` | 認証・webauthn・register・optionsの作成・送信 | 認証（本人・対象範囲は処理内で確認） |
 | POST | `/api/auth/webauthn/register/verify` | 認証・webauthn・registerを検証 | 認証（本人・対象範囲は処理内で確認） |
 
-## 定期処理（2件）
+## ハコ虎 Base（11件）
+
+| Method | エンドポイント | APIの概要 | 入口の権限・条件 |
+| --- | --- | --- | --- |
+| POST | `/api/base/auth/end` | 担当者の交代・ログアウト。権限を失った後でも自分のログインは終了できる | Base専用トークン（本人のログインの終了だけ） |
+| POST | `/api/base/auth/options` | Baseのパスキー確認を開始する | 公開のBaseログイン開始。チャレンジを発行 |
+| POST | `/api/base/auth/verify` | パスキーを確かめ、Baseだけで使えるトークンを発行する | 公開のBaseログイン。署名・チャレンジ・can_operate_baseを検証 |
+| POST | `/api/base/handoffs` | 受渡しの記録。訂正・取り消しも correctsId を付けた新しい記録として送る | Base専用トークン＋can_operate_base |
+| POST | `/api/base/photos` | 受渡しの車体写真を非公開の保管場所へ保存し、受渡しの記録に渡すパスを返す | Base専用トークン＋can_operate_base |
+| GET | `/api/base/session` | ログイン中の担当者を確かめる | Base専用トークン＋can_operate_base |
+| GET | `/api/base/snapshot` | 今日・車両・相手・駐車場所・最近の受渡しを、同じ時点の内容でまとめて返す | Base専用トークン＋can_operate_base |
+| GET | `/api/base/vehicles/[id]` | 1台の受渡し履歴と車体写真。直していない傷は最初のページだけに付ける。続きは ?before=<最後の行のid> | Base専用トークン＋can_operate_base |
+| POST | `/api/base/vehicles/[id]/damages` | 傷を台帳から外す { damage: 傷のid, as: "repaired"（直した） \| "mistake"（付け間違い） } | Base専用トークン＋can_operate_base |
+| POST | `/api/base/vehicles/[id]/keys` | 鍵の追加 { label } または廃止 { retire: 鍵のid } | Base専用トークン＋can_operate_base |
+| POST | `/api/base/vehicles/resolve` | QRから車両を特定する。故障・整備中や、借りる期間を過ぎて未返却の車も、受け取るために通す | Base専用トークン＋can_operate_base |
+
+## 定期処理（4件）
 
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
 | GET | `/api/cron/daily-notifications` | 定期処理・daily notificationsの取得 | CRON_SECRETで認証する定期処理 |
 | GET | `/api/cron/finalize-reports` | 定期処理・finalize reportsの取得 | 個別条件を要確認 |
+| GET | `/api/cron/handoff-photos` | 保存だけされて受渡しに使われなかった車体写真を片付ける | 個別条件を要確認 |
+| GET | `/api/cron/operator-alerts` | 出勤していない人・駐車の記録がない人を、会社ごとに選んだ運営へ知らせる（10分ごと） | 個別条件を要確認 |
 
 ## 参加（2件）
 
@@ -471,12 +490,12 @@
 | Method | エンドポイント | APIの概要 | 入口の権限・条件 |
 | --- | --- | --- | --- |
 | POST | `/api/work/check-in` | 出勤打刻（チェックイン）。車両QRが先頭（§2） | 認証＋会社所属 |
-| POST | `/api/work/check-out` | 退勤打刻（チェックアウト）。★QRは最後（§3-0） | 認証＋会社所属 |
+| POST | `/api/work/check-out` | 業務終了の1段目。車両QRと点検写真を確認して保存する | 認証＋会社所属 |
 | POST | `/api/work/inspection-photo` | 車両点検写真（前後左右4方向）を非公開 Storage にアップロードし、保存パスを返す | 認証＋会社所属 |
 | GET | `/api/work/location` | 稼働・位置情報の取得 | 認証＋会社所属＋本人の稼働セッション |
 | POST | `/api/work/location` | 稼働・位置情報の作成・送信 | 認証＋会社所属＋本人の稼働セッション |
 | POST | `/api/work/meter-photo` | メーター写真を非公開 Storage にアップロードし、保存パスを返す | 認証＋会社所属 |
-| POST | `/api/work/parking` | 稼働・駐車の作成・送信 | 認証＋会社所属 |
+| POST | `/api/work/parking` | 駐車を記録して業務を終える。駐車を保存できなければ業務は終わらない | 認証＋会社所属 |
 | GET | `/api/work/photo-capture-tasks` | 稼働・撮影項目の取得 | 認証＋会社所属 |
 | POST | `/api/work/plate-photo` | QRが読めない時の退避ルート（vehicle-session-flow §8.5）で撮るナンバープレート写真を | 認証＋会社所属 |
 | GET | `/api/work/today` | ドライバーの当日の業務状態。アプリ復帰時の同期に使う | 認証＋会社所属 |

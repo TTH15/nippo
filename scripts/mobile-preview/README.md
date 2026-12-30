@@ -109,3 +109,9 @@ PC/390/320px・タッチ/キーボード・取消/動き軽減・撮影/送信�
 ### シフトの区切り・希望休提出（2026/09/24）
 
 `?screen=home-design&board=ribbon&state=shifts&revision=request-submit`。薄いグレーの列境界、便数の点、大きい年月表示。「希望休提出」は実ShiftRequestViewを再利用し、全休/便ごとの希望休を選んで提出できる。保存は架空fixtureのメモリのみで、確認カレンダー/日付詳細にも反映する。画面確認から提出失敗/締切取得失敗/受付終了を選べる。月移動はブラウザ向けwrapper、nativeは既存MonthPager。起動は `node scripts/serve-mobile-preview.mjs --port 3202`。
+
+### 現行アプリの報酬・撮影（2026/12/26）
+
+`?screen=rewards` は本番 `RewardsScreen`、`?screen=capture` は本番 `CaptureFlow` を架空データで表示。経費の追加・削除、削除の失敗（`&scenario=error`）、撮影中の中断確認を試せる。QR枠・側面撮影・カメラ・センサー・OSの確認ダイアログは代用品で、実機の動作は検証しない。
+
+`?screen=capture` の「側面を撮る向き」で、斜め・下向き・傾きのときにシャッターが止まる様子を試せる。判定は本体のコードで、センサーの動きだけを `scripts/preview-motion.ts` が代用する。Baseのプレビューにも同じ選択がある。
