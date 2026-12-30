@@ -99,7 +99,7 @@ function ToggleRow({
 }
 
 export function SettingsTab({ canWrite }: { canWrite: boolean }) {
-  const { data, isInitialLoading, refresh } = useApi<{ settings: Settings; alertCandidates: AlertCandidate[]; alertPeople: AlertPerson[] }>(
+  const { data, isInitialLoading, refresh } = useApi<{ settings: Settings; alertCandidates: AlertCandidate[]; alertPeople: AlertPerson[]; appCheckInSeen?: boolean }>(
     "/api/admin/notifications/settings",
     // フォーカス復帰の再検証で編集中のトグルが巻き戻らないようにする
     { revalidateOnFocus: false },
@@ -278,6 +278,12 @@ export function SettingsTab({ canWrite }: { canWrite: boolean }) {
             disabled={!canWrite}
             onChange={(v) => update({ alertCheckInEnabled: v })}
           >
+            {data?.appCheckInSeen === false && (
+              <div role="status" className="mb-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5 shrink-0" />
+                <span>この30日、アプリで出勤した人がいません。このままでは、予定のある全員を知らせます。</span>
+              </div>
+            )}
             <InlineSelect label="集合時刻からの時間" before="集合時刻の" value={settings.alertCheckInMinutes}
               values={OPERATOR_ALERT_CHOICES.alertCheckInMinutes} format={(v) => (v ? `${minutesLabel(v)}後` : "時刻ちょうど")} disabled={!canWrite}
               onChange={(v) => update({ alertCheckInMinutes: v })} />

@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({ rows: {} as Record<string, unknown>, fail: "", filters: [] as unknown[][] }));
 vi.mock("@/server/db/client", () => ({ supabase: { from: (table: string) => {
   const q: Record<string, unknown> = { then: (done: (v: unknown) => unknown) => Promise.resolve(mock.fail === table ? { data: null, error: { message: "x" } } : { data: mock.rows[table] ?? null, error: null }).then(done) };
-  for (const m of ["select", "eq", "neq", "maybeSingle"]) q[m] = (...args: unknown[]) => { mock.filters.push([table, m, ...args]); return q; };
+  for (const m of ["select", "eq", "neq", "in", "maybeSingle"]) q[m] = (...args: unknown[]) => { mock.filters.push([table, m, ...args]); return q; };
   return q;
 } } }));
 import { loadParkingNotice, parkingNoticeColumns, parkingNoticeFromRow } from "./parkingNotice";
@@ -20,9 +20,9 @@ it("設定がない会社は既定値で、自社の自分の予定だけを読�
 });
 it("便・コースの終了予定と単発案件を合わせて決める", async () => {
   mock.rows.org_notification_settings = { parking_arrival_enabled: false, parking_reminder_minutes: 30 };
-  mock.rows.shifts = [{ cycle_no: 2, meeting_time: null, end_time: null, courses: { meeting_time: "08:00:00", end_time: "15:00:00", course_cycles: [{ cycle_no: 2, meeting_time: "10:00:00", end_time: "17:00:00" }] } }];
+  mock.rows.shifts = [{ shift_date: "2026-12-28", cycle_no: 2, meeting_time: null, end_time: null, courses: { meeting_time: "08:00:00", end_time: "15:00:00", course_cycles: [{ shift_date: "2026-12-28", cycle_no: 2, meeting_time: "10:00:00", end_time: "17:00:00" }] } }];
   expect(await load()).toEqual({ arrivalMinutes: null, remindAt: ["2026-12-28T08:30:00.000Z"] });
-  mock.rows.spot_job_members = [{ spot_jobs: { meeting_time: "18:00:00", end_time: "20:00:00" } }];
+  mock.rows.spot_job_members = [{ spot_jobs: { job_date: "2026-12-28", meeting_time: "18:00:00", end_time: "20:00:00" } }];
   expect((await load())?.remindAt).toEqual(["2026-12-28T11:30:00.000Z"]);
 });
 it("読めなかったときは null を返し、アプリの予約を消さない", async () => {

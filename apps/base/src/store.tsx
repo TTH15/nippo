@@ -28,7 +28,9 @@ function useBaseState(platform: BasePlatform) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [records, setRecords] = useState<Record<string, Records>>({});
   const [drafts, setDraftState] = useState<Record<string, Draft>>({});
-  const [outbox, setOutbox] = useState<OutboxItem[]>([]);
+  const [stored, setOutbox] = useState<OutboxItem[]>([]);
+  // 同じ端末を使う別の会社の未送信は、件数も中身も見せない（記録は端末に残る）
+  const outbox = stored.filter(i => operator && i.operator.orgId === operator.orgId);
   const [unsaved, setUnsaved] = useState(false);
   const [online, setOnline] = useState(platform.isOnline());
   // 送信や保存が古い一覧を見ないよう、ref を正とする
@@ -71,7 +73,7 @@ function useBaseState(platform: BasePlatform) {
     if (!restored) return;
     const timer = setTimeout(() => void persist(), 400);
     return () => clearTimeout(timer);
-  }, [restored, drafts, outbox, persist]);
+  }, [restored, drafts, stored, persist]);
 
   /** ログインが切れたら画面を隠す。本人が再開すれば続きから使える。 */
   const failed = useCallback((e: unknown) => {
@@ -100,7 +102,7 @@ function useBaseState(platform: BasePlatform) {
     const session = activeRef.current;
     if (!session || !dataRef.current) return;
     const latest = latestHandoffId(dataRef.current, vehicleId);
-    setRecords(r => ({ ...r, [vehicleId]: { ...(r[vehicleId] ?? { handoffs: [], next: null, damages: [], at: 0 }), latest, status: "loading" } }));
+    setRecords(r => ({ ...r, [vehicleId]: { ...(r[vehicleId] ?? { handoffs: [], next: null, damages: [], contact: null, at: 0 }), latest, status: "loading" } }));
     try {
       const page = await platform.api.records(vehicleId, before);
       if (activeRef.current !== session) return;
@@ -175,11 +177,19 @@ function useBaseState(platform: BasePlatform) {
   }, [operator, persist, platform, send, updateDrafts, updateOutbox]);
 
   useEffect(() => platform.subscribeOnline(() => setOnline(platform.isOnline())), [platform]);
+  useEffect(() => {
+    if (!active) return;
+    touched.current = platform.now();
+    const timer = setInterval(() => { if (platform.now() - touched.current >= IDLE_MS) setLocked(true); }, 1000);
+    return () => clearInterval(timer);
+  }, [active, platform]);
   // 画面を隠している間は通信しない（無操作の時間がサーバー側で延びてしまう）。
   // 未送信は、記録した本人の分だけを、入り直したとき・電波が戻ったとき・1分ごとに送る
   useEffect(() => {
     if (!active) return;
     const run = async () => {
+      // 端末が眠っていた間に時間が過ぎていたら、通信せずに隠す
+      if (platform.now() - touched.current >= IDLE_MS) { setLocked(true); return; }
       if (online) for (const i of saved.current.outbox) {
         if (activeRef.current !== active) return;
         if (i.operator.id === active && waiting(i.status)) await send(i.input.requestId);
@@ -190,13 +200,7 @@ function useBaseState(platform: BasePlatform) {
     if (!online) return;
     const timer = setInterval(() => void run(), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [online, active, send, reload]);
-  useEffect(() => {
-    if (!active) return;
-    touched.current = platform.now();
-    const timer = setInterval(() => { if (platform.now() - touched.current >= IDLE_MS) setLocked(true); }, 1000);
-    return () => clearInterval(timer);
-  }, [active, platform]);
+  }, [online, active, platform, send, reload]);
 
   const edit = (change: (items: Record<string, Draft>) => Record<string, Draft>) => { if (operator) updateDrafts(operator.id, change); };
   const today = dayOf(platform.now());

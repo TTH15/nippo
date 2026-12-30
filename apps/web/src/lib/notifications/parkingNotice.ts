@@ -51,10 +51,24 @@ function endAt(work: PlannedWork): number | null {
   return overnight ? end + 24 * 3600_000 : end;
 }
 
-/** 駐車の記録がないと知らせる時刻。その日の一番遅い終了予定を基準にする。 */
+/** 予定より早く稼働を始めたとみなす範囲。 */
+export const EARLY_START_MS = 6 * 3600_000;
+const jstDate = (at: number) => new Date(at).toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+/** 稼働に関わる予定を探す日。日をまたぐ前日の便と、日付が変わる前に始めた翌日の便も含む。 */
+export const workDatesAround = (startedAt: string) => [-1, 0, 1].map(days => jstDate(Date.parse(startedAt) + days * 24 * 3600_000));
+
+/** 稼働に対応する予定。遅れて始めた前日の夜の便があればそれだけ、なければその日の予定と、すぐ始まる翌日の予定。 */
+export function worksForSession<T extends PlannedWork>(startedAt: string, works: readonly T[]): T[] {
+  const started = Date.parse(startedAt), [before, day, after] = workDatesAround(startedAt);
+  const overnight = works.filter(work => work.date === before && (endAt(work) ?? 0) > started);
+  if (overnight.length) return overnight;
+  return works.filter(work => work.date === day || (work.date === after && (workTime(work.date, work.startTime) ?? Infinity) - started <= EARLY_START_MS));
+}
+
+/** 駐車の記録がないと知らせる時刻。関わる予定の一番遅い終了予定を基準にする。 */
 export function parkingDueAt(startedAt: string, works: readonly PlannedWork[], afterMinutes: number, workHours: number): number {
   const started = Date.parse(startedAt);
-  const ends = works.map(endAt).filter((v): v is number => v !== null);
+  const ends = worksForSession(startedAt, works).map(endAt).filter((v): v is number => v !== null);
   const end = ends.length ? Math.max(...ends) : null;
   // 終了予定のあとに始めた稼働では、始めた直後に鳴ってしまうので使わない
   return end !== null && end > started ? end + afterMinutes * 60_000 : started + workHours * 3600_000;

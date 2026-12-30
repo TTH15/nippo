@@ -30,6 +30,7 @@ export function ParkingNoticeReview() {
   const [open, setOpen] = useState(false);
   const [meter, setMeter] = useState(false);
   const [spot, setSpot] = useState<ParkingSpotValue | null>("here");
+  const [placeName, setPlaceName] = useState("");
   const [listed, setListed] = useState(false);
   const [done, setDone] = useState("");
   const candidate = usableCandidate(state.watch, "s", state.now);
@@ -41,9 +42,9 @@ export function ParkingNoticeReview() {
     <div className="flex flex-wrap gap-2">{scenes.map(([label], i) => <button key={label} aria-pressed={scene === i} className={`min-h-11 rounded-lg border px-3 text-sm ${scene === i ? "bg-brand-900 text-white" : "bg-white"}`} onClick={() => choose(i)}>{label}</button>)}</div>
     <div data-testid="session-phone" style={{ maxWidth: 390, height: 720, margin: "0 auto", position: "relative", overflow: "auto", border: "1px solid #CBD5E1", borderRadius: 28, background: "#f6f7f8" }}>
       <style>{`[data-testid="session-phone"] [role="dialog"]{align-items:stretch!important}`}</style>
-      {open && !capture ? <div className="flex min-h-full flex-col justify-end"><div className="flex flex-col gap-4 rounded-t-2xl bg-white p-5"><ParkingRecord message={listed && !spot ? "現在地を取得できませんでした。停めた場所を選んでください。" : null} places={listed ? places : []} tasksError={false} busy={false} meterTaken={meter} stopped={candidate} spot={spot} onSpot={setSpot} tasks={[]} captured={{}} onMeter={() => setCapture(true)} onExtra={() => {}} onSubmit={() => {
+      {open && !capture ? <div className="flex min-h-full flex-col justify-end"><div className="flex flex-col gap-4 rounded-t-2xl bg-white p-5"><ParkingRecord message={listed && !spot ? "現在地を取得できませんでした。停めた場所を選んでください。" : null} places={listed ? places : null} placeName={placeName} onPlaceName={setPlaceName} tasksError={false} busy={false} meterTaken={meter} stopped={candidate} spot={spot} onSpot={setSpot} tasks={[]} captured={{}} onMeter={() => setCapture(true)} onExtra={() => {}} onSubmit={() => {
         if (scene === NO_GPS && spot === "here") { setListed(true); setSpot(null); return; }
-        const name = spot === "stop" ? candidate!.placeName : spot === "here" ? "いまいる場所" : places.find(p => spot === `place:${p.id}`)?.name;
+        const name = spot === "stop" ? candidate!.placeName : spot === "here" ? "いまいる場所" : spot === "other" ? placeName : places.find(p => spot === `place:${p.id}`)?.name;
         setOpen(false); setDone(`業務終了（${name}・架空）`);
       }} onClose={() => setOpen(false)} /></div></div>
         : <div className="p-5 pt-10 text-center"><p className="text-5xl font-semibold">{time}</p>

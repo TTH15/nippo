@@ -10,7 +10,7 @@ const row = (id: string, vehicleId: string, from: string | null, to: string | nu
   acknowledged: true, note: "", photos: [], correctsId: null, correctionReason: "", cancelled: false, ...extra,
 });
 const data = (vehicles: Vehicle[], handoffs: Handoff[] = [], extra: Partial<Snapshot> = {}): Snapshot => ({
-  vehicles, handoffs, places: [], assignments: [], people: [{ id: "a", name: "A", phone: null, photoRequired: true }, { id: "b", name: "B", phone: null, photoRequired: false }], ...extra,
+  vehicles, handoffs, places: [], assignments: [], people: [{ id: "a", name: "A", photoRequired: true }, { id: "b", name: "B", photoRequired: false }], ...extra,
 });
 
 describe("日付", () => {

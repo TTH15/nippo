@@ -32,7 +32,9 @@ export function WorkSessionProvider({ children }: { children: ReactNode }) {
   const [todaySessions, setTodaySessions] = useState<WorkSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [vehicles, setVehicles] = useState<SubmitVehicle[]>([]);
+  const [linked, setVehicles] = useState<SubmitVehicle[]>([]);
+  const [openVehicle, setOpenVehicle] = useState<SubmitVehicle | null>(null);
+  const vehicles = openVehicle && !linked.some(v => v.id === openVehicle.id) ? [...linked, openVehicle] : linked;
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -40,6 +42,7 @@ export function WorkSessionProvider({ children }: { children: ReactNode }) {
     try {
       const t = await fetchToday();
       setOpen(t.open);
+      setOpenVehicle(t.openVehicle ?? null);
       setAwaitingParking(!!t.open && t.awaitingParking === true);
       setTodaySessions(t.today ?? []);
       // 位置情報を許可していない人にも、記録忘れは知らせる

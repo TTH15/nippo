@@ -61,3 +61,6 @@ export function Modal({ visible, transparent, children, onRequestClose, accessib
   if (!visible) return null;
   return <div ref={ref} role="dialog" aria-modal="true" aria-label={accessibilityLabel} tabIndex={-1} className="rn-view" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onRequestClose?.(); } }} style={{ position: "fixed", inset: 0, zIndex: 30, outline: "none", background: transparent ? undefined : "#fff" }}>{children}</div>;
 }
+
+/** 端末の時計の行。ブラウザには無い。 */
+export const StatusBar = (_: { barStyle?: string; hidden?: boolean }) => null;

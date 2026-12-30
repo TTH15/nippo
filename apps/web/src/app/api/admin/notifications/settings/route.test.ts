@@ -5,7 +5,7 @@ const m = vi.hoisted(() => ({ upsert: vi.fn(), row: null as Record<string, unkno
 vi.mock("@/server/auth", () => ({ requirePermission: async () => ({ driverId: "boss" }), isAuthError: () => false }));
 vi.mock("@/server/db/tenant", () => ({ resolveOrgId: async () => "org" }));
 vi.mock("@/server/db/client", () => ({ supabase: { from: () => ({ upsert: m.upsert, select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: m.row, error: null }) }) }) }) } }));
-vi.mock("@/server/notifications/operatorAlert", async (original) => ({ ...await original<object>(), loadAlertCandidates: async () => [{ id: "boss", name: "見本", lineLinked: true, identityId: "secret" }], loadAlertPeople: async () => [{ id: "boss", name: "見本" }, { id: "taro", name: "太郎" }] }));
+vi.mock("@/server/notifications/operatorAlert", async (original) => ({ ...await original<object>(), hasRecentCheckIn: async () => false, loadAlertCandidates: async () => [{ id: "boss", name: "見本", lineLinked: true, identityId: "secret" }], loadAlertPeople: async () => [{ id: "boss", name: "見本" }, { id: "taro", name: "太郎" }] }));
 import { GET, PUT } from "./route";
 const put = (body: object) => PUT(new NextRequest("http://localhost/x", { method: "PUT", body: JSON.stringify(body) }));
 beforeEach(() => { m.upsert.mockReset().mockResolvedValue({ error: null }); m.row = null; });
@@ -16,6 +16,14 @@ it("届ける人を選ばずにアラートをオンにできない", async () =
   expect(m.upsert).not.toHaveBeenCalled();
   expect((await put({ alertCheckInEnabled: true, alertRecipientIds: ["boss", "boss"] })).status).toBe(200);
   expect(m.upsert.mock.calls[0][0]).toMatchObject({ org_id: "org", alert_check_in_enabled: true, alert_recipient_ids: ["boss"] });
+});
+it("届ける人を送らずにオンにしても、保存済みの人がいなければ断る", async () => {
+  expect((await put({ alertCheckInEnabled: true })).status).toBe(400);
+  m.row = { alert_check_in_enabled: true, alert_recipient_ids: ["boss"] };
+  expect((await put({ alertRecipientIds: [] })).status).toBe(400);
+  expect(m.upsert).not.toHaveBeenCalled();
+  expect((await put({ alertParkingEnabled: true })).status).toBe(200);
+  expect((await put({ alertCheckInEnabled: false, alertRecipientIds: [] })).status).toBe(200);
 });
 it("鳴らさない人は在籍中の人だけを保存し、外せば空に戻る", async () => {
   expect((await put({ alertMutedDriverIds: "taro" })).status).toBe(400);
@@ -33,5 +41,6 @@ it("権限をなくした人は選択から外して返し、identity は渡さ�
   const body = await (await GET(new NextRequest("http://localhost/x"))).json();
   expect(body.settings.alertRecipientIds).toEqual(["boss"]);
   expect(body.settings.alertMutedDriverIds).toEqual(["taro"]);
+  expect(body.appCheckInSeen).toBe(false);
   expect(body.alertCandidates).toEqual([{ id: "boss", name: "見本", lineLinked: true }]);
 });

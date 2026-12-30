@@ -3,7 +3,7 @@ import { requirePermission, isAuthError } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 import { parkingNoticeColumns, parkingNoticeFromRow } from "@/server/notifications/parkingNotice";
-import { loadAlertCandidates, loadAlertPeople, operatorAlertColumns, operatorAlertFromRow } from "@/server/notifications/operatorAlert";
+import { hasRecentCheckIn, loadAlertCandidates, loadAlertPeople, operatorAlertColumns, operatorAlertFromRow } from "@/server/notifications/operatorAlert";
 import { OPERATOR_ALERT_DEFAULTS, type AlertCandidate, type AlertPerson, type OperatorAlertSettings } from "@/lib/notifications/operatorAlert";
 import { PARKING_NOTICE_DEFAULTS, type ParkingNoticeSettings } from "@/lib/notifications/parkingNotice";
 
@@ -69,21 +69,24 @@ export async function GET(req: NextRequest) {
 
   let alertCandidates: AlertCandidate[];
   let alertPeople: AlertPerson[];
+  let appCheckInSeen: boolean;
   try {
-    const [candidates, people] = await Promise.all([loadAlertCandidates(orgId), loadAlertPeople(orgId)]);
+    const [candidates, people, seen] = await Promise.all([loadAlertCandidates(orgId), loadAlertPeople(orgId), hasRecentCheckIn(orgId)]);
+    appCheckInSeen = seen;
     alertPeople = people;
     alertCandidates = candidates.map(({ id, name, lineLinked }) => ({ id, name, lineLinked }));
   } catch (e) {
     console.error("[notification-settings] アラートの対象者の取得に失敗", e);
     return NextResponse.json({ error: "取得に失敗しました" }, { status: 500 });
   }
-  if (!data) return NextResponse.json({ settings: DEFAULTS, alertCandidates, alertPeople });
+  if (!data) return NextResponse.json({ settings: DEFAULTS, alertCandidates, alertPeople, appCheckInSeen });
 
   const selectable = new Set(alertCandidates.map((c) => c.id));
   const active = new Set(alertPeople.map((p) => p.id));
   return NextResponse.json({
     alertCandidates,
     alertPeople,
+    appCheckInSeen,
     settings: {
       assignmentEnabled: data.assignment_enabled,
       assignmentSendAt: toHHMM(data.assignment_send_at as string),
@@ -140,10 +143,16 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: "保存に失敗しました" }, { status: 500 });
     }
     if (ids.some((id) => !selectable.has(id))) return NextResponse.json({ error: "アラートを届ける人を選び直してください" }, { status: 400 });
-    if (!ids.length && (input.alertCheckInEnabled || input.alertParkingEnabled)) {
+    alertColumns.alert_recipient_ids = [...new Set(ids)];
+  }
+  // 送られていない項目は保存済みの値のまま残るので、合わせた結果で確かめる
+  if (["alert_check_in_enabled", "alert_parking_enabled", "alert_recipient_ids"].some((key) => key in alertColumns)) {
+    const { data: saved, error: savedError } = await supabase.from("org_notification_settings").select("*").eq("org_id", orgId).maybeSingle();
+    if (savedError) return NextResponse.json({ error: "保存に失敗しました" }, { status: 500 });
+    const next = { ...saved, ...alertColumns };
+    if ((next.alert_check_in_enabled || next.alert_parking_enabled) && !(next.alert_recipient_ids as string[] | null)?.length) {
       return NextResponse.json({ error: "アラートを届ける人を選んでください" }, { status: 400 });
     }
-    alertColumns.alert_recipient_ids = [...new Set(ids)];
   }
   if (input.alertMutedDriverIds !== undefined) {
     const ids = input.alertMutedDriverIds;

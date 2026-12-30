@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BasePlatform, Saved } from "../../apps/base/src/platform";
 import { BaseError, type Damage, type Handoff, type HandoffInput, type Operator, type Photo } from "../../apps/base/src/model/types";
-import { effectiveHandoffs, latestHandoffId, previousPhoto } from "../../apps/base/src/model/handoff";
+import { effectiveHandoffs, latestHandoffId, previousPhoto, vehicleState } from "../../apps/base/src/model/handoff";
 import front from "../preview-photos/front.jpg";
 import right from "../preview-photos/right.jpg";
 import rear from "../preview-photos/rear.jpg";
@@ -89,7 +89,8 @@ export async function createPreview(scenario: string) {
         check();
         if (failRecords) { failRecords = false; throw new BaseError("failed"); }
         const rows = data.handoffs.filter(h => h.vehicleId === vehicleId).reverse(), from = before ? rows.findIndex(h => h.id === before) + 1 : 0, page = rows.slice(from, from + 3);
-        return { handoffs: page, next: rows.length > from + 3 ? page[2].id : null, damages: before ? [] : damages.filter(d => d.vehicleId === vehicleId) };
+        const holder = vehicleState(data, find(vehicleId)).holder, phone = holder.kind === "person" ? data.people.findIndex(p => p.id === holder.personId) : -1;
+        return { contact: holder.kind === "person" && phone >= 0 ? { personId: holder.personId, phone: `090-0000-000${phone + 1}` } : null, handoffs: page, next: rows.length > from + 3 ? page[2].id : null, damages: before ? [] : damages.filter(d => d.vehicleId === vehicleId) };
       },
       uploadPhoto: async uri => { await wait(120); check(); const path = `saved/${uploaded.size}-${crypto.randomUUID()}`; uploaded.set(path, uri); return path; },
       resolveQr: async qr => { await wait(300); check(); return qr === "unknown" || qr === "revoked" ? { error: qr } : { vehicleId: qr }; },

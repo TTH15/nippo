@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
       driverId: driver.id, identityId: driver.identity_id, orgId: driver.org_id,
       tokenVersion: driver.token_version, sessionId,
     });
-    return NextResponse.json({ ...session, operator: { id: driver.id, name: driver.name } },
+    return NextResponse.json({ ...session, operator: { id: driver.id, name: driver.name, orgId: driver.org_id } },
       { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[Base] login error:", error);

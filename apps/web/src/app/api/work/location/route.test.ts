@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 
 const db = vi.hoisted(() => ({
   session: null as Record<string, unknown> | null,
-  upsert: vi.fn(async (_rows: unknown, _options?: unknown) => ({ error: null })),
+  rpc: vi.fn(async (_name: string, _args: { p_points: unknown[] }): Promise<{ data: boolean | null; error: unknown }> => ({ data: true, error: null })),
   filters: [] as Array<[string, string, unknown]>,
 }));
 
@@ -16,8 +16,8 @@ vi.mock("@/server/db/client", () => ({
       select() { return this; },
       eq(column: string, value: unknown) { db.filters.push([table, column, value]); return this; },
       async maybeSingle() { return { data: db.session, error: null }; },
-      upsert: db.upsert,
     }),
+    rpc: db.rpc,
   },
 }));
 
@@ -31,45 +31,31 @@ const post = (body: unknown) => POST(new NextRequest("http://localhost/api/work/
 
 beforeEach(() => {
   db.session = { id: sessionId, vehicle_id: "vehicle-1", purpose: "work", status: "open", started_at: new Date(Date.now() - 3600_000).toISOString(), ended_at: null };
-  db.upsert.mockClear();
+  db.rpc.mockClear();
   db.filters.length = 0;
 });
 
-const end = () => { db.session = { ...db.session, status: "closed", ended_at: new Date(Date.now() - 60_000).toISOString() }; };
-
 describe("業務中だけの位置更新", () => {
-  it("本人の業務中は複数の測位を保存する", async () => {
+  it("本人の業務として、確認と保存を1回で行う", async () => {
     const response = await post({ sessionId, positions: [point(), point()] });
-    expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ tracking: true });
-    expect(db.filters).toContainEqual(["vehicle_sessions", "org_id", "org-1"]);
-    expect(db.filters).toContainEqual(["vehicle_sessions", "recorded_by", "driver-1"]);
-    expect(db.upsert).toHaveBeenCalledOnce();
-    const rows = db.upsert.mock.calls[0][0] as Array<Record<string, unknown>>;
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ org_id: "org-1", vehicle_id: "vehicle-1", source: "gps", kind: "observation" });
+    expect(db.rpc).toHaveBeenCalledOnce();
+    expect(db.rpc.mock.calls[0]).toEqual(["record_work_locations", { p_org: "org-1", p_driver: "driver-1", p_session: sessionId, p_points: [expect.any(Object), expect.any(Object)] }]);
   });
-
-  it("業務が終わったら保存せず停止を返す", async () => {
-    end();
+  it("業務が終わっていたら停止を、本人の業務がなければ404を返す", async () => {
+    db.rpc.mockResolvedValueOnce({ data: false, error: null });
     expect(await (await post({ sessionId, positions: [point()] })).json()).toEqual({ tracking: false });
-    expect(db.upsert).not.toHaveBeenCalled();
+    db.rpc.mockResolvedValueOnce({ data: null, error: null });
+    expect((await post({ sessionId, positions: [point()] })).status).toBe(404);
+    db.rpc.mockResolvedValueOnce({ data: null, error: {} });
+    expect((await post({ sessionId, positions: [point()] })).status).toBe(500);
+    db.session = { ...db.session, status: "closed" };
     const check = await GET(new NextRequest(`http://localhost/api/work/location?sessionId=${sessionId}`));
     expect(await check.json()).toEqual({ tracking: false });
+    expect(db.filters).toContainEqual(["vehicle_sessions", "recorded_by", "driver-1"]);
   });
-
-  it("終了後に届いた分は、業務中の位置だけを保存する", async () => {
-    end();
-    const during = { ...point(), at: new Date(Date.now() - 600_000).toISOString() };
-    expect(await (await post({ sessionId, positions: [during, point()] })).json()).toEqual({ tracking: false });
-    const rows = db.upsert.mock.calls[0][0] as Array<Record<string, unknown>>;
-    expect(rows.map(row => row.at)).toEqual([during.at]);
-  });
-
-  it("測位値が不正な場合と本人のセッションがない場合は記録しない", async () => {
+  it("測位値が不正なら記録しない", async () => {
     expect((await post({ sessionId, positions: [{ ...point(), lat: null }] })).status).toBe(400);
-    db.session = null;
-    expect((await post({ sessionId, positions: [point()] })).status).toBe(404);
-    expect(db.upsert).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
   });
 });

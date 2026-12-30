@@ -3,6 +3,7 @@ import { requirePermission, isAuthError } from "@/server/auth";
 import { resolveOrgId } from "@/server/db/tenant";
 import { supabase } from "@/server/db/client";
 import { deliverStoredNotifications } from "@/server/notifications/dispatch";
+import { deliverableAlertIds } from "@/server/notifications/operatorAlert";
 import { isResendable, summarizeDeliveries, type DeliveryRow } from "@/server/notifications/delivery";
 import { fetchAllRows, IN_CLAUSE_BATCH_SIZE } from "@/server/aggregation/pagination";
 
@@ -136,7 +137,7 @@ export async function POST(req: NextRequest) {
       .select("notification_id, channel, status, error")
       .in("notification_id", ids as string[]);
     if (deliveryError) throw new Error("配信の記録を確認できませんでした");
-    const resendable = summarizeDeliveries(
+    const failed = summarizeDeliveries(
       ids as string[],
       (deliveryRows ?? []).map((row): DeliveryRow => ({
         notificationId: row.notification_id as string,
@@ -147,6 +148,8 @@ export async function POST(req: NextRequest) {
     )
       .filter((summary) => isResendable(summary.reason))
       .map((summary) => summary.notificationId);
+    // 運営へのアラートは、いまも届けてよい人にだけ送る
+    const resendable = await deliverableAlertIds(orgId, failed);
     if (resendable.length === 0) {
       return NextResponse.json({ ok: true, result: null, skipped: ids.length });
     }

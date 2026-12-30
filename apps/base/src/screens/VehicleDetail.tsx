@@ -25,6 +25,7 @@ export function VehicleDetail({ vehicle, onFlow, onOutbox }: { vehicle: Vehicle;
   const [recordId, setRecordId] = useState<string | null>(null);
   const state = vehicleState(data, vehicle);
   const holder = state.holder.kind === "person" ? person(state.holder.personId) : null;
+  const phone = holder && records?.contact?.personId === holder.id ? records.contact.phone : null;
   const overdue = state.dueBackOn && state.dueBackOn < today ? daysBetween(state.dueBackOn, today) : 0;
   const draft = drafts[vehicle.id];
   const unsent = outbox.some(i => i.input.vehicleId === vehicle.id);
@@ -50,7 +51,7 @@ export function VehicleDetail({ vehicle, onFlow, onOutbox }: { vehicle: Vehicle;
       <Card>
         <View className="min-h-11 flex-row items-center gap-3">
           <View className="flex-1 items-start gap-1.5"><Text className="text-[12px] text-brand-600">{state.holder.kind === "company" ? "駐車場所" : "持ち主"}</Text><HolderLabel holder={state.holder} /></View>
-          {holder?.phone && <Button icon="phone" label="電話" onPress={() => platform.call(holder.phone!)} />}
+          {phone && <Button icon="phone" label="電話" onPress={() => platform.call(phone)} />}
         </View>
         {state.since && <View className="flex-row flex-wrap gap-x-8 gap-y-3 border-t border-brand-100 pt-3">
           <Fact label={holder ? "渡した日時" : "受け取った日時"} value={formatStamp(state.since, today)} />

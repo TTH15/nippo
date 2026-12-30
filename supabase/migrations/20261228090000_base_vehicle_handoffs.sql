@@ -297,7 +297,8 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_photos) p WHERE NOT (p->>'path' = ANY (v_old_paths)) AND (
       NOT starts_with(p->>'path', p_org || '/' || p_operator || '/handoff-')
-      OR NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'vehicle-inspection-photos' AND o.name = p->>'path')
+      OR NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = 'vehicle-inspection-photos' AND o.name = p->>'path'
+        AND o.created_at > now() - interval '6 days')
       OR EXISTS (SELECT 1 FROM public.vehicle_inspection_photos u WHERE u.photo_path = p->>'path')))
     OR (old.id IS NULL AND i.vehicle_moved
       AND (SELECT count(*) FROM jsonb_array_elements(v_photos) p WHERE p->>'angle' IN ('front', 'right', 'rear', 'left')) < 4
@@ -428,12 +429,12 @@ BEGIN
 
   RETURN jsonb_build_object('vehicles', v_vehicles, 'handoffs', v_handoffs, 'assignments', v_assignments,
     'people', (SELECT coalesce(jsonb_agg(p.value ORDER BY p.value->>'name', p.value->>'id'), '[]') FROM (
-      SELECT jsonb_build_object('id', d.id, 'name', d.name, 'phone', nullif(btrim(d.phone), ''),
+      SELECT jsonb_build_object('id', d.id, 'name', d.name,
         'photoRequired', coalesce(r.handoff_photo_required, true), 'active', d.status = 'active' AND d.works_as_driver) AS value
       FROM public.drivers d LEFT JOIN public.driver_report_requirements r ON r.driver_id = d.id
       WHERE d.org_id = p_org AND ((d.status = 'active' AND d.works_as_driver) OR d.id = ANY (v_parties)
         OR d.id IN (SELECT w.recorded_by FROM public.vehicle_sessions w WHERE w.org_id = p_org AND w.status = 'open' AND w.vehicle_id = ANY (v_ids)))
-      UNION ALL SELECT jsonb_build_object('id', 'removed:' || x, 'name', x, 'phone', NULL, 'photoRequired', false, 'active', false) FROM unnest(v_removed) x) p),
+      UNION ALL SELECT jsonb_build_object('id', 'removed:' || x, 'name', x, 'photoRequired', false, 'active', false) FROM unnest(v_removed) x) p),
     'places', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'slots', coalesce((SELECT
         jsonb_agg(jsonb_build_object('id', s.id, 'label', s.label) ORDER BY length(s.label), s.label, s.id)
         FROM public.parking_slots s WHERE s.place_id = p.id AND s.org_id = p_org), '[]')) ORDER BY p.name, p.id), '[]')
@@ -451,12 +452,23 @@ $$;
 
 -- 直していない傷。新しい傷には、同じ向きの写真が前回残った受渡しから、見つけた受渡しまでの期間と、その間の持ち主を付ける。
 -- 会社にあった間は holders に null を入れる。前回の写真がなければ since は null（時期は分からない）。
+-- いま車を持っている人の電話番号。名簿の全員分は渡さず、車両を開いたときにその1人だけを返す。
+CREATE FUNCTION public.base_vehicle_contact(p_org uuid, p_vehicle uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT jsonb_build_object('personId', d.id, 'phone', btrim(d.phone)) FROM public.drivers d
+  WHERE d.org_id = p_org AND d.id::text = public.vehicle_holder(p_org, p_vehicle) AND nullif(btrim(d.phone), '') IS NOT NULL;
+$$;
+
 CREATE FUNCTION public.base_vehicle_damages(p_org uuid, p_vehicle uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'angle', d.angle, 'x', d.x, 'y', d.y, 'viewPath', d.view_path, 'path', d.photo_path,
       'isNew', d.is_new, 'note', coalesce(d.note, ''), 'foundAt', h.handed_at, 'operatorName', h.operator_name, 'since', b.handed_at,
       'holders', coalesce(w.holders, '[]')) ORDER BY h.seq DESC, d.angle, d.id), '[]')
   FROM public.vehicle_damages d JOIN public.vehicle_handoffs h ON h.id = d.handoff_id
+  -- 受け取った相手を訂正していたら、直したあとの人で示す
+  CROSS JOIN LATERAL (WITH RECURSIVE chain AS (SELECT h.id, h.from_driver_id, h.from_name, h.seq
+      UNION ALL SELECT c.id, c.from_driver_id, c.from_name, c.seq FROM public.vehicle_handoffs c JOIN chain p ON c.corrects_id = p.id)
+    SELECT from_driver_id, from_name FROM chain ORDER BY seq DESC LIMIT 1) f
   LEFT JOIN LATERAL (SELECT e.seq, e.handed_at FROM public.vehicle_handoffs_effective e
     JOIN public.vehicle_inspections n ON n.handoff_id = e.id JOIN public.vehicle_inspection_photos p ON p.inspection_id = n.id
     WHERE d.is_new AND e.org_id = p_org AND e.vehicle_id = p_vehicle AND e.seq < h.seq AND p.angle = d.angle
@@ -465,7 +477,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
     FROM (SELECT DISTINCT ON (t.name, t.id) t.id, t.name, t.seq FROM (
       SELECT public.handoff_party(e.to_driver_id, e.to_name) AS id, e.to_name AS name, e.seq FROM public.vehicle_handoffs_effective e
         WHERE e.org_id = p_org AND e.vehicle_id = p_vehicle AND e.vehicle_moved AND e.seq >= b.seq AND e.seq < h.seq
-      UNION ALL SELECT public.handoff_party(h.from_driver_id, h.from_name), h.from_name, h.seq) t ORDER BY t.name, t.id, t.seq) u) w ON b.seq IS NOT NULL
+      UNION ALL SELECT public.handoff_party(f.from_driver_id, f.from_name), f.from_name, h.seq) t ORDER BY t.name, t.id, t.seq) u) w ON b.seq IS NOT NULL
   WHERE d.org_id = p_org AND d.vehicle_id = p_vehicle AND d.closed_at IS NULL;
 $$;
 
@@ -562,11 +574,11 @@ REVOKE ALL ON FUNCTION public.handoff_party(uuid, text), public.vehicle_holder(u
   public.vehicle_stop_reason(uuid, date), public.record_vehicle_handoff(uuid, uuid, uuid, jsonb), public.vehicle_handoff_json(public.vehicle_handoffs),
   public.base_snapshot(uuid, date), public.base_vehicle_history(uuid, uuid, uuid, integer), public.save_vehicle_key(uuid, uuid, text, uuid),
   public.unused_handoff_photos(integer), public.set_driver_handoff_photo_requirement(uuid, uuid, boolean, boolean),
-  public.base_vehicle_damages(uuid, uuid), public.close_vehicle_damage(uuid, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+  public.base_vehicle_contact(uuid, uuid), public.base_vehicle_damages(uuid, uuid), public.close_vehicle_damage(uuid, uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.handoff_party(uuid, text), public.vehicle_holder(uuid, uuid, uuid, uuid), public.base_vehicle_access(uuid, uuid, date),
   public.vehicle_stop_reason(uuid, date), public.record_vehicle_handoff(uuid, uuid, uuid, jsonb), public.vehicle_handoff_json(public.vehicle_handoffs),
   public.base_snapshot(uuid, date), public.base_vehicle_history(uuid, uuid, uuid, integer), public.save_vehicle_key(uuid, uuid, text, uuid),
   public.unused_handoff_photos(integer), public.set_driver_handoff_photo_requirement(uuid, uuid, boolean, boolean),
-  public.base_vehicle_damages(uuid, uuid), public.close_vehicle_damage(uuid, uuid, uuid, uuid, text) TO service_role;
+  public.base_vehicle_contact(uuid, uuid), public.base_vehicle_damages(uuid, uuid), public.close_vehicle_damage(uuid, uuid, uuid, uuid, text) TO service_role;
 NOTIFY pgrst, 'reload schema';
 COMMIT;

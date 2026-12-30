@@ -52,7 +52,9 @@ try {
     GRANT USAGE ON SCHEMA storage TO service_role; GRANT ALL ON ALL TABLES IN SCHEMA storage TO service_role;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;`);
-  const files = readdirSync("supabase/migrations").filter(file => file.endsWith(".sql")).sort();
+  // 公開の順どおり、Base より後の日付のものを先に適用しても通ることを確かめる
+  const isBase = file => /_base_/.test(file);
+  const files = readdirSync("supabase/migrations").filter(file => file.endsWith(".sql")).sort((a, b) => isBase(a) - isBase(b) || a.localeCompare(b));
   sql(files.map(file => {
     const source = readFileSync(`supabase/migrations/${file}`, "utf8");
     return /^\s*BEGIN;/m.test(source) ? source : `BEGIN;\n${source}\nCOMMIT;`;
@@ -88,6 +90,8 @@ try {
     { vehicleId: BAD, personId: BEN, startsAt: "07:15", untilOn: today }, { vehicleId: CAR, personId: ANN, startsAt: "08:30", untilOn: day(2) }]);
   assert.deepEqual(first.people.map(p => p.name).sort(), ["別府 勉", "安藤 杏"].sort());
   assert.deepEqual(first.places, [{ id: YARD, name: "伏見車庫", slots: [{ id: SLOT, label: "A3" }] }]);
+  assert.doesNotMatch(JSON.stringify(first), /phone|090-/, "名簿の電話番号は一覧に含めない");
+  const contact = (vehicle = CAR, org = ORG) => service(`SELECT base_vehicle_contact('${org}','${vehicle}')`);
   const [main, spare] = car(first, CAR).keys.map(k => k.id);
   const loanKey = car(first, LOAN).keys[0].id;
 
@@ -99,6 +103,7 @@ try {
   const gave = give(ANN, { key_ids: [main, spare], photos: photos(["front", "right", "rear", "left", "extra:1"]), due_back_on: day(2), note: " すり傷 " });
   const g1 = save(gave);
   assert.equal(save({ ...gave, expected_latest_id: null }), g1, "応答が届かなかった再送で二重に作らない");
+  assert.deepEqual([JSON.parse(contact()), contact(CAR, ORG2), contact(BAD)], [{ personId: ANN, phone: "090-0000-0001" }, "", ""], "電話番号は、いま持っている人の分だけ");
   assert.deepEqual([holder(CAR), holder(CAR, main), counts()], [ANN, ANN, "1/2/5/0"], before);
   assert.equal(sql(`SELECT phase||recorded_by FROM vehicle_inspections WHERE handoff_id='${g1}'`), `pre${OP}`);
   fails(query({ ...gave, vehicle_id: BAD }), /22023/, "別の車に同じ再送番号は使えない");
@@ -124,6 +129,8 @@ try {
   fails(query(receive(BEN, { photos: [used] })), /BHO03/, "使用済みの写真を使い回せない");
   fails(query(receive(BEN, { photos: [{ angle: "front", path: `${ORG}/${OP}/handoff-none.jpg` }] })), /BHO03/, "保存されていない写真");
   fails(query(receive(BEN, { photos: photos(["front"], ANN) })), /BHO03/, "ほかの人が保存した写真");
+  const aged = photos(); sql(`UPDATE storage.objects SET created_at=now()-interval '6 days 1 hour' WHERE name='${aged[0].path}'`);
+  fails(query(receive(BEN, { photos: aged })), /BHO03/, "まもなく片付ける写真は使わず、送り直してもらう");
   fails(query(receive(BEN, { key_ids: [loanKey] })), /BHO04/, "ほかの車の鍵");
   fails(query(receive(BEN), { session: S2 }), /42501/, "他人のログイン");
   assert.equal(counts(), mark, "失敗したら何も残らない");
@@ -210,6 +217,16 @@ try {
   save(input(on({ corrects_id: fixed, correction_reason: "車両違い", cancelled: true })));
   assert.equal(damages(DENT).some(d => d.angle === "right"), false, "記録を取り消したら、そこで見つけた傷も外れる");
   assert.ok(damages(DENT).some(d => d.id === dent.id) && back);
+  // 見つけた受渡しの「渡した人」を直したら、期間の持ち主も直した人になる（CAL は最初の記録で前の持ち主が分からない）
+  const CAL = id(36); sql(`INSERT INTO vehicles(id,owner_org_id,number_numeric) VALUES ('${CAL}','${ORG}','816'); INSERT INTO drivers(id,name,role,company_code,org_id,status,works_as_driver) VALUES ('${id(15)}','千葉 蓮','DRIVER','T1','${ORG}','active',true)`);
+  const cal = change => ({ vehicle_id: CAL, ...change });
+  service(`SELECT set_driver_handoff_photo_requirement('${ORG}','${id(15)}',false,true)`);
+  save(receive(null, cal({ from_party: id(15), photos: photos() })));
+  const wrong = save(give(ANN, cal())); void wrong;
+  const found = save(receive(ANN, cal({ photos: marked({}) })));
+  assert.deepEqual(damages(CAL)[0].holders.map(h => h?.name ?? null), [null, "安藤 杏"]);
+  save({ ...receive(id(15), cal()), corrects_id: found, correction_reason: "相手違い" });
+  assert.ok(damages(CAL)[0].holders.some(h => h?.name === "千葉 蓮"), "直したあとの人を示す");
   const close = (as, { org = ORG, vehicle = DENT } = {}) => `SELECT close_vehicle_damage('${org}','${org === ORG ? OP : OTHER}','${vehicle}','${dent.id}','${as}')`;
   fails(close("repaired", { org: ORG2 }), /BHO04/, "他社の傷"); fails(close("repaired", { vehicle: CAR }), /BHO04/); fails(close("lost"), /22023/);
   assert.equal(service(close("repaired")), dent.id); assert.equal(service(close("repaired")), dent.id, "再送しても同じ結果"); fails(close("mistake"), /BHO04/);
@@ -220,7 +237,7 @@ try {
   service(`SELECT set_driver_handoff_photo_requirement('${ORG}','${ANN}',true,false)`);
 
   // ---- 設定・後片付け・直接アクセス ----
-  assert.equal(json(`SELECT driver_settings_overview('${ORG}',true,true)`).drivers[0].handoffPhoto, true);
+  assert.equal(json(`SELECT driver_settings_overview('${ORG}',true,true)`).drivers.find(d => d.id === ANN).handoffPhoto, true);
   fails(`SELECT set_driver_handoff_photo_requirement('${ORG}','${ANN}',false,false)`, /40001/);
   fails(`SELECT set_driver_handoff_photo_requirement('${ORG2}','${ANN}',false,true)`, /P0002/);
   sql(`UPDATE storage.objects SET created_at=now()-interval '8 days'; INSERT INTO storage.objects(bucket_id,name,created_at) VALUES ('vehicle-inspection-photos','${ORG}/${OP}/1-work.jpg','2020-01-01')`);

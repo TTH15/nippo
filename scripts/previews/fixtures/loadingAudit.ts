@@ -35,7 +35,7 @@ export const eventsFixture: PreviewFixture<null> = {
 };
 export const notificationsFixture: PreviewFixture<{ settings: typeof notificationSettings; fail: boolean }> = {
   id: "notifications", title: "通知", pathname: "/admin/notifications",
-  scenarios: { ...scenarios, "chat-loading": { label: "会話の読み込み中" }, "save-error": { label: "初回の保存に失敗" } },
+  scenarios: { ...scenarios, "chat-loading": { label: "会話の読み込み中" }, "save-error": { label: "初回の保存に失敗" }, "no-check-in": { label: "アプリで出勤した人がいない" } },
   createState: ({ scenario }) => ({ settings: { ...notificationSettings }, fail: scenario === "save-error" }),
   write: (state, { path, body }) => {
     if (path !== "/api/admin/notifications/settings") return undefined;
@@ -48,7 +48,7 @@ export const notificationsFixture: PreviewFixture<{ settings: typeof notificatio
     if (path === "/api/admin/notifications") return { lineConfigured: false, members: [], linkedCount: 0, recentBroadcasts: [] };
     if (path === "/api/admin/notifications/chats") return { threads: scenario === "empty" ? [] : [{ driverId: "driver-preview", name: "見本 太郎", blocked: false, lastMessage: "見本の会話", lastDirection: "outbound", lastAt: "2026-11-17T01:00:00Z", unreadCount: 0 }], totalUnread: 0 };
     if (path === "/api/admin/notifications/chats/driver-preview") return { driver: { id: "driver-preview", name: "見本 太郎", blocked: false }, messages: [] };
-    if (path === "/api/admin/notifications/settings") return { settings: { ...state.settings }, alertCandidates: scenario === "empty" ? [] : alertCandidates, alertPeople: scenario === "empty" ? [] : alertPeople };
+    if (path === "/api/admin/notifications/settings") return { settings: { ...state.settings }, alertCandidates: scenario === "empty" ? [] : alertCandidates, alertPeople: scenario === "empty" ? [] : alertPeople, appCheckInSeen: scenario !== "no-check-in" };
     if (path === "/api/admin/notifications/quota") return { configured: false, scope: null, quota: null };
     if (path.startsWith("/api/admin/notifications/")) return { items: [] };
     return undefined;

@@ -43,6 +43,11 @@ async function stopNativeTracking() {
   }
 }
 
+/** 業務を終える操作の間だけ測位を止める。終われなければ reconcileVehicleTracking で再開する。 */
+export async function pauseVehicleTracking() {
+  await stopNativeTracking().catch(() => {});
+}
+
 export async function stopVehicleTracking() {
   await SecureStore.deleteItemAsync(SESSION_KEY).catch(() => {});
   await stopNativeTracking().catch(() => {});

@@ -4,12 +4,12 @@ import type { Damage, Handoff, Operator, Person, Photo, Snapshot, Vehicle } from
 
 export const TODAY = "2026-12-26";
 export const START = Date.parse(`${TODAY}T08:12:00+09:00`);
-export const operators: Operator[] = [{ id: "op1", name: "森 彩花" }, { id: "op2", name: "藤井 健" }];
+export const operators: Operator[] = [{ id: "op1", name: "森 彩花", orgId: "org1" }, { id: "op2", name: "藤井 健", orgId: "org1" }, { id: "op3", name: "別会社 進", orgId: "org2" }];
 const at = (days: number, time: string) => new Date(`${addDays(TODAY, days)}T${time}:00+09:00`).toISOString();
 
 const people: Person[] = ([
   ["p1", "中村 翔", true], ["p2", "山本 大輔", true], ["p3", "小林 直樹", false], ["p4", "木村 遥", true], ["p5", "清水 亮", true], ["p6", "長谷川 健太郎", false], ["p7", "石田 舞", true],
-] as const).map(([id, name, photoRequired], i) => ({ id, name, photoRequired, phone: `090-0000-000${i + 1}` }));
+] as const).map(([id, name, photoRequired]) => ({ id, name, photoRequired }));
 
 const vehicle = (id: string, region: string, cls: string, kana: string, number: string, model: string, extra: Partial<Vehicle> = {}): Vehicle => ({
   id, model, plate: { id, number_prefix: region, number_class: cls, number_hiragana: kana, number_numeric: number, plate_color: "black" },

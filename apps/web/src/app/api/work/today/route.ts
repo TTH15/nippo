@@ -36,6 +36,13 @@ export async function GET(req: NextRequest) {
   ]);
 
   const open = openRes.data;
+  // 借りた車・途中で使用不可になった車も、終えるまでは画面に出す
+  const openVehicle = open
+    ? (await supabase
+        .from("vehicles") // tenant-scope-ok: 本人の稼働中セッションの車両だけ。他社から借りた車もある
+        .select("id, number_prefix, number_class, number_hiragana, number_numeric, manufacturer, brand, current_mileage, last_oil_change_mileage, oil_change_interval, is_ev")
+        .eq("id", open.vehicle_id).maybeSingle()).data
+    : null;
   const [inspection, parkingNotice] = open?.purpose === "work"
     ? await Promise.all([
         findPostInspection({ orgId, driverId: user.driverId, sessionId: open.id as string }),
@@ -46,6 +53,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     open: open ?? null,
+    openVehicle: openVehicle ?? null,
     awaitingParking: !!inspection,
     parkingNotice,
     today: todayRes.data ?? [],

@@ -9,13 +9,12 @@ export type VehicleKey = { id: string; label: string };
 export type Person = {
   id: string;
   name: string;
-  phone: string | null;
   /** 車体写真を必須にするか。Web 側で人ごとに決め、Base は従うだけ。 */
   photoRequired: boolean;
   /** 今は働いていない人。履歴と返却には出すが、渡す相手には出さない。 */
   active?: boolean;
 };
-export type Operator = { id: string; name: string };
+export type Operator = { id: string; name: string; orgId: string };
 export type Vehicle = {
   id: string;
   plate: VehiclePlateData;
@@ -84,8 +83,8 @@ export type Damage = {
   /** その間の持ち主。null は会社。 */
   holders: ({ id: string; name: string } | null)[];
 };
-/** 1台の履歴。新しい順。写真の閲覧URLは10分で切れる。 */
-export type VehicleRecords = { handoffs: Handoff[]; next: string | null; damages: Damage[] };
+/** 1台の履歴。新しい順。写真の閲覧URLは10分で切れる。contact は、いま車を持っている人の電話番号。 */
+export type VehicleRecords = { handoffs: Handoff[]; next: string | null; damages: Damage[]; contact: { personId: string; phone: string } | null };
 export type Snapshot = {
   vehicles: Vehicle[];
   people: Person[];

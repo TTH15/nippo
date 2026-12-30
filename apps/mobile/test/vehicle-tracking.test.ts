@@ -5,7 +5,7 @@ const { mock, storage } = vi.hoisted(() => {
   const storage = { getItem: async (k: string) => store.get(k) ?? null, setItem: async (k: string, v: string) => { store.set(k, v); }, removeItem: async (k: string) => { store.delete(k); } };
   return { storage, mock: {
   store, running: false, tracking: true, online: true,
-  sent: [] as { sessionId: string; positions: { at: string }[] }[], task: null as unknown as (event: unknown) => Promise<void>, clearParking: vi.fn(async () => {}),
+  sent: [] as { sessionId: string; positions: { at: string }[] }[], task: null as unknown as (event: unknown) => Promise<void>, clearParking: vi.fn(async () => {}), today: async (): Promise<unknown> => ({ open: null }),
 } }; });
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: storage }));
 vi.mock("expo-secure-store", () => ({ getItemAsync: storage.getItem, setItemAsync: storage.setItem, deleteItemAsync: storage.removeItem }));
@@ -16,6 +16,8 @@ vi.mock("expo-location", () => {
     hasStartedLocationUpdatesAsync: async () => mock.running, startLocationUpdatesAsync: async () => { mock.running = true; }, stopLocationUpdatesAsync: async () => { mock.running = false; } };
 });
 vi.mock("../src/parkingNotice", () => ({ askParkingNotice: async () => {}, clearParking: mock.clearParking, trackParking: async () => {}, watchParking: async () => {} }));
+vi.mock("../src/api/work", () => ({ fetchToday: () => mock.today() }));
+import { FinishUnknownError, finishWork, settleFinish } from "../src/finishWork";
 import { activeTrackingSessionId, reconcileVehicleTracking, startVehicleTracking } from "../src/backgroundVehicleLocation";
 
 const fix = () => mock.task({ data: { locations: [{ timestamp: Date.now(), coords: { latitude: 35, longitude: 135, accuracy: 10 } }] }, error: null });
@@ -48,4 +50,29 @@ it("終わる前にたまった位置は、止めるときに送る", async () =
 it("ほかの端末や運営側で終わったときは、次の送信で止まる", async () => {
   await startVehicleTracking("s"); mock.tracking = false; await fix();
   expect(mock.running).toBe(false); expect(await activeTrackingSessionId()).toBeNull();
+});
+
+const today = (id: string | null) => { mock.today = async () => ({ open: id ? { id } : null }); };
+it("業務を終える操作の間は測位を止め、たまった位置を先に送る", async () => {
+  await startVehicleTracking("s"); mock.online = false; await fix(); mock.online = true;
+  const send = vi.fn(async () => { expect(mock.running).toBe(false); expect(mock.sent).toHaveLength(1); });
+  await finishWork("s", send);
+  expect(send).toHaveBeenCalledOnce(); expect(mock.running).toBe(false); expect(await activeTrackingSessionId()).toBeNull();
+});
+it("応答だけ届かず、サーバーでは終わっていたら成功にする", async () => {
+  await startVehicleTracking("s"); today(null);
+  await finishWork("s", async () => { throw new TypeError("network"); });
+  expect(mock.running).toBe(false); expect(await activeTrackingSessionId()).toBeNull();
+});
+it("まだ業務中なら、測位を再開して失敗を伝える", async () => {
+  await startVehicleTracking("s"); today("s");
+  await expect(finishWork("s", async () => { throw new Error("写真を撮影してください"); })).rejects.toThrow("写真を撮影してください");
+  expect(mock.running).toBe(true); expect(await activeTrackingSessionId()).toBe("s");
+});
+it("終わったか確かめられない間は測位を止めたままにし、確かめられたら状態に合わせる", async () => {
+  await startVehicleTracking("s"); mock.today = async () => { throw new TypeError("offline"); };
+  await expect(finishWork("s", async () => { throw new TypeError("offline"); })).rejects.toBeInstanceOf(FinishUnknownError);
+  expect(mock.running).toBe(false); expect(await activeTrackingSessionId()).toBe("s");
+  today("s"); expect(await settleFinish("s")).toBe("working"); expect(mock.running).toBe(true);
+  today(null); expect(await settleFinish("s")).toBe("finished"); expect(mock.running).toBe(false);
 });

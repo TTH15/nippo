@@ -1,6 +1,6 @@
 import { VehicleIdentity } from "../components/VehiclePlate";
 import { workCaptureSteps } from "../capture/steps";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, View, Text, Pressable, ActivityIndicator, ScrollView } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useNavigation } from "@react-navigation/native";
@@ -16,7 +16,8 @@ import {
   type GpsStatus,
 } from "../api/work";
 import { getGps } from "../location";
-import { drainQueuedVehicleLocations, startVehicleTracking, stopVehicleTracking } from "../backgroundVehicleLocation";
+import { startVehicleTracking } from "../backgroundVehicleLocation";
+import { FinishUnknownError, finishWork, settleFinish } from "../finishWork";
 import { clearParking, onParkingNotice, parkingCandidate } from "../parkingNotice";
 import type { ParkingCandidate } from "../parkingCandidate";
 import type { ParkingSpotPlace, ParkingSpotValue } from "../components/ParkingSpot";
@@ -139,11 +140,37 @@ export function WorkScreen() {
   // 稼働中に登録車庫で止まった位置。記録する位置は本人が確かめてから送る
   const [stopped, setStopped] = useState<ParkingCandidate | null>(null);
   const [spot, setSpot] = useState<ParkingSpotValue | null>("here");
-  const [parkingPlaces, setParkingPlaces] = useState<ParkingSpotPlace[]>([]);
+  const [parkingPlaces, setParkingPlaces] = useState<ParkingSpotPlace[] | null>(null);
+  const [placeName, setPlaceName] = useState("");
   const [gpsStatus, setGpsStatus] = useState<GpsStatus | null>(null);
+  const meterPath = useRef<{ photo: string; path: string } | null>(null);
+  /** 終了が届いたか分からないままの業務。送り直すときも、最初に終えた時刻を使う。 */
+  const unconfirmed = useRef<{ sessionId: string; at: string } | null>(null);
+
+  /** 送信して業務を終える。終わったと確かめられないときは例外にする。 */
+  async function finish(sessionId: string, send: (confirmedAt: string) => Promise<unknown>) {
+    const at = unconfirmed.current?.sessionId === sessionId ? unconfirmed.current.at : new Date().toISOString();
+    try {
+      await finishWork(sessionId, () => send(at));
+      unconfirmed.current = null;
+    } catch (e) {
+      unconfirmed.current = e instanceof FinishUnknownError ? { sessionId, at } : null;
+      throw e;
+    }
+  }
+  /** 送り直さずに閉じるとき。終わっていれば終了を映し、まだ業務中なら位置の共有を続ける。 */
+  async function leaveFinish() {
+    const pending = unconfirmed.current;
+    if (!pending) return;
+    const state = await settleFinish(pending.sessionId);
+    if (!state) return;
+    unconfirmed.current = null;
+    if (state === "finished") { setWorkMsg("業務を終了しました。"); await reload(); }
+  }
   async function openParkingSheet(sessionId: string) {
     setWorkMsg(null);
-    setParkingPlaces([]);
+    setParkingPlaces(null);
+    setPlaceName("");
     const candidate = await parkingCandidate(sessionId).catch(() => null);
     setStopped(candidate);
     // 車庫を離れたあとは、車で出たのか人だけ離れたのか分からないので選んでもらう
@@ -159,29 +186,28 @@ export function WorkScreen() {
     setWorkMsg(null);
     try {
       const placeId = spot.startsWith("place:") ? spot.slice(6) : null;
-      const gps = placeId ? null : spot === "stop" && stopped
+      const gps = placeId || spot === "other" ? null : spot === "stop" && stopped
         ? { status: "captured" as const, lat: stopped.fix.lat, lng: stopped.fix.lng, accuracyM: stopped.fix.accuracyM, fixAt: stopped.fix.at }
         : await getGps();
       if (gps && (gps.status !== "captured" || gps.lat == null || gps.lng == null)) {
-        // 屋内や許可なしでも業務を終えられるように、登録車庫から選んでもらう
-        const places = parkingPlaces.length ? parkingPlaces
-          : (await apiFetch<{ places: ParkingSpotPlace[] }>("/api/reports/parking-places")).places ?? [];
-        setParkingPlaces(places);
-        if (places.length) setSpot(null);
+        // 屋内や許可なしでも業務を終えられるように、登録車庫か場所の名前で記録してもらう
+        setParkingPlaces(parkingPlaces ?? await apiFetch<{ places: ParkingSpotPlace[] }>("/api/reports/parking-places").then(r => r.places ?? []).catch(() => []));
+        setSpot(null);
         setGpsStatus(gps.status);
-        throw new Error(places.length ? "現在地を取得できませんでした。停めた場所を選んでください。" : "現在地を取得できませんでした。位置情報の許可を確かめて、もう一度お試しください。");
+        throw new Error("現在地を取得できませんでした。停めた場所を選んでください。");
       }
-      const { path: odometerPhotoPath } = await uploadMeterPhoto(meterPhoto);
-      const additionalPhotos = await uploadExtra("parking");
-      await drainQueuedVehicleLocations().catch(() => {});
-      await apiFetch("/api/work/parking", {
-        method: "POST",
-        body: JSON.stringify({ sessionId: open.id, odometerPhotoPath, additionalPhotos,
-          ...(gps
-            ? { detectedBy: spot === "stop" ? "stop" : "session_end", coords: { lat: gps.lat, lng: gps.lng, accuracyM: gps.accuracyM, fixAt: gps.fixAt } }
-            : { placeId, gpsStatus }) }),
+      await finish(open.id, async confirmedAt => {
+        if (meterPath.current?.photo !== meterPhoto) meterPath.current = { photo: meterPhoto, path: (await uploadMeterPhoto(meterPhoto)).path };
+        const additionalPhotos = await uploadExtra("parking");
+        await apiFetch("/api/work/parking", {
+          method: "POST",
+          body: JSON.stringify({ sessionId: open.id, odometerPhotoPath: meterPath.current.path, additionalPhotos, confirmedAt,
+            ...(gps
+              ? { detectedBy: spot === "stop" ? "stop" : "session_end", coords: { lat: gps.lat, lng: gps.lng, accuracyM: gps.accuracyM, fixAt: gps.fixAt } }
+              : { ...(placeId ? { placeId } : { placeName: placeName.trim() }), gpsStatus }) }),
+        });
       });
-      await stopVehicleTracking();
+      meterPath.current = null;
       setParkingMeterBase64(null);
       setParkingSheetOpen(false);
       setExtraShots({}); setExtraPaths({});
@@ -473,39 +499,44 @@ export function WorkScreen() {
     try {
       const gps = await getGps();
       const inspectionPhotos = [...outInspectionPaths];
-      for (const shot of outInspectionShots) {
-        if (inspectionPhotos.some(photo => photo.angle === shot.angle)) continue;
-        try {
-          const { path } = await uploadInspectionPhoto(shot.base64);
-          inspectionPhotos.push({ angle: shot.angle, path });
-        } catch {
-          setOutInspectionPaths(inspectionPhotos);
-          throw new Error("点検写真を送信できませんでした。写真を残しています。もう一度送信してください。");
+      let ended = handedOver;
+      const send = async (confirmedAt?: string) => {
+        for (const shot of outInspectionShots) {
+          if (inspectionPhotos.some(photo => photo.angle === shot.angle)) continue;
+          try {
+            const { path } = await uploadInspectionPhoto(shot.base64);
+            inspectionPhotos.push({ angle: shot.angle, path });
+          } catch {
+            setOutInspectionPaths(inspectionPhotos);
+            throw new Error("点検写真を送信できませんでした。写真を残しています。もう一度送信してください。");
+          }
         }
-      }
-      setOutInspectionPaths(inspectionPhotos);
-      const additionalPhotos = await uploadExtra("end");
-      const res = await checkOut({
-        sessionId: open.id,
-        handedOver,
-        ...(outToken
-          ? { token: outToken }
-          : { method: outMethod, vehicleId: outFallbackVehicle!.id, platePhotoPath: outPlatePhotoPath, fallbackReason: outFallbackReason }),
-        odometer: null, // 写真からの解析値はサーバー側で別途確定する。
-        lat: gps.lat,
-        lng: gps.lng,
-        gpsStatus: gps.status,
-        inspectionPhotos: [...inspectionPhotos, ...additionalPhotos],
-      });
-      if (!res.ok) {
-        setWorkMsg(res.message ?? "業務終了に失敗しました。");
-        return;
-      }
-      if (handedOver) await stopVehicleTracking();
+        setOutInspectionPaths(inspectionPhotos);
+        const additionalPhotos = await uploadExtra("end");
+        const res = await checkOut({
+          sessionId: open.id,
+          handedOver,
+          confirmedAt,
+          ...(outToken
+            ? { token: outToken }
+            : { method: outMethod, vehicleId: outFallbackVehicle!.id, platePhotoPath: outPlatePhotoPath, fallbackReason: outFallbackReason }),
+          odometer: null, // 写真からの解析値はサーバー側で別途確定する。
+          lat: gps.lat,
+          lng: gps.lng,
+          gpsStatus: gps.status,
+          inspectionPhotos: [...inspectionPhotos, ...additionalPhotos],
+        });
+        if (!res.ok) throw new Error(res.message ?? "業務終了に失敗しました。");
+        // 前の送信ですでに終わっていたときも、終わったものとして扱う
+        if (res.session?.status === "closed") ended = true;
+      };
+      if (handedOver) await finish(open.id, send);
+      else await send();
+      if (ended && !handedOver) await settleFinish(open.id);
       cancelOut();
       clearExtra("end");
       await reload();
-      if (handedOver) setWorkMsg("業務を終了しました。");
+      if (ended) setWorkMsg("業務を終了しました。");
       else await openParkingSheet(open.id);
     } catch (e) {
       setWorkMsg(errMsg(e));
@@ -853,7 +884,7 @@ export function WorkScreen() {
           </Pressable>
           <Pressable
             className="px-4 bg-brand-100 rounded-lg py-3 items-center active:opacity-80"
-            onPress={cancelOut}
+            onPress={() => { cancelOut(); void leaveFinish(); }}
             disabled={busy}
           >
             <Text className="text-brand-600">やめる</Text>
@@ -874,8 +905,8 @@ export function WorkScreen() {
 
       <BottomSheet visible={parkingSheetOpen && captureFor === null} scrollable>
         <ParkingRecord message={workMsg} tasksError={photoTasksError} busy={busy || extraCapturing} meterTaken={!!parkingMeterBase64}
-          places={parkingPlaces} stopped={stopped} spot={spot} onSpot={setSpot} tasks={tasksFor("parking")} captured={Object.fromEntries(Object.keys(extraShots).map(id => [id, true]))}
-          onMeter={startParkingCapture} onExtra={task => void captureExtra(task)} onSubmit={() => { if (parkingMeterBase64) void completeParking(parkingMeterBase64); }} onClose={() => setParkingSheetOpen(false)} />
+          places={parkingPlaces} placeName={placeName} onPlaceName={setPlaceName} stopped={stopped} spot={spot} onSpot={setSpot} tasks={tasksFor("parking")} captured={Object.fromEntries(Object.keys(extraShots).map(id => [id, true]))}
+          onMeter={startParkingCapture} onExtra={task => void captureExtra(task)} onSubmit={() => { if (parkingMeterBase64) void completeParking(parkingMeterBase64); }} onClose={() => { setParkingSheetOpen(false); void leaveFinish(); }} />
       </BottomSheet>
 
       {/* ホームからの日報シート。稼働中も送れる。 */}

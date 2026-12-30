@@ -46,6 +46,12 @@ jobs:
         run: node scripts/check-native-dependencies.mjs
       - name: Verify auth in a network-isolated DB
         run: node scripts/tests/auth-security-db.mjs
+      - name: Verify work finish and Base storage in network-isolated DBs
+        run: |
+          docker pull postgres:17
+          node scripts/tests/work-finish-db.mjs
+          node scripts/tests/base-sessions-db.mjs
+          node scripts/tests/base-handoffs-db.mjs
       - name: Run mobile auth tests
         run: npm -w @repo/mobile test -- --maxWorkers=2
       - name: Run Base tests
