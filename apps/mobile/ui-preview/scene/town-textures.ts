@@ -34,15 +34,25 @@ export function shadeTexture() {
   return texture(out, width, height);
 }
 
+// 凹凸の傾きと大きなむら。色ではなく値として読む。
+export function surfaceNoise() {
+  const { width, height, pixels } = raw("rough"), out = new Uint8Array(width * height * 4).fill(255);
+  for (let i = 0; i < width * height; i++) for (let c = 0; c < 3; c++) out[i * 4 + c] = pixels[i * 3 + c];
+  return texture(out, width, height);
+}
+/** 店先の画像（street-light.ts）。横は街の1周、縦は高さ。 */
+export function streetTexture(pixels: Uint8Array, width: number, height: number) { const t = texture(pixels, width, height, true); t.wrapT = T.ClampToEdgeWrapping; return t; }
+
 // 下半分=店内、左上=窓、右上=無地。灯る面を1回で描く。
 export const LIT = { shop: [.01, .01, .98, .48], glass: [.01, .51, .48, .48], plain: [.75, .75, 0, 0] } as const;
-export function litTexture() {
+export const litTexture = () => texture(litPixels(), 256, 256, true);
+export function litPixels() {
   const size = 256, out = new Uint8Array(size * size * 4).fill(255), shop = raw("shop"), glass = raw("glass");
   for (let y = 0; y < 128; y++) for (let x = 0; x < size; x++) {
     for (let c = 0; c < 3; c++) out[(y * size + x) * 4 + c] = shop.pixels[(y * size + x) * 3 + c];
     if (x < 128) for (let c = 0; c < 3; c++) out[((y + 128) * size + x) * 4 + c] = glass.pixels[y * 128 + x];
   }
-  return texture(out, size, size, true);
+  return out;
 }
 
 // 地平線の色は霧と同じにし、上へ行くほど濃くする。
