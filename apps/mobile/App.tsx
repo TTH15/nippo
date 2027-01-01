@@ -23,6 +23,7 @@ import { WorkScreen } from "./src/screens/WorkScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { WorkSessionProvider } from "./src/WorkSessionContext";
 import { stopVehicleTracking } from "./src/backgroundVehicleLocation";
+import { clearShiftWidget } from "./src/widgets/shiftWidgetSync";
 import { flushAuthStorage } from "./src/auth/secureStoreStorage";
 import { WorkingMiniBar } from "./src/components/WorkingMiniBar";
 
@@ -56,7 +57,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    bootstrap(() => { void stopVehicleTracking(); setDriver(null); })
+    bootstrap(() => { void stopVehicleTracking(); clearShiftWidget(); setDriver(null); })
       .then(() => {
         const restored = getStoredDriver();
         setDriver(restored);
@@ -68,7 +69,7 @@ export default function App() {
 
   const logout = () => {
     void revokeSession(getApiBaseUrl(), getToken())
-      .then(async () => { await stopVehicleTracking(); clearAuth(); await flushAuthStorage(); })
+      .then(async () => { await stopVehicleTracking(); clearAuth(); clearShiftWidget(); await flushAuthStorage(); })
       .then(() => setDriver(null))
       .catch(() => Alert.alert("ログアウトできませんでした", "通信または端末への保存に失敗しました。もう一度お試しください。"));
   };

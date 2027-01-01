@@ -4,6 +4,7 @@ import * as TaskManager from "expo-task-manager";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { ParkingPlace } from "./parkingCandidate";
 import { askParkingNotice, clearParking, trackParking, watchParking } from "./parkingNotice";
+import { clearWorkDisplay } from "./workDisplay";
 
 const TASK_NAME = "hakotora-vehicle-location";
 const SESSION_KEY = "hakotora_tracking_session";
@@ -53,6 +54,7 @@ export async function stopVehicleTracking() {
   await stopNativeTracking().catch(() => {});
   await serialize(() => AsyncStorage.removeItem(QUEUE_KEY)).catch(() => {});
   await clearParking().catch(() => {});
+  await clearWorkDisplay().catch(() => {});
 }
 
 /** 駐車の候補に使う登録車庫。読めなくても稼働と位置の記録は止めない。 */

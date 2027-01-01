@@ -1,9 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
 import { apiFetch } from "@repo/core/api";
 import type { SubmitVehicle } from "@repo/core/types";
 import { fetchToday, type WorkSession } from "./api/work";
 import { reconcileVehicleTracking } from "./backgroundVehicleLocation";
 import { planParkingNotice } from "./parkingNotice";
+import { syncWorkDisplay } from "./workDisplay";
+import { refreshShiftWidget } from "./widgets/shiftWidgetSync";
 
 // 稼働セッション（出退勤）の状態をアプリ全体で共有する。
 // 業務ホーム（WorkScreen）だけでなく、他画面下部の「稼働中ミニバー」（Spotify 型業務中モード）
@@ -47,6 +50,7 @@ export function WorkSessionProvider({ children }: { children: ReactNode }) {
       setTodaySessions(t.today ?? []);
       // 位置情報を許可していない人にも、記録忘れは知らせる
       if (t.open?.purpose === "work" && t.parkingNotice) void planParkingNotice(t.open.id, t.parkingNotice).catch(() => {});
+      void syncWorkDisplay(t.open).catch(() => {});
       void reconcileVehicleTracking(t.open?.purpose === "work" ? t.open.id : null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "通信に失敗しました");
@@ -61,6 +65,19 @@ export function WorkSessionProvider({ children }: { children: ReactNode }) {
       .then((d) => setVehicles(d.vehicles ?? []))
       .catch(() => setVehicles([]));
   }, [reload]);
+
+  // アプリの外の表示（ロック画面・ウィジェット）は、開くたびに合わせる。操作中の画面は読み直さない。
+  useEffect(() => {
+    void refreshShiftWidget().catch(() => {});
+    let last = Date.now();
+    const subscription = AppState.addEventListener("change", state => {
+      if (state !== "active" || Date.now() - last < 60_000) return;
+      last = Date.now();
+      void fetchToday().then(t => syncWorkDisplay(t.open)).catch(() => {});
+      void refreshShiftWidget().catch(() => {});
+    });
+    return () => subscription.remove();
+  }, []);
 
   return (
     <WorkSessionCtx.Provider value={{ open, awaitingParking, todaySessions, loading, loadError, vehicles, reload }}>

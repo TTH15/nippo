@@ -18,6 +18,7 @@ import {
 import { getGps } from "../location";
 import { startVehicleTracking } from "../backgroundVehicleLocation";
 import { FinishUnknownError, finishWork, settleFinish } from "../finishWork";
+import { onAppLink } from "../appLinks";
 import { clearParking, onParkingNotice, parkingCandidate } from "../parkingNotice";
 import type { ParkingCandidate } from "../parkingCandidate";
 import type { ParkingSpotPlace, ParkingSpotValue } from "../components/ParkingSpot";
@@ -325,6 +326,10 @@ export function WorkScreen() {
   // 駐車の通知から開いたとき。撮影や入力の途中なら、そちらを続けてもらう
   const [noticeSession, setNoticeSession] = useState<string | null>(null);
   useEffect(() => onParkingNotice(setNoticeSession), []);
+  useEffect(() => onAppLink(link => {
+    if (link.to === "finish") setNoticeSession(link.sessionId);
+    else navigation.navigate(link.to === "shifts" ? "シフト" : "ホーム");
+  }), []);
   useEffect(() => {
     if (!noticeSession || workLoading) return;
     setNoticeSession(null);
