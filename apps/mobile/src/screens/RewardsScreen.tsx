@@ -3,7 +3,7 @@ import { View, Text, ScrollView, Pressable, TextInput, Modal, Image } from "reac
 import { AppIcon } from "../components/AppIcon";
 import { apiFetch } from "@repo/core/api";
 import type { RewardsSummary, MyInvoice, InvoiceRow } from "@repo/core/types";
-import { nowYearMonth1, formatYearMonth, formatMonthDayJP } from "@repo/core/logic/calendar";
+import { nowYearMonth1, formatYearMonth } from "@repo/core/logic/calendar";
 import {
   mergedDetails,
   logLabel,
@@ -11,6 +11,7 @@ import {
   isUploadedDocument,
   pendingInvoices,
   invoiceLines,
+  formatRewardLogDate,
   resolveRowPrice,
   roundedRowAmount,
   computeInvoiceTotals,
@@ -195,7 +196,7 @@ export function RewardsScreen() {
                 const amount = roundedRowAmount(row, displayBasis);
                 return (
                   <View key={key} className="py-2 border-b border-brand-100">
-                    <Text className="text-sm text-brand-900" numberOfLines={1}>{row?.title || "明細"}</Text>
+                    <Text className="text-sm text-brand-900">{row?.title || "明細"}</Text>
                     <View className="flex-row items-center justify-between mt-0.5">
                       <Text className="text-xs text-brand-500">{qty.toLocaleString("ja-JP")} × {price.toLocaleString("ja-JP")}円</Text>
                       <Text className="text-sm font-semibold text-brand-900">{amount.toLocaleString("ja-JP")}円</Text>
@@ -448,7 +449,7 @@ function RewardsMonthContent({ ym }: { ym: YM }) {
             ) : (
               details.map((d, i) => (
                 <View key={`${d.log_date}-${i}`} className="flex-row items-baseline flex-wrap gap-x-2">
-                  <Text className="text-[13px] text-brand-600 font-medium">{formatMonthDayJP(d.log_date)}</Text>
+                  <Text className="text-[13px] text-brand-600 font-medium">{formatRewardLogDate(d)}</Text>
                   <Text className="text-[13px] text-brand-800 flex-1" numberOfLines={1}>{logLabel(d)}</Text>
                   <Text className="text-[13px] text-brand-900 font-semibold">{formatYen(d.amount)}</Text>
                 </View>

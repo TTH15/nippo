@@ -53,12 +53,35 @@ export const driverNotificationsFixture: PreviewFixture<null> = {
     return undefined;
   },
 };
+const allowance = (title: string, price: string) => ({ title: `${title}（手当）`, qty: "1", price, unit: "", priceBasis: "exclusive" });
+const pendingInvoice = {
+  id: "preview-pending", month: "2026-09", issueDate: "", amount: 332_750, status: "pending_approval", invoiceNo: "PREVIEW-EXP-001",
+  payload: { tableData: {
+    main: [
+      { title: "架空配送", qty: "20", price: "15000", unit: "日", priceBasis: "exclusive" },
+      allowance("9月3日 経費報告: 駐車代", "800"),
+      allowance("9月27日 経費報告: 高速道路の通行料金（架空インターから架空ジャンクションまで）", "3200"),
+      allowance("月次調整", "1000"),
+    ],
+    deduct: [{ title: "9月12日 制服代", qty: "1", price: "2500", unit: "", priceBasis: "exclusive" }],
+  } },
+};
 export const rewardsFixture: PreviewFixture<null> = {
-  id: "rewards", title: "報酬", pathname: "/me/rewards", scenarios,
+  id: "rewards", title: "報酬", pathname: "/me/rewards",
+  scenarios: { ...scenarios, "invoice-pending": { label: "承認待ちの請求書", description: "日付つきの経費を含む請求書" } },
   createState: () => null,
-  read: (_state, { path, params }) => {
-    if (path === "/api/me/rewards") return { month: params.get("month"), startDate: "2026-11-01", endDate: "2026-11-30", incomeLog: 0, variableDeductions: 0, fixedDeductions: 0, optionalDeductions: 0, leaseDeductions: 0, net: 0, logDetails: [], dailyIncomeDetails: [], fixedDetails: [], optionalDetails: [] };
-    if (path === "/api/me/invoices") return { invoices: [] };
+  read: (_state, { path, params }, { scenario }) => {
+    if (path === "/api/me/rewards") {
+      const month = params.get("month") ?? "2026-11";
+      const empty = scenario === "empty";
+      return { month, startDate: `${month}-01`, endDate: `${month}-28`, incomeLog: empty ? 0 : 14_000, variableDeductions: empty ? 0 : 300, fixedDeductions: 0, optionalDeductions: 0, leaseDeductions: 0, net: empty ? 0 : 14_500,
+        logDetails: empty ? [] : [
+          { log_date: `${month}-27`, type_name: "報酬調整", content: "経費報告: 駐車代", amount: 800 },
+          { log_date: `${month}-01`, date_precision: "month", type_name: "報酬調整", content: "月次調整", amount: -300 },
+        ],
+        dailyIncomeDetails: empty ? [] : [{ log_date: `${month}-01`, type_name: "日報", content: "見本コース", amount: 14_000 }], fixedDetails: [], optionalDetails: [] };
+    }
+    if (path === "/api/me/invoices") return { invoices: scenario === "invoice-pending" ? [pendingInvoice] : [] };
     return undefined;
   },
 };

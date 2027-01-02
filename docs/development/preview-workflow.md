@@ -74,6 +74,10 @@
 
 SMS送信・WebAuthnのOSダイアログ・DB・本番認証ストレージは使わない。KYC写真・本番の本人確認・実SMS到達・ネイティブPasskeyはこのプレビューの検証対象外。招待経由ではSMSで先送りする操作を表示せず、成功した場合だけKYCへ進む。登録完了の表示確認には `complete` を使う。アカウント設定fixtureの動作のため、プレビュー内の `setAuth` / `getStoredDriver` は同じページ状態の間だけ架空のドライバーを保持する。
 
+### 諸報告の車両欄
+
+専用作業ツリーで `npm run preview:admin -- admin --port 3228` を実行し、`/preview/admin/driver-report?scenario=linked` を開く。実際の `/report` （`MePageContent`）を使う。オイル交換は車両必須、経費報告は任意（「車両なし」で解除）、連絡は欄なし。種別の切替と送信後に前の車両が残らないことを確認する。`empty` は車両なし、`vehicle-error` は車両取得失敗、`submit-error` は送信失敗時の入力保持を確認する。車両と送信結果は架空で、本番API・DBには接続しない。
+
 ### 仕組みと追加方法
 
 - 差し替えるのは `@/lib/api`・`swr`・`swr/infinite`・`next/link`・`next/navigation`・`next/image`・`next/dynamic`・`AdminLayout`・`VehicleModelPreview` だけ（`scripts/serve-admin-preview.mjs` の `adminReplacements`）。`@/lib/useApi`・`@/lib/swr`・`@/lib/capabilities` は本物を使うので、本番コードとの乖離は最小

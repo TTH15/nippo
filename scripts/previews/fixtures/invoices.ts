@@ -40,6 +40,27 @@ function createInvoice(scenario: string, invoiceId = id) {
       { title: "分担配送（固定売上・2便・稼働日・架空 花子）", qty: "1", price: "8500", unit: "日", priceBasis: "inclusive" },
     ];
   }
+  if (scenario === "expense-dates" || scenario === "expense-dates-many") {
+    // buildDriverDraft が作る経費・手当・控除の行と同じ書式。経費名は承認時に200文字まで。
+    const allowance = (title: string, price: string) => ({ title: `${title}（手当）`, qty: "1", price, unit: "", priceBasis: "exclusive" as const });
+    const expenses = [
+      allowance("9月3日 経費報告: 駐車代", "800"),
+      allowance("9月27日 経費報告: 高速道路の通行料金（架空インターから架空ジャンクションまでの往復）", "3200"),
+      allowance("月次調整", "1000"),
+      allowance(`9月30日 経費報告: ${"架空の備品購入の内訳".repeat(25)}`.slice(0, 7 + 200), "12345"),
+    ];
+    Object.assign(state, { ...blankEditorState("incoming"), id: invoiceId,
+      toName: "プレビュー運送株式会社", toAddrHtml: "〒100-0000<br/>東京都架空区一丁目", toTel: "03-0000-0000", toReg: "T0000000000000",
+      fromName: "架空 太郎", fromAddrHtml: "〒150-0000<br/>東京都サンプル区二丁目", fromTel: "000-0000-0000", fromReg: "T0000000000000", period: state.period, invoiceNo: "PREVIEW-EXP-001",
+      bankName: "架空銀行 サンプル支店", bankNo: "普通 0000000", bankHolder: "カクウ タロウ",
+      main: [
+        { title: "架空配送", qty: "20", price: "15000", unit: "日", priceBasis: "exclusive" },
+        ...(scenario === "expense-dates-many" ? Array.from({ length: 30 }, (_, i) => allowance(`9月${i + 1}日 経費報告: 駐車代${i % 3 === 0 ? "（架空センター前のコインパーキング・午前と午後の2回分）" : ""}`, "800")) : expenses),
+      ],
+      deduct: [{ title: "9月12日 制服代", qty: "1", price: "2500", unit: "", priceBasis: "exclusive" }, { title: "事務手数料", qty: "1", price: "1000", unit: "", priceBasis: "exclusive" }],
+      parties: { fromParty: "driver", toParty: "ace_creation" },
+    });
+  }
   if (scenario === "long-name") state.toAddrHtml += "<br/>" + "長い建物名・東棟連絡通路".repeat(5) + " 1001号室";
   return { id: invoiceId, clientName: state.toName, invoiceNo: state.invoiceNo, direction: "outgoing", status: "draft", payload: payloadFromEditor(state) };
 }
@@ -53,6 +74,8 @@ const base: PreviewFixture<State> = {
     empty: { label: "対象なし", description: "請求書が見つからない状態" },
     "long-name": { label: "長い住所・明細", description: "建物名の折り返し" },
     large: { label: "複数ページ", description: "45行の明細" },
+    "expense-dates": { label: "経費の日付", description: "日付つきの経費・日付なしの調整・200文字の経費名" },
+    "expense-dates-many": { label: "経費が多い月", description: "日付つきの経費30件とページ分割" },
     "unsafe-address": { label: "特殊文字の住所", description: "タグを文字列として表示し、実行しない" },
   },
   createState: ({ scenario }) => ({ invoice: scenario === "empty" ? null : createInvoice(scenario) }),
