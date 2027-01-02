@@ -196,7 +196,7 @@ export function RewardsScreen() {
                 const amount = roundedRowAmount(row, displayBasis);
                 return (
                   <View key={key} className="py-2 border-b border-brand-100">
-                    <Text className="text-sm text-brand-900" numberOfLines={1}>{row?.title || "明細"}</Text>
+                    <Text className="text-sm text-brand-900">{row?.title || "明細"}</Text>
                     <View className="flex-row items-center justify-between mt-0.5">
                       <Text className="text-xs text-brand-500">{qty.toLocaleString("ja-JP")} × {price.toLocaleString("ja-JP")}円</Text>
                       <Text className="text-sm font-semibold text-brand-900">{amount.toLocaleString("ja-JP")}円</Text>

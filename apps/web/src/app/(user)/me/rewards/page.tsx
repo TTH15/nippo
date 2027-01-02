@@ -420,7 +420,7 @@ export default function MeRewardsPage() {
                                   const tax = rowTax(row);
                                   return (
                                     <tr key={`main-${idx}`} className="border-t border-slate-100">
-                                      <td className="px-3 py-2 text-slate-800 max-w-[20ch] truncate whitespace-nowrap" title={row?.title || "明細"}>
+                                      <td className="px-3 py-2 text-slate-800 min-w-[10rem] break-words">
                                         {row?.title || "明細"}
                                       </td>
                                       <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{qty.toLocaleString("ja-JP")}</td>
@@ -494,7 +494,7 @@ export default function MeRewardsPage() {
                                     const tax = rowTax(row);
                                     return (
                                       <tr key={`deduct-${idx}`} className="border-t border-slate-100">
-                                        <td className="px-3 py-2 text-slate-800 max-w-[20ch] truncate whitespace-nowrap" title={row?.title || "控除"}>
+                                        <td className="px-3 py-2 text-slate-800 min-w-[10rem] break-words">
                                           {row?.title || "控除"}
                                         </td>
                                         <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{qty.toLocaleString("ja-JP")}</td>

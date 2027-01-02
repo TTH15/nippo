@@ -53,8 +53,22 @@ export const driverNotificationsFixture: PreviewFixture<null> = {
     return undefined;
   },
 };
+const allowance = (title: string, price: string) => ({ title: `${title}（手当）`, qty: "1", price, unit: "", priceBasis: "exclusive" });
+const pendingInvoice = {
+  id: "preview-pending", month: "2026-09", issueDate: "", amount: 332_750, status: "pending_approval", invoiceNo: "PREVIEW-EXP-001",
+  payload: { tableData: {
+    main: [
+      { title: "架空配送", qty: "20", price: "15000", unit: "日", priceBasis: "exclusive" },
+      allowance("9月3日 経費報告: 駐車代", "800"),
+      allowance("9月27日 経費報告: 高速道路の通行料金（架空インターから架空ジャンクションまで）", "3200"),
+      allowance("月次調整", "1000"),
+    ],
+    deduct: [{ title: "9月12日 制服代", qty: "1", price: "2500", unit: "", priceBasis: "exclusive" }],
+  } },
+};
 export const rewardsFixture: PreviewFixture<null> = {
-  id: "rewards", title: "報酬", pathname: "/me/rewards", scenarios,
+  id: "rewards", title: "報酬", pathname: "/me/rewards",
+  scenarios: { ...scenarios, "invoice-pending": { label: "承認待ちの請求書", description: "日付つきの経費を含む請求書" } },
   createState: () => null,
   read: (_state, { path, params }, { scenario }) => {
     if (path === "/api/me/rewards") {
@@ -67,7 +81,7 @@ export const rewardsFixture: PreviewFixture<null> = {
         ],
         dailyIncomeDetails: empty ? [] : [{ log_date: `${month}-01`, type_name: "日報", content: "見本コース", amount: 14_000 }], fixedDetails: [], optionalDetails: [] };
     }
-    if (path === "/api/me/invoices") return { invoices: [] };
+    if (path === "/api/me/invoices") return { invoices: scenario === "invoice-pending" ? [pendingInvoice] : [] };
     return undefined;
   },
 };
