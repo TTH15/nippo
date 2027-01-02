@@ -2,6 +2,7 @@ import * as T from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Weather } from "./conditions";
 import { LIT, litTexture, shadeTexture, skyTexture, surfaceTexture } from "./town-textures";
+import { createStreetLight, haloMaterial, Halos, STREET, type Look, type Reflect } from "./street-light";
 
 // 街並みは車と同じ実寸（m）。通り1周分を質感ごとに結合し、2つ並べて途切れなく流す。
 // 影マップは使わず、軒・木・電柱の影は太陽の向きに合わせた半透明の面で焼き込む。
@@ -64,7 +65,7 @@ function lobe(radius: number, color: string, at: number[], seed: number, detail 
 function sprigs(count: number, radius: number, color: string, at: number[], seed: number) {
   const position: number[] = [], normal: number[] = [], uv: number[] = [], out = new T.Vector3(), side = new T.Vector3(), up = new T.Vector3(), tones: number[] = [], base = new T.Color(color);
   for (let i = 0; i < count; i++) {
-    const y = 1 - 2 * (i + .5) / count, turn = i * 2.4 + seed; out.set(Math.cos(turn) * Math.sqrt(1 - y * y), y, Math.sin(turn) * Math.sqrt(1 - y * y));
+    const y = 1 - 1.55 * (i + .5) / count, turn = i * 2.4 + seed; out.set(Math.cos(turn) * Math.sqrt(1 - y * y), y, Math.sin(turn) * Math.sqrt(1 - y * y));
     side.set(-out.z, .5 * Math.sin(i * 5 + seed), out.x).normalize(); up.crossVectors(out, side).addScaledVector(out, .9).normalize();
     const size = radius * (.62 + .16 * Math.sin(i * 3.7 + seed)), tone = .7 + .3 * (y * .5 + .5) + .12 * Math.sin(i * 9.1 + seed);
     for (const k of [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]) {
@@ -93,24 +94,23 @@ class Kit {
   solid = Object.fromEntries(SURFACES.map(name => [name, [] as Geometry[]])) as Record<Surface, Geometry[]>;
   glow: Geometry[] = [];
   shade: Geometry[] = [];
+  // 傘の布。光が透ける。
+  veil: Geometry[] = [];
+  // 灯りの中心・幅・高さ・色・強さ。
+  lights: { at: T.Vector3; width: number; height: number; tint: string; strength: number }[] = [];
   constructor(readonly dark: boolean, readonly weather: Weather = "clear") {}
   // 日差しの影はくもりと雨で薄くする。
   get shadow() { return (this.dark ? .75 : 1) * (this.weather === "clear" ? 1 : .5); }
-  // 水たまり。空の色を映す、縁だけぼけた平らな面。
-  puddle(x: number, z: number, width: number, depth: number, sky: string) {
-    const c = new T.Color(sky), position: number[] = [], color: number[] = [], sides = 18, y = .019;
-    const put = (i: number, k: number, alpha: number) => { const a = i % sides / sides * Math.PI * 2, r = k * (1 + .14 * Math.sin(a * 3 + x * 7) + .08 * Math.sin(a * 5 + z)); position.push(x + Math.cos(a) * r * width, y, z + Math.sin(a) * r * depth); color.push(c.r, c.g, c.b, alpha); };
-    for (let i = 0; i < sides; i++) for (const [n, k, alpha] of [[0, 0, .62], [i + 1, .9, .5], [i, .9, .5], [i, .9, .5], [i + 1, .9, .5], [i + 1, 1, 0], [i, .9, .5], [i + 1, 1, 0], [i, 1, 0]]) put(n, k, alpha);
-    const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(position, 3)); g.setAttribute("color", new T.Float32BufferAttribute(color, 4));
-    g.setAttribute("uv", new T.Float32BufferAttribute(Array.from({ length: position.length / 3 }, () => SOLID_SHADE).flat(), 2)); g.computeVertexNormals(); this.shade.push(g);
-  }
   box(color: string, p: Vec, s: Vec, surface: Surface = "plain") { this.solid[surface].push(box(color, p, s, surface)); }
   add(geometry: Geometry, color: string, p: Vec = [0, 0, 0], s: Vec = [1, 1, 1], surface: Surface = "plain") { this.solid[surface].push(piece(geometry, color, p, s, surface)); }
   lit(day: string, night: string, p: Vec, s: Vec, kind: Kind = "plain") {
     const g = new T.BoxGeometry().toNonIndexed(), uv = g.attributes.uv, [u, v, w, h] = LIT[kind];
     for (let i = 0; i < uv.count; i++) uv.setXY(i, u + uv.getX(i) * w, v + uv.getY(i) * h);
     g.scale(...s); g.translate(...p); this.glow.push(paint(g, this.dark ? night : day));
+    const width = Math.max(s[0], s[2]), area = width * s[1];
+    if (night !== UNLIT && area > .5) this.halo(p, width * .55 + .5, s[1] * .55 + .45, night, .05 + .1 / Math.sqrt(area));
   }
+  halo(p: Vec, width: number, height: number, tint: string, strength: number) { if (this.dark) this.lights.push({ at: new T.Vector3(...p), width, height, tint, strength }); }
   tree(x: number, z: number, size: number, seed: number, detail = 1) { this.solid.leaves.push(...treeParts(x, z, size, seed, detail)); this.solid.sprig.push(...treeTips(x, z, size, seed)); }
   bush(x: number, y: number, z: number, r: number, color: string, seed: number) { this.solid.leaves.push(bush(x, y, z, r, color, seed)); this.solid.sprig.push(bushTips(x, y, z, r, color, seed)); }
   // 影の四角形。角ごとに濃さを変えられる。順番は 左下・右下・右上・左上。
@@ -137,6 +137,7 @@ class Kit {
     const matrix = new T.Matrix4().makeRotationY(turn).setPosition(x, 0, z);
     for (const name of SURFACES) child.solid[name].forEach(g => this.solid[name].push(g.applyMatrix4(matrix)));
     child.glow.forEach(g => this.glow.push(g.applyMatrix4(matrix))); child.shade.forEach(g => this.shade.push(g.applyMatrix4(matrix)));
+    child.lights.forEach(light => { light.at.applyMatrix4(matrix); this.lights.push(light); });
   }
 }
 
@@ -268,6 +269,10 @@ function noodle(k: Kit) {
   k.lit("#EADDBE", "#FFEFC5", [-.6, 2.72, .12], [3, .46, .1]);
   // 提灯
   k.glow.push(pin(piece(new T.SphereGeometry(.2, 12, 8), k.dark ? "#FF7A55" : "#CB4230", [2.68, 1.68, .32], [1, 1.35, 1]), [LIT.plain[0], LIT.plain[1]]));
+  // 薄い紙の内側から光が透ける。中ほどが明るく、上下と縁は赤く沈む。
+  const lantern = k.glow[k.glow.length - 1], { color: paper, position: skin } = lantern.attributes;
+  for (let i = 0; i < paper.count; i++) { const t = Math.pow(Math.max(0, 1 - Math.abs(skin.getY(i) - 1.64) / .28), .7), lamp = k.dark ? .55 + .9 * t : .85 + .2 * t; paper.setXYZ(i, Math.min(1, paper.getX(i) * lamp), Math.min(1, paper.getY(i) * lamp * (k.dark ? .6 + t : 1)), paper.getZ(i) * lamp); }
+  k.halo([2.68, 1.68, .45], .6, .65, "#FF6B3C", .5);
   for (const y of [1.4, 1.96]) k.add(rod(.11, .11, .05, 10), "#2B2624", [2.68, y, .32]);
   k.add(rod(.22, .17, .35, 12), "#96543A", [.95, .32, .55]); k.bush(.95, .76, .55, .3, "#6B9C58", 4);
 }
@@ -289,7 +294,7 @@ function apartment(k: Kit) {
 }
 
 function street(k: Kit) {
-  const mid = TOWN_LENGTH / 2, road = k.dark ? "#4A5460" : "#838687";
+  const mid = TOWN_LENGTH / 2, road = k.dark ? "#5F656B" : "#838687";
   k.solid.asphalt.push(piece(new T.PlaneGeometry(ROAD_EDGE * 2, TOWN_LENGTH).rotateX(-Math.PI / 2), road, [0, .002, mid], [1, 1, 1], "asphalt"));
   for (const side of [-1, 1]) {
     for (const [from, to] of side < 0 ? [[0, 24.7], [31.3, TOWN_LENGTH]] : [[0, TOWN_LENGTH]]) {
@@ -304,7 +309,7 @@ function street(k: Kit) {
   k.box("#CDAA45", [-(ROAD_EDGE + .62), .142, 12], [.3, .008, 24], "tile"); k.box("#CDAA45", [-(ROAD_EDGE + .62), .142, 45.8], [.3, .008, 28.4], "tile");
   for (let z = 1.5; z < TOWN_LENGTH; z += 3) if (z < 23 || z > 33) k.box("#E9E8E1", [0, .012, z], [.11, .008, 1.5], "asphalt");
   // 舗装の補修跡
-  for (const [x, z, w, d] of [[1.3, 14.5, 1.3, 4.2], [-1.6, 40, 1.1, 3], [1.7, 52, .7, 5]]) k.box(k.dark ? "#3F4853" : "#77797B", [x, .005, z], [w, .006, d], "asphalt");
+  for (const [x, z, w, d] of [[1.3, 14.5, 1.3, 4.2], [-1.6, 40, 1.1, 3], [1.7, 52, .7, 5]]) k.box(k.dark ? "#53595F" : "#77797B", [x, .005, z], [w, .006, d], "asphalt");
   // 脇道と横断歩道
   k.box(road, [-18, .004, 28], [30, .008, 5.6], "asphalt");
   for (let i = 0; i < 6; i++) k.box("#EFEEE7", [-2.5 + i, .014, 33.2], [.5, .01, 2.6], "asphalt");
@@ -324,7 +329,7 @@ function furniture(k: Kit) {
     if (i % 2 === 0) { k.add(rod(.24, .24, .75, 14), "#B4BAB9", [poleX - .38, 6, z]); k.add(rod(.26, .26, .05, 14), "#949B9A", [poleX - .38, 6.38, z]); }
     for (let s = 0; s < 4; s++) k.add(rod(.172, .176, .24, 12), s % 2 ? "#33383B" : "#D9B23A", [poleX, .5 + s * .24, z]);
     // 街灯
-    const arm = rod(.03, .035, 1.05, 8); arm.rotateZ(-Math.PI / 2 + .12); k.add(arm, "#7F827F", [poleX + .5, 5.3, z]); k.box("#6F7371", [poleX + 1.02, 5.38, z], [.5, .07, .22]); k.lit("#F5F4EA", "#FFF0C0", [poleX + 1.04, 5.33, z], [.4, .05, .17]);
+    const arm = rod(.03, .035, 1.05, 8); arm.rotateZ(-Math.PI / 2 + .12); k.add(arm, "#7F827F", [poleX + .5, 5.3, z]); k.box("#6F7371", [poleX + 1.02, 5.38, z], [.5, .07, .22]); k.lit("#F5F4EA", "#FFF0C0", [poleX + 1.04, 5.33, z], [.4, .05, .17]); k.halo([poleX + 1.04, 5.25, z], .75, .6, "#FFE2AE", .75);
     // たるんだ電線。柱間を4分割し、次の柱へつなぐ。
     for (const [dx, y] of [[-.75, top + .18], [.75, top + .18], [0, top - .6]]) for (let s = 0; s < 4; s++) {
       const at = (t: number) => y - .55 * 4 * t * (1 - t), y0 = at(s / 4), y1 = at((s + 1) / 4);
@@ -341,7 +346,8 @@ function furniture(k: Kit) {
   });
   [5, 17, 38, 55].forEach((z, n) => { for (const [i, dz] of [-.55, 0, .55].entries()) {
     k.bush(ROAD_EDGE + 1.7, .36, z + dz, .36, i % 2 ? "#79A95F" : "#628F50", n * 3 + i);
-    for (const [dx, y, d] of [[-.2, .72, 0], [.1, .77, .14], [-.3, .56, -.16]]) k.add(new T.SphereGeometry(.04, 5, 3), n % 2 ? "#E9C452" : "#DB8C86", [ROAD_EDGE + 1.6 + dx, y, z + dz + d]);
+    // 花は葉の表面に沿って散らす。
+    for (let f = 0; f < 9; f++) { const turn = f * 2.4 + i, rise = .35 + (f * .37 + i * .2) % .6, flat = Math.sqrt(1 - rise * rise) * .4; k.add(new T.SphereGeometry(.028, 5, 3), f % 4 ? n % 2 ? "#EBCB62" : "#E09A94" : "#F6F0DC", [ROAD_EDGE + 1.7 + Math.cos(turn) * flat, .36 + rise * .4, z + dz + Math.sin(turn) * flat], [1, .6, 1]); }
   } });
   // 自動販売機
   ([["#BF3F35", 20.35], ["#E6E8E5", 21.35], ["#2C6394", 43.15]] as const).forEach(([color, z]) => {
@@ -363,6 +369,7 @@ function furniture(k: Kit) {
     const lens = rod(.15, .15, .03, 16); lens.rotateX(Math.PI / 2); k.glow.push(pin(piece(lens, k.dark && !i ? "#5CF0BE" : color, [-2 + i * .4, 5.25, z]), [LIT.plain[0], LIT.plain[1]]));
     if (!back) { const hood = new T.CylinderGeometry(.17, .17, .2, 10, 1, true, Math.PI / 2, Math.PI); hood.rotateX(Math.PI / 2); k.add(hood, "#8E9391", [-2 + i * .4, 5.25, z + .1]); }
   } });
+  k.halo([-2, 5.25, 35.4], .45, .45, "#5CF0BE", .5);
   // 停めた自転車
   for (const z of [16.4, 46.4]) {
     const x = FRONT + .85;
@@ -387,7 +394,48 @@ function backRow(k: Kit) {
   for (const [z, size] of [[8.4, 1.5], [26, 1.35], [42.6, 1.6], [50, 1.4]]) k.tree(-15.5, z, size, z, 0);
 }
 
-function person(k: Kit, x: number, z: number, top: string, bottom: string, hair: string, bag?: string, umbrella?: string) {
+// 傘。8枚の布を骨の間で少したるませ、裾を弓なりにする。clear は透明のビニール傘。
+const PANELS = 8, CLEAR = "clear";
+function canopy(color: string, inside: boolean) {
+  const clear = color === CLEAR, across = 4, down = 5, reach = .56, bend = .98, position: number[] = [], tones: number[] = [], index: number[] = [];
+  const base = new T.Color(clear ? "#DDE9EC" : color), stride = across + 1;
+  for (let panel = 0; panel < PANELS; panel++) for (let j = 0; j <= down; j++) for (let i = 0; i <= across; i++) {
+    const t = Math.max(j / down, .03), u = i / across, sag = 4 * u * (1 - u), turn = (panel + u) / PANELS * Math.PI * 2;
+    const r = reach * Math.sin(t * bend) / Math.sin(bend) * (1 - .07 * sag * t);
+    position.push(Math.cos(turn) * r, reach * (Math.cos(t * bend) - 1) / Math.sin(bend) + .035 * sag * t * t * t, Math.sin(turn) * r);
+    // 骨と裾は布が重なり、少し濃い
+    const seam = Math.max(1 - sag * 3, j === down ? 1 : 0, 0), tone = (inside ? .62 : 1) * (1 - (clear ? 0 : .16) * seam);
+    tones.push(base.r * tone, base.g * tone, base.b * tone, clear ? .1 + .3 * seam : 1);
+    if (i < across && j < down) {
+      const a = panel * stride * (down + 1) + j * stride + i, [b, c, d] = [a + 1, a + stride, a + stride + 1];
+      index.push(...(inside ? [a, c, b, b, c, d] : [a, b, c, b, d, c]));
+    }
+  }
+  const g = new T.BufferGeometry(); g.setIndex(index); g.setAttribute("position", new T.Float32BufferAttribute(position, 3)); g.setAttribute("color", new T.Float32BufferAttribute(tones, 4));
+  g.computeVertexNormals(); const flat = g.toNonIndexed(); g.dispose(); return flat;
+}
+/** 手(hand)から頂点(top)へ向けて差す。 */
+function umbrella(k: Kit, color: string, hand: Vec, top: Vec) {
+  const a = new T.Vector3(...hand), b = new T.Vector3(...top), axis = b.clone().sub(a), long = axis.length();
+  const pose = new T.Matrix4().compose(b, new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), axis.normalize()), new T.Vector3(1, 1, 1));
+  const metal = color === CLEAR ? "#E8ECEC" : "#6A7073", grip = color === CLEAR ? "#F2F3F1" : "#4A3527";
+  const add = (g: Geometry, tint: string) => k.solid.plain.push(piece(g, tint).applyMatrix4(pose));
+  const bar = (r: number, from: T.Vector3, to: T.Vector3, tint: string, sides = 4) => {
+    const d = to.clone().sub(from), g = rod(r, r, d.length(), sides); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize()));
+    const mid = from.clone().add(to).multiplyScalar(.5); g.translate(mid.x, mid.y, mid.z); add(g, tint);
+  };
+  bar(.009, new T.Vector3(0, -long - .04, 0), new T.Vector3(0, .07, 0), metal, 6);
+  const hook = new T.TorusGeometry(.045, .014, 5, 8, Math.PI); hook.rotateZ(Math.PI); hook.translate(.045, -long - .13, 0); add(hook, grip);
+  bar(.015, new T.Vector3(0, -long - .13, 0), new T.Vector3(0, -long + .05, 0), grip, 6);
+  for (let i = 0; i < PANELS; i++) {
+    const turn = i / PANELS * Math.PI * 2, at = (r: number, y: number) => new T.Vector3(Math.cos(turn) * r, y, Math.sin(turn) * r);
+    bar(.007, at(.535, -.295), at(.575, -.315), metal); // 露先
+    if (color === CLEAR) { bar(.0045, at(.02, -.012), at(.3, -.085), metal, 3); bar(.0045, at(.3, -.085), at(.55, -.305), metal, 3); bar(.0045, at(.01, -.33), at(.3, -.095), metal, 3); }
+  }
+  for (const inside of [true, false]) k.veil.push(canopy(color, inside).applyMatrix4(pose));
+}
+
+function person(k: Kit, x: number, z: number, top: string, bottom: string, hair: string, bag?: string, cover?: string) {
   const limb = (r: number, from: Vec, to: Vec, color: string) => {
     const a = new T.Vector3(...from), b = new T.Vector3(...to), d = b.clone().sub(a), g = new T.CapsuleGeometry(r, d.length(), 1, 6);
     g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize())); a.add(b).multiplyScalar(.5); k.add(g, color, [x + a.x, a.y, z + a.z]);
@@ -395,19 +443,19 @@ function person(k: Kit, x: number, z: number, top: string, bottom: string, hair:
   limb(.075, [-.09, .84, 0], [-.09, .24, .2], bottom); limb(.075, [.09, .84, 0], [.09, .24, -.2], bottom);
   k.box("#3B3532", [x - .09, .18, z + .26], [.1, .08, .25]); k.box("#3B3532", [x + .09, .18, z - .14], [.1, .08, .25]);
   k.add(new T.CapsuleGeometry(.17, .34, 2, 8), top, [x, 1.13, z], [1.15, 1, .75]);
-  limb(.05, [-.22, 1.34, 0], [-.27, .95, -.14], top); limb(.05, [.22, 1.34, 0], [.27, .95, .14], top);
+  if (!cover) limb(.05, [-.22, 1.34, 0], [-.27, .95, -.14], top); limb(.05, [.22, 1.34, 0], [.27, .95, .14], top);
   k.add(rod(.05, .05, .1, 8), "#DDB192", [x, 1.45, z]); k.add(new T.SphereGeometry(.115, 9, 6), "#DDB192", [x, 1.58, z], [.9, 1.1, 1]); k.add(new T.SphereGeometry(.128, 9, 6), hair, [x, 1.625, z - .025], [.95, .95, 1]);
   if (bag) k.box(bag, [x + .33, .78, z + .14], [.1, .3, .28]);
-  if (umbrella) {
-    k.add(new T.ConeGeometry(.56, .24, 10, 1, true), umbrella, [x + .08, 2.0, z + .05]); k.add(rod(.012, .012, .95, 5), "#4A4F52", [x + .08, 1.62, z + .1]);
-    limb(.045, [-.2, 1.3, 0], [.06, 1.2, .14], top);
+  if (cover) {
+    limb(.05, [-.22, 1.34, 0], [-.25, 1.1, .06], top); limb(.045, [-.25, 1.1, .06], [-.17, 1.19, .22], top);
+    k.add(new T.SphereGeometry(.05, 7, 5), "#DDB192", [x - .16, 1.21, z + .25]);
+    umbrella(k, cover, [x - .16, 1.21, z + .26], [x - .05, 2.2, z + .13]);
   }
 }
 
-function strip(dark: boolean, weather: Weather, sky: readonly string[]) {
+function strip(dark: boolean, weather: Weather) {
   const k = new Kit(dark, weather);
   street(k);
-  if (weather === "rain") for (const [x, z, w, d] of [[-2.2, 4, .55, 1.1], [2.3, 11, .5, 1.5], [.5, 18.5, .7, .9], [-1.9, 26, .8, 1.2], [2, 38, .6, 1.3], [-.6, 44, .55, .8], [-2.3, 51, .5, 1.4], [1.9, 57, .65, 1]]) k.puddle(x, z, w, d, dark ? sky[2] : "#D5DEE5");
   k.place(c => house(c, "#E6DCC8", "#4D5A63", 6.6, true), FRONT - 1.2, 3.5); k.place(c => garden(c, 6.6, 1.7), FRONT, 3.5);
   k.place(greengrocer, FRONT, 10.2);
   k.place(barber, FRONT, 16.8);
@@ -421,8 +469,8 @@ function strip(dark: boolean, weather: Weather, sky: readonly string[]) {
 
 function walkers(dark: boolean, wet: boolean) {
   const k = new Kit(dark), cover = (color: string) => wet ? color : undefined, x = -(ROAD_EDGE + 1.55);
-  person(k, x, 6, "#B9543E", "#3C4A5C", "#33261F", "#DCCDA6", cover("#E0B33C")); person(k, x + .1, 25.5, "#E9E6DB", "#59654F", "#4E392C", undefined, cover("#4F7F93")); if (!wet) person(k, x - .45, 26, "#CF9E3B", "#424F60", "#2A2220"); person(k, x, 44, "#466F88", "#34383F", "#7E7A72", "#7C5238", cover("#B4503F"));
-  return visibleFromRoad(join(k.solid.plain));
+  person(k, x, 6, "#B9543E", "#3C4A5C", "#33261F", "#DCCDA6", cover("#E0B33C")); person(k, x + .1, 25.5, "#E9E6DB", "#59654F", "#4E392C", undefined, cover(CLEAR)); if (!wet) person(k, x - .45, 26, "#CF9E3B", "#424F60", "#2A2220"); person(k, x, 44, "#466F88", "#34383F", "#7E7A72", "#7C5238", cover("#B4503F"));
+  return { body: visibleFromRoad(join(k.solid.plain)), veil: k.veil.length ? visibleFromRoad(join(k.veil)) : null };
 }
 
 function ridge(dark: boolean, sky: string) {
@@ -477,20 +525,37 @@ function visibleFromRoad(geometry: T.BufferGeometry) {
 
 const wrap = (value: number) => ((value % TOWN_LENGTH) + TOWN_LENGTH) % TOWN_LENGTH;
 
-export function createTown(dark: boolean, sky: readonly string[], weather: Weather) {
+export function createTown(look: Look, weather: Weather, glow: T.Texture) {
   const group = new T.Group(); group.name = "town";
-  const wet = weather === "rain", k = strip(dark, weather, sky), plain = surfaceMaterial("plain");
+  const dark = look.night, wet = look.wet, k = strip(dark, weather);
+  const solid = SURFACES.map(name => visibleFromRoad(join(k.solid[name]))), shining = visibleFromRoad(join(k.glow));
+  const light = createStreetLight(look, { solid, glow: shining }), plain = light.apply(surfaceMaterial("plain"), "plain");
   const flow = (name: string, geometry: Geometry, material: T.Material) => {
     const mesh = new T.InstancedMesh(geometry, material, 2); mesh.name = name; mesh.frustumCulled = false; group.add(mesh); return mesh;
   };
-  const street = SURFACES.map(name => {
-    const material = name === "plain" ? plain : surfaceMaterial(name);
-    if (wet && (name === "asphalt" || name === "paving" || name === "roof")) material.color.setScalar(name === "asphalt" ? .62 : .78); // 濡れた面は暗く沈む
-    return flow(`town-${name}`, visibleFromRoad(join(k.solid[name])), material);
+  const role: Partial<Record<Surface, Reflect>> = { asphalt: "road", paving: "paving", plaster: "wall", siding: "wall", tile: "wall", leaves: "leaf", sprig: "leaf" };
+  const street = SURFACES.map((name, i) => {
+    const material = name === "plain" ? plain : light.apply(surfaceMaterial(name), role[name] ?? "plain");
+    if (wet && (name === "asphalt" || name === "paving" || name === "roof")) material.color.setScalar(name === "asphalt" ? .5 : .66); // 濡れた面は暗く沈む
+    return flow(`town-${name}`, solid[i], material);
   });
-  street.push(flow("town-glow", visibleFromRoad(join(k.glow)), litMaterial()), flow("town-shade", join(k.shade), shadeMaterial()));
-  const walkerMesh = flow("town-walkers", walkers(dark, wet), plain);
-  const hills = new T.Mesh(ridge(dark, sky[0]), new T.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false })); hills.name = "town-hills"; group.add(hills);
+  street.push(flow("town-glow", shining, litMaterial()), flow("town-shade", join(k.shade), shadeMaterial()));
+  if (k.lights.length) {
+    const halos = new Halos(), damp = wet ? 1.35 : 1;
+    for (const { at, width, height, tint, strength } of k.lights) {
+      if (at.x > -4) halos.spot(at.x, at.y, at.z, width, height, tint, strength * damp); else halos.wall(at.x + .45, at.y, at.z, width, height, tint, strength * damp);
+    }
+    // 街灯の下の光の筋。雨の夜にだけはっきり見える。
+    for (let i = 0; i < 4; i++) { const z = STREET.lampZ + i * STREET.lampGap; halos.beam([STREET.lampX, STREET.lampY - .05, z], [STREET.lampX + .1, .1, z], .16, 1.9, "#FFDCA0", wet ? .2 : .08, [STREET.lampX + 8, 2, z + 8]); }
+    street.push(flow("town-halo", halos.build(), haloMaterial(glow))); street[street.length - 1].renderOrder = 4;
+  }
+  const people = walkers(dark, wet), walking = [flow("town-walkers", people.body, plain)];
+  if (people.veil) {
+    // 地面の影(0)より後、灯りのにじみ(4)より前に重ねる。
+    const cloth = light.apply(new T.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false }), "cloth");
+    walking.push(flow("town-umbrellas", people.veil, cloth)); walking[1].renderOrder = 3;
+  }
+  const hills = new T.Mesh(ridge(dark, look.sky[0]), new T.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false })); hills.name = "town-hills"; group.add(hills);
   const matrix = new T.Matrix4();
   const slide = (mesh: T.InstancedMesh, distance: number, y = 0) => {
     // 画角の手前(+14)から霧の奥まで、常に2周分のどちらかが覆う。
@@ -499,11 +564,12 @@ export function createTown(dark: boolean, sky: readonly string[], weather: Weath
     mesh.instanceMatrix.needsUpdate = true;
   };
   return {
-    group,
-    update(distance: number, elapsed: number) {
+    group, light,
+    update(distance: number, elapsed: number, other?: T.Vector3) {
+      light.update(14 - wrap(distance), other);
       street.forEach(mesh => slide(mesh, distance));
       // 歩行者は車と同じ向きへ歩く。停止中(elapsedが進まない)は一緒に止まる。
-      slide(walkerMesh, distance - elapsed * WALK_SPEED, .025 * Math.abs(Math.sin(elapsed * 6)));
+      walking.forEach(mesh => slide(mesh, distance - elapsed * WALK_SPEED, .025 * Math.abs(Math.sin(elapsed * 6))));
     },
   };
 }
@@ -518,7 +584,7 @@ export function townPrefabs() {
 }
 
 // 休みの公園の奥に見える家並み。
-export function createParkTown(dark: boolean, weather: Weather = "clear") {
+export function createParkTown(dark: boolean, weather: Weather = "clear", glow?: T.Texture) {
   const k = new Kit(dark, weather);
   ([["#E6DCC8", "#4D5A63", -21], ["#C3CDC6", "#6E4C40", -14.2], ["#D9C3AE", "#5B6468", -7.4], ["#E2DCCE", "#5F5148", -.6], ["#CBD1D2", "#4D5A63", 6.2]] as const).forEach(([wall, roof, x], i) => k.place(c => house(c, wall, roof, 6.4, i % 2 === 0, i % 2 ? "plaster" : "siding"), x, -17, 0));
   ([["#DDD0B8", "#6E4C40", -12], ["#CDD4CE", "#4D5A63", -5.2], ["#E6DCC8", "#5F5148", 1.6]] as const).forEach(([wall, roof, z], i) => k.place(c => house(c, wall, roof, 6.4, i % 2 === 1), -18, z));
@@ -533,5 +599,11 @@ export function createParkTown(dark: boolean, weather: Weather = "clear") {
   const group = new T.Group(); group.name = "park-town";
   for (const name of SURFACES) if (k.solid[name].length) group.add(new T.Mesh(join(k.solid[name]), surfaceMaterial(name)));
   group.add(new T.Mesh(join(k.glow), litMaterial()), new T.Mesh(join(k.shade), shadeMaterial()));
+  // 夜は公園灯が芝と道を照らす。明かりは1つだけ。
+  if (glow) {
+    const lamp = new T.PointLight("#FFDFA6", 34, 16, 1.6); lamp.position.set(-3.1, 3.5, -3.3); group.add(lamp);
+    const halos = new Halos(); halos.spot(-3.1, 3.52, -3.2, .95, .95, "#FFE2AE", weather === "rain" ? .6 : .45);
+    const halo = new T.Mesh(halos.build(), haloMaterial(glow)); halo.renderOrder = 4; group.add(halo);
+  }
   return group;
 }

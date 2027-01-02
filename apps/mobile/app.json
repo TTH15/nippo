@@ -62,6 +62,29 @@
         }
       ],
       "expo-font",
+      "./plugins/withShiftWidgetRefresh",
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "TodayShift",
+              "displayName": "本日のシフト",
+              "description": "集合時刻・コース・車両",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"],
+                "initialLayout": "./src/widgets/ShiftWidget.ios.tsx"
+              },
+              "android": {
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "initialLayout": "./src/widgets/ShiftWidget.android.tsx"
+              }
+            }
+          ]
+        }
+      ],
       [
         "expo-sensors",
         {

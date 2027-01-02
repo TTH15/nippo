@@ -103,7 +103,19 @@ function clouds() {
   return { width: w, height: h, channels: 1, data: out };
 }
 
-const images = { leaves: leaves(), sprig: sprig(), dapple: dapple(), glass: glass(), shop: shop(), clouds: clouds() };
+// 凹凸の傾き(R・G)と、大きなむら(B)。濡れた路面のゆらぎ、水たまり、壁の汚れに使う。
+function rough() {
+  const n = 128, h = new Float32Array(n * n), out = new Uint8Array(n * n * 3);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) h[y * n + x] = fbm(x / n, y / n, 10, 91, 3);
+  const at = (x, y) => h[wrap(y, n) * n + wrap(x, n)];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = (y * n + x) * 3; out[i] = Math.round(clamp(.5 + (at(x + 1, y) - at(x - 1, y)) * 2.6) * 63) * 4; out[i + 1] = Math.round(clamp(.5 + (at(x, y + 1) - at(x, y - 1)) * 2.6) * 63) * 4;
+    out[i + 2] = Math.round(clamp((fbm(x / n, y / n, 4, 95, 4) - .5) * 1.7 + .5) * 63) * 4;
+  }
+  return { width: n, height: n, channels: 3, data: out };
+}
+
+const images = { rough: rough(), leaves: leaves(), sprig: sprig(), dapple: dapple(), glass: glass(), shop: shop(), clouds: clouds() };
 for (const [name, [n, channels, at]] of Object.entries(recipes)) {
   const data = new Uint8Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) data[y * n + x] = Math.round(clamp(at(x / n, y / n)) * 63) * 4;
   images[name] = { width: n, height: n, channels, data };

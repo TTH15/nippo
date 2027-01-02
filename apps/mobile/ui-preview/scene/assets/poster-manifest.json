@@ -1,7 +1,7 @@
 {
   "source": "create-scene.ts",
-  "townSha256": "95f6f6c10cd5cbbec24148fcc9d9b63206e9fefa71590863229256acc4537442",
-  "sourceSha256": "4e3373c9a03760377e69b4c958cf3509dfe276d0c2ec72195176446697e92f88",
+  "townSha256": "3d17095e60d093161f58abf083dba1426900506d92b30d43c210cfe34ca4a859",
+  "sourceSha256": "c3a6c4fa918be914f99634dd7b4237443696598eed802cafab3965d3dd8454f8",
   "plateInputs": {
     "apps/mobile/ui-preview/vehicle.ts": "2c38df9bc904e62ced90a331d5a3854ad390a919a4cf7508842c62f405d3a79e",
     "apps/mobile/ui-preview/scene/vehicle-plate.ts": "8f76098ff762206901dd340c1882b7ff247e936e1357b0da80a91559d921d661",
@@ -15,50 +15,50 @@
       "filename": "van-poster.png",
       "width": 760,
       "height": 353,
-      "bytes": 115633,
-      "sha256": "1ef24d08ee9cc386c5dfc5c285cadf458feb443f880f6980419fc00152d1e719"
+      "bytes": 109660,
+      "sha256": "308d4f1064ad49d088be615b334be514e8c5ed67134731a205faf677d75c17d5"
     },
     {
       "filename": "off-poster.png",
       "width": 760,
       "height": 567,
-      "bytes": 772870,
-      "sha256": "f91c7114575877a4c59fcca1c50e4a68846131e7509ea2e38994545f3fe6a558"
+      "bytes": 776284,
+      "sha256": "af598c03fb2afe47c21196bde98819f94627d765d9ea7a8e96fdb3765160d0a8"
     },
     {
       "filename": "van-dark-poster.png",
       "width": 760,
       "height": 353,
-      "bytes": 103455,
-      "sha256": "492bb453c74f9789cc9b4b0580d5a299719a31791bbfb3ecaf29cbf1bb6135b8"
+      "bytes": 98652,
+      "sha256": "1ce26b42bb7a17ce4a9dab71a4fe1f8456ae1ba30c335ab1cdf546473e4447be"
     },
     {
       "filename": "off-dark-poster.png",
       "width": 760,
       "height": 567,
-      "bytes": 674788,
-      "sha256": "8b51c00912dcd278838842f7ac1321e9ea30f43404b9b19006c3ad6b61b94b50"
+      "bytes": 723709,
+      "sha256": "36b9d41635522472623c157df4de8eb0c2990029feb3c444cbcc68a8ecb67afc"
     },
     {
       "filename": "session-poster.png",
       "width": 388,
       "height": 746,
-      "bytes": 445474,
-      "sha256": "c5a564098447eeb756e7bc31eff0f6397cccbf3637793c75cf39eae266c77c98"
+      "bytes": 454794,
+      "sha256": "620b59f27487cca1c37930377478cf94f36d9aa431f340f9c8856eb1b4a43e3d"
     },
     {
       "filename": "session-dark-poster.png",
       "width": 388,
       "height": 746,
-      "bytes": 460904,
-      "sha256": "0e7e49930d87bf48e440d08cc53a56ecdb6e985a0e1cc347d55102e9ecd9d6c2"
+      "bytes": 474827,
+      "sha256": "f62ab0fbcbc3af1b8093acf82d4d8be1be1e15ee29f2d59045e895de9cf0db13"
     },
     {
       "filename": "session-rain-poster.png",
       "width": 388,
       "height": 746,
-      "bytes": 464822,
-      "sha256": "64e0a9a989ec3bc2327ccd027890d2db34bb8188033aed56a0956adb0aa26bd8"
+      "bytes": 480136,
+      "sha256": "9461cd23c835aa2406d0ad98ba7fcd18cafaeee363c2db9e811ef6b4c5d88b5a"
     }
   ]
 }
